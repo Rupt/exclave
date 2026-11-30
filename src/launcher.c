@@ -506,7 +506,7 @@ static void outside_spelling(struct scratch *S, const char *v, const unsigned lo
     } else {
         if (sys_getcwd(dir, PATH_MAX) < 0 || !join_path(p, dir, fn)) return;
     }
-    for (int hop = 0; hop < 40; hop++) {
+    for (int hop = 0; hop < MAXSYMLINKS; hop++) {
         long slash = (long)xstrlen(p) - 1;
         while (slash > 0 && p[slash] != '/') slash--;
         const char *base = p + slash + 1;
@@ -547,7 +547,7 @@ static __attribute__((noreturn)) void run(struct scratch *S, const char *v, cons
 {
     char *real = loader_real(), *payload = S->tmp;
     /* as binfmt_script: five may nest (7.4.5) */
-    if (depth > 5) die_status(126, "interpreter chain too deep", v, ELOOP);
+    if (depth > BINPRM_MAX_DEPTH) die_status(126, "interpreter chain too deep", v, ELOOP);
     to_real_exec(v, real);
     if (is_wrapper_real(real, payload) && payload_of(real, payload)) scpy(real, payload, PATH_MAX);
     long fd = sys_open(real, O_RDONLY | O_CLOEXEC, 0);

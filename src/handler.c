@@ -695,7 +695,7 @@ static long exec_target(struct scratch *S, const char *v, const char *given, cha
                         int cloexec)
 {
     /* binfmt_script: five interpreters may nest, the sixth is ELOOP (measured) */
-    if (depth > 5) return -ELOOP;
+    if (depth > BINPRM_MAX_DEPTH) return -ELOOP;
     /* in the scratch, not the frame: six of these frames may nest (7.5.4) */
     struct kstat *st = &S->st;
     long e;
@@ -1122,14 +1122,13 @@ static long fd_exclave(struct scratch *S, int fd)
  * as EADDRINUSE, then EROFS; connect looks the name up (unix_find_bsd), needs write permission on what it finds,
  * and finds no listener behind a file in the tree, ECONNREFUSED, since nothing can bind there. A host path, an
  * abstract name, an unnamed address or another family is re-issued as given; a bad length is the kernel's EINVAL. */
-#define AF_UNIX 1
 static long do_sockaddr(struct scratch *S, int nr, long *a)
 {
     /* addrlen is an int: the kernel truncates, and a length past the word must not
      * turn an exclave path into one re-issued as written */
     long len = (int)a[2];
     scpy(S->v, "-", PATH_MAX);
-    if (len < 2 || len > 110 || !a[1]) return RE5(nr, a[0], a[1], a[2], 0, 0);
+    if (len < 2 || len > (long)(2 + SUN_PATH_MAX) || !a[1]) return RE5(nr, a[0], a[1], a[2], 0, 0);
     long r = copy_exact(S->pid, S->extra, (const void *)a[1], (size_t)len);
     if (r) return r;
     unsigned short fam;
@@ -1138,7 +1137,7 @@ static long do_sockaddr(struct scratch *S, int nr, long *a)
     if (fam != AF_UNIX || len == 2 || S->extra[2] == 0) return RE5(nr, a[0], S->extra, len, 0, 0);
     /* unix_mkname_bsd: the path ends at the length or at a NUL */
     size_t n = (size_t)len - 2;
-    if (n > 108) n = 108;
+    if (n > SUN_PATH_MAX) n = SUN_PATH_MAX;
     xmemcpy(S->given, S->extra + 2, n);
     S->given[n] = 0;
     if (S->given[0] != '/') {
@@ -1160,14 +1159,14 @@ static long do_sockaddr(struct scratch *S, int nr, long *a)
         size_t rl = xstrlen(S->real), gl = xstrlen(S->given);
         /* a trailing slash is the kernel's to judge (filename_create) */
         size_t slash = gl > 1 && S->given[gl - 1] == '/' && S->real[rl - 1] != '/';
-        if (rl + slash <= 107) {
+        if (rl + slash < SUN_PATH_MAX) {
             xmemcpy(S->extra + 2, S->real, rl);
             if (slash) S->extra[2 + rl] = '/';
             S->extra[2 + rl + slash] = 0;
             return RE5(nr, a[0], S->extra, 2 + rl + slash + 1, 0, 0);
         }
-        /* sun_path holds 107 bytes and a real path can be longer than the program's own: the name is
-         * re-issued through a descriptor of its directory, /proc/self/fd/N/NAME, which the kernel
+        /* sun_path holds SUN_PATH_MAX bytes with the terminator, and a real path can be longer than the program's
+         * own: the name is re-issued through a descriptor of its directory, /proc/self/fd/N/NAME, which the kernel
          * walks as it walks the path (13 item 31) */
         char *e = S->real + rl;
         while (e > S->real && e[-1] == '/') e--;
@@ -1180,11 +1179,11 @@ static long do_sockaddr(struct scratch *S, int nr, long *a)
         long fd = sys_open(S->tmp, O_PATH | O_DIRECTORY | O_CLOEXEC, 0);
         if (fd < 0) return fd;
         char *p = (char *)S->extra + 2;
-        scpy(p, "/proc/self/fd/", 108);
+        scpy(p, "/proc/self/fd/", SUN_PATH_MAX);
         ltoa_(fd, S->cur);
-        scat(p, S->cur, 108);
+        scat(p, S->cur, SUN_PATH_MAX);
         size_t pl = xstrlen(p);
-        if (pl + 1 + nl + slash > 107) {
+        if (pl + 1 + nl + slash >= SUN_PATH_MAX) {
             sys_close((int)fd);
             return -ENAMETOOLONG;
         }
@@ -1214,16 +1213,16 @@ static long do_sockaddr(struct scratch *S, int nr, long *a)
 static int holds_real(struct scratch *S, int dfd, const char *path)
 {
     if (!path)
-        return sys_fstatat(dfd, ".real", &S->st, AT_SYMLINK_NOFOLLOW) == 0 && (S->st.st_mode & S_IFMT) == S_IFDIR &&
+        return sys_fstatat(dfd, REAL_NAME, &S->st, AT_SYMLINK_NOFOLLOW) == 0 && (S->st.st_mode & S_IFMT) == S_IFDIR &&
                fd_exclave(S, dfd);
     int k = cache_get(S->v, S->rest);
     if (k && k != CK_DIR) return 0;
-    if (xstrlen(S->v) + sizeof "/.real" > PATH_MAX || xstrlen(path) + sizeof "/.real" > PATH_MAX) return 0;
+    if (xstrlen(S->v) + sizeof REAL_DIR > PATH_MAX || xstrlen(path) + sizeof REAL_DIR > PATH_MAX) return 0;
     scpy(S->tmp, S->v, PATH_MAX);
-    scat(S->tmp, "/.real", PATH_MAX);
+    scat(S->tmp, REAL_DIR, PATH_MAX);
     if ((k = cache_get(S->tmp, S->rest))) return k == CK_DIR;
     scpy(S->real2, path, PATH_MAX);
-    scat(S->real2, "/.real", PATH_MAX);
+    scat(S->real2, REAL_DIR, PATH_MAX);
     long r = sys_fstatat(dfd, S->real2, &S->st, AT_SYMLINK_NOFOLLOW);
     if (r == 0 || r == -ENOENT || r == -ENOTDIR) {
         k = r == 0 && (S->st.st_mode & S_IFMT) == S_IFDIR ? CK_DIR : CK_NONE;
@@ -1748,7 +1747,7 @@ static int next_is_real(struct scratch *S, int nr, int fd, int *ours, unsigned l
     if (pos < 0) return 0;
     long n = SC3(nr, fd, S->extra, size);
     if (n <= 0) return 0;
-    if (xstrcmp(S->extra + name_at, ".real") == 0) {
+    if (xstrcmp(S->extra + name_at, REAL_NAME) == 0) {
         if (*ours < 0) *ours = fd_real_path(fd, S->tmp) >= 0 && starts_dir(S->tmp, C.root);
         if (*ours) return 1;
     }
@@ -1789,7 +1788,7 @@ static long do_getdents(struct scratch *S, int nr, long *a)
             long nlen = 0;
             while (nlen < (long)(len - name_at) && name[nlen]) nlen++;
             if (nlen == (long)(len - name_at)) return n;
-            int real = nlen == 5 && xmemcmp(name, ".real", 5) == 0;
+            int real = nlen == (long)sizeof REAL_NAME - 1 && xmemcmp(name, REAL_NAME, sizeof REAL_NAME - 1) == 0;
             if (real && ours < 0) ours = fd_real_path(fd, S->tmp) >= 0 && starts_dir(S->tmp, C.root);
             if (real && ours) {
                 real_seen = 1;

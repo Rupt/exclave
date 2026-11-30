@@ -17,6 +17,11 @@
 #define LOG_VERSION "2"
 #define PATH_MAX 4096
 #define BINPRM_BUF_SIZE 256 /* the bytes of a file the kernel reads for its #! line (fs/binfmt_script.c) */
+/* the interpreters an exec follows before ELOOP (fs/exec.c), which test/stackcheck.py reads */
+#define BINPRM_MAX_DEPTH 5
+/* the directory beside a wrapper that holds its original (6.1), by its name and as a path's last component */
+#define REAL_NAME ".real"
+#define REAL_DIR "/" REAL_NAME
 #define NAME_MAX 255
 /* the launcher's tables (8.1.1): the manifest's records, the tree's top-level entries and the identity files (8.1.5);
  * exclave wrap refuses an exclave beyond them, with the same numbers */

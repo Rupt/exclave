@@ -433,7 +433,7 @@ static const char *tree_real_of(struct scratch *S, const char *v)
         }
         long n = sys_readlink(real, text, PATH_MAX - 1);
         size_t rl = xstrlen(rp);
-        if (n <= 0 || ++hops > 40 || (size_t)n + 1 + rl + 1 >= sizeof S->rest) {
+        if (n <= 0 || ++hops > MAXSYMLINKS || (size_t)n + 1 + rl + 1 >= sizeof S->rest) {
             placed = 0;
             break;
         }
@@ -828,10 +828,10 @@ int payload_of(const char *wrapper, char *payload)
     const char *b = xstrrchr(wrapper, '/');
     if (!b) return 0;
     size_t dl = (size_t)(b - wrapper);
-    if (dl + 7 + xstrlen(b) >= PATH_MAX) return 0;
+    if (dl + sizeof REAL_DIR + xstrlen(b) >= PATH_MAX) return 0;
     xmemcpy(payload, wrapper, dl);
     payload[dl] = 0;
-    scat(payload, "/.real", PATH_MAX);
+    scat(payload, REAL_DIR, PATH_MAX);
     scat(payload, b, PATH_MAX);
     return 1;
 }
@@ -917,7 +917,8 @@ int from_real(char *r)
     } else memmove(r, plain, xstrlen(plain) + 1);
     /* an original seen through /proc reports the wrapper's name: drop a final "/.real" directory */
     char *b = xstrrchr(r, '/');
-    if (b && b - r >= 6 && xmemcmp(b - 6, "/.real", 6) == 0) memmove(b - 6, b, xstrlen(b) + 1);
+    const long rd = (long)sizeof REAL_DIR - 1;
+    if (b && b - r >= rd && xmemcmp(b - rd, REAL_DIR, (size_t)rd) == 0) memmove(b - rd, b, xstrlen(b) + 1);
     return 0;
 }
 /* the directory the kernel named at startup for an identity directory whose host name is a link, or 0 */

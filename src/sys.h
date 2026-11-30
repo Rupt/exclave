@@ -344,6 +344,11 @@ long __sc6_judge_opaque(long n, long a, long b, long c, long d, long e, long f);
 #define ENOSYS 38
 #define ENOTEMPTY 39
 #define ELOOP 40
+/* the links a walk follows before ELOOP (include/linux/namei.h) */
+#define MAXSYMLINKS 40
+/* the unix socket family, and the bytes of a sockaddr_un's sun_path (include/uapi/linux/un.h) */
+#define AF_UNIX 1
+#define SUN_PATH_MAX 108
 #define ELIBBAD 80
 #define EADDRINUSE 98
 #define ECONNREFUSED 111

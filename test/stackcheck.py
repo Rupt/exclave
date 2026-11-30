@@ -19,12 +19,13 @@ program's value, so it fails on any call out of src/tramp.c, a helper gcc emits 
 deepest chain is held to 512 bytes.
 """
 
+import os
 import re
 import sys
 
 LIMIT_FRAME = 512
 LIMIT_PATH = 3072  # 7.5.4: under 3 KB with a five-deep chain of host scripts
-ROOT, NESTED, NEST_MAX = "exclave_on_sigsys", "exec_target", 6
+ROOT, NESTED = "exclave_on_sigsys", "exec_target"
 # the entry stub's record and its call's return address, or its saved x30 (src/handler.c)
 ENTRY_STUB = 48
 TRAMP_ROOTS, TRAMP_FILE, LIMIT_TRAMP = (
@@ -109,6 +110,14 @@ def main() -> int:
                 ROOT, NESTED, " ".join(paths) or "nothing"
             )
         )
+    # exec_target's frames: one per interpreter, as deep as BINPRM_MAX_DEPTH, and the program's own
+    with open(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "common.h")
+    ) as f:
+        depth = re.search(r"#define BINPRM_MAX_DEPTH (\d+)", f.read())
+    if not depth:
+        sys.exit("FAIL no BINPRM_MAX_DEPTH in src/common.h")
+    nest_max = int(depth.group(1)) + 1
     fails: list[str] = []
     memo: dict[tuple[str, int], tuple[int, list[str]]] = {}
     stack: list[str] = []
@@ -129,7 +138,7 @@ def main() -> int:
         best: tuple[int, list[str]] = (0, [])
         stack.append(t)
         for c in sorted(calls.get(t, ())):
-            if c in stack and not (base(c) == NESTED and nested < NEST_MAX):
+            if c in stack and not (base(c) == NESTED and nested < nest_max):
                 if base(c) != NESTED:
                     fails.append(
                         "recursion through {}: the stack it takes is unbounded".format(

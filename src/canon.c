@@ -364,7 +364,7 @@ struct walk {
     unsigned rf;        /* openat2's resolve flags (7.4.3) */
     int magic_err;      /* the answer at a magic link the flags refuse (nd_jump_link), or 0 */
     int dom;            /* RESOLVE_NO_XDEV: the domain the walk is in, the exclave's (1) or the host's (0) */
-    int hops;           /* links followed, at most 40 */
+    int hops;           /* links followed, at most MAXSYMLINKS */
     int chain_failed;   /* a one-step host check that could not vouch: not tried again until a link */
     /* the length of the starting directory a relative walk walks again from the root, whose own components cross
      * no mount for RESOLVE_NO_XDEV, since the kernel starts in that directory */
@@ -451,7 +451,7 @@ static int walk_dotdot(struct scratch *S, struct walk *w)
             if (!at) return -ENOENT; /* recorded for every such directory, by construction */
             scpy(S->tmp, at, PATH_MAX);
         }
-        if (++w->hops > 40) return -ELOOP;
+        if (++w->hops > MAXSYMLINKS) return -ELOOP;
         /* the tree's directory, reached by its real name, is its virtual path */
         if (from_real(S->tmp) < 0) return -ENAMETOOLONG;
         scpy(cur, S->tmp[1] ? S->tmp : "", PATH_MAX);
@@ -563,7 +563,7 @@ static int identity_component(struct scratch *S, struct walk *w, int last, int *
     if (fd < 0) return CK_DIR;
     long n = fd_real_path((int)fd, tmp);
     sys_close((int)fd);
-    if (++w->hops > 40) return -ELOOP;
+    if (++w->hops > MAXSYMLINKS) return -ELOOP;
     const char *hreal;
     if (n > 0 && tmp[0] == '/' && (starts_dir(tmp, C.root) || vis_is_host(tmp, &hreal))) {
         /* the tree's directory, reached by its real name, is its virtual path */
@@ -714,7 +714,7 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
          * exe is its interpreter */
         if ((C.loader_mode || xstrcmp(C.exe, C.program) != 0) && is_self_exe(cur, S->pid)) {
             if (w.magic_err) return w.magic_err; /* a magic link, refused by the resolve flags */
-            if (++w.hops > 40) return -ELOOP;
+            if (++w.hops > MAXSYMLINKS) return -ELOOP;
             S->touched_exclave = 1;
             if ((r = walk_splice(S, &w, C.exe)) < 0) return r;
             cur[0] = 0;
@@ -739,7 +739,7 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
             continue;
         }
         if (w.rf & RESOLVE_NO_SYMLINKS) return -ELOOP;
-        if (++w.hops > 40) return -ELOOP;
+        if (++w.hops > MAXSYMLINKS) return -ELOOP;
         /* another process's exe that is the launcher names the program that process runs (7.6) */
         if (other_exe(S, cur, tmp) > 0) S->touched_exclave = 1;
         /* the kernel walks the final link's text as the rest of the path (link_path_walk), so a slash ending it is
