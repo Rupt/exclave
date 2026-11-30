@@ -944,230 +944,278 @@ know that version refuses the file.
 ## 7. The launcher
 
 The launcher is one static, freestanding, `ET_DYN` binary with no
-libc and no `PT_INTERP`; it relocates itself. Every
-executable in an exclave's tree is a hard link to it, a *wrapper*, and
-the program a wrapper stands for, its *original*, sits beside it in
-`.real/` (6.1). Besides its code it carries:
+libc and no `PT_INTERP`. It relocates itself. Every executable in an
+exclave's tree is a hard link to it, called a *wrapper*. The program a
+wrapper stands for, its *original*, sits beside it in `.real/` (6.1).
+Besides its code, the launcher carries:
 
-- **An ELF note** in a `.note.exclave` section, `exclave`, by which
-  one launcher recognises another in a file (7.4.5). Its word is the
-  launcher's filter version (7.4.2), for a person to read: `readelf
-  -n` shows it.
+- **An ELF note** in a `.note.exclave` section, named `exclave`. By it
+  one launcher recognises another in a file (7.4.5). The note's word is
+  the launcher's filter version (7.4.2), for a person to read.
+  `readelf -n` shows it.
 - **The MIT licence text**, in a `.exclave.license` section that is not
   loaded, since the licence's text goes with every copy.
-- **Its version**, in `.exclave.version`: `exclave` and the build's
-  name, the project's version and the commit it was built from, as
-  `exclave version` prints it and the hashes file's `tool` record says
-  it (6.4); `readelf -p .exclave.version` shows it.
+- **Its version**, in `.exclave.version`. This is `exclave` and the
+  build's name, which is the project's version and the commit it was
+  built from. `exclave version` prints the same, and the hashes file's
+  `tool` record says it (6.4). `readelf -p .exclave.version` shows it.
 - **gdb's script**, in `.debug_gdb_scripts`, and six exported names for
   it to read (7.6).
 
-The build of either architecture strips everything else and fails if
-any of these did not survive; `build/launcher.debug` and
+The build of either architecture strips everything else, and fails if
+any of these did not survive. `build/launcher.debug` and
 `build/launcher-aarch64.debug` keep the symbols.
 
 ### 7.1 Why freestanding and why `ET_DYN`
 
-Freestanding, because the `SIGSYS` handler (7.4) runs inside arbitrary
-programs, whose thread-local storage, `errno` and stack canary belong
-to another libc or to none, so it must make raw syscalls through the
-syscall page (7.4.2); one discipline for the whole binary avoids an
-invisible boundary, and the launcher runs whatever the host's libc.
+The launcher is freestanding because the `SIGSYS` handler (7.4) runs
+inside arbitrary programs. Their thread-local storage, `errno` and
+stack canary belong to another libc or to none, so the handler must
+make raw syscalls through the syscall page (7.4.2). One discipline for
+the whole binary avoids an invisible boundary inside it. The launcher
+also runs whatever the host's libc.
 
-`ET_DYN`, because the kernel then places the launcher at a random
-base, so nested exclaves and one launcher loading another never
-collide, and the loader (7.3) maps `ld.so` and originals without fixed
-addresses around it. The syscall page is the one fixed address.
+It is `ET_DYN` because the kernel then places it at a random base, so
+nested exclaves, and one launcher loading another, never collide. The
+loader (7.3) maps `ld.so` and originals around it without
+fixed addresses. The syscall page is the one fixed address.
 
-The build is `-nostdlib -ffreestanding -fno-stack-protector -fPIC
--fvisibility=hidden`, linked `-shared -e _start -Bsymbolic`, and fails
-if the result has a PLT or an undefined symbol, a call left for a libc
-or libgcc; startup applies the relative relocations from `_DYNAMIC`
-itself. x86-64 adds `-mno-red-zone`, since every syscall is a `call`
-into the page, which pushes below the stack pointer; aarch64 adds
-`-ffixed-x28` (7.5.3). Architecture-specific code lives in `src/sys.h`,
-`src/common.h` and a few `#if` blocks: the syscall instruction and
-table, the syscall page's code, `_start`, the relocation type, the
-signal-frame offsets, the trampolines' stubs and the handler's entry
-stub (7.5.7), x86-64's protection-key register, the loader's final
-jump and the CPU check. x86-64 and aarch64
-build from the same sources, and each launcher runs only programs of
-its own machine (7.3).
+The build compiles with `-nostdlib -ffreestanding -fno-stack-protector
+-fPIC -fvisibility=hidden` and links with `-shared -e _start
+-Bsymbolic`. It fails if the result has a PLT or an undefined symbol,
+which would be a call left for a libc or libgcc. Startup applies the
+relative relocations from `_DYNAMIC` itself. x86-64 adds
+`-mno-red-zone`, since every syscall is a `call` into the page, which
+pushes below the stack pointer. aarch64 adds `-ffixed-x28` (7.5.3).
+
+x86-64 and aarch64 build from the same sources, and each launcher runs
+only programs of its own machine (7.3). Architecture-specific code
+lives in `src/sys.h`, `src/common.h` and a few `#if` blocks:
+
+- the syscall instruction and table;
+- the syscall page's code;
+- `_start`;
+- the relocation type;
+- the signal-frame offsets;
+- the trampolines' stubs and the handler's entry stub (7.5.7);
+- x86-64's protection-key register;
+- the loader's final jump;
+- the CPU check.
 
 ### 7.2 Startup
 
 The kernel has executed the launcher at some path. The launcher:
 
 1. Maps the syscall page and relocates itself (7.4.2).
-2. Runs the version probe for an inherited filter (7.4.2), and refuses
-   by name one older than version 6, which would trap its every
-   syscall.
-3. Unblocks `SIGSYS` in the inherited mask, since a parent that blocks
-   signals in its children would otherwise kill the first trap
-   (7.5.1); raises a soft descriptor limit below 16 to the hard one for
+2. Runs the version probe for an inherited filter (7.4.2). It refuses,
+   by name, a filter of any version but its own, before any other call
+   (13 item 45).
+3. Unblocks `SIGSYS` in the inherited mask (7.5.1). A parent that
+   blocks signals in its children would otherwise kill the first trap.
+   It also raises a soft descriptor limit below 16 to the hard one, for
    its own opens (7.4.5).
 4. Reads `/proc/self/exe` and walks up until a directory holds
-   `.exclave/manifest`; that directory is the exclave, and without one
-   the launcher says so and exits. Then it opens `EXCLAVE_LOG` if set,
-   which it refuses inside the exclave it has just found (6.2).
+   `.exclave/manifest`. That directory is the exclave. Without one, the
+   launcher says so and exits. It then opens `EXCLAVE_LOG` if set, and
+   refuses a log inside the exclave it has just found (6.2).
 5. Parses the manifest (6.2) and checks `cpu` (7.7).
-6. Decides what it runs: a wrapper, if `/proc/self/exe` lies below
-   `tree/`, the program's virtual path being the path below it;
-   otherwise a program named by `EXCLAVE_EXEC` (7.4.5); otherwise the
-   positional entry (below). The wrapper case is decided first, so the
-   variable is inert in anyone's environment.
-7. With no inherited filter, this process is the *border* and the
-   environment policy of 6.2 applies; inside, only the launcher's own
-   variables are removed (7.4.5).
-8. Reads the top level of `tree/` for the ownership set (8.1), whose
-   directories are read as paths reach them, the one above the working
-   directory in this step; resolves
-   the identity files and directories (8.4) and the working directory
-   (8.1 rule 4), and
+6. Decides what it runs. If `/proc/self/exe` lies below `tree/`, it
+   runs a wrapper, whose virtual path is the path below `tree/`.
+   Otherwise it runs a program named by `EXCLAVE_EXEC` (7.4.5), and
+   otherwise the positional entry (below). The wrapper case is decided
+   first, so the variable is inert in anyone's environment.
+7. With no inherited filter, this process is the *border*, and the
+   environment policy of 6.2 applies. Inside, the launcher removes only
+   its own variables (7.4.5).
+8. Reads the top level of `tree/` for the ownership set (8.1). It
+   reads each directory there when a path first reaches it, and this
+   step reads the one above the working directory. It then resolves the identity files
+   and directories (8.4) and the working directory (8.1 rule 4), and
    compiles the visibility rule into one table.
-9. Installs the `SIGSYS` handler, then the filter, unless one of this
-   version or newer is inherited, which is reused (7.4.2).
+9. Installs the `SIGSYS` handler, then, at the border alone, the
+   filter. Under an inherited filter, which is of its own version, it
+   installs nothing (7.4.2).
 10. Loads the original and its loader (7.3) and jumps. A wrapper whose
-    original is a script parses its `#!` line as 7.4.5 does and loads
-    the interpreter's original, after the checks an exec of the
+    original is a script parses its `#!` line as 7.4.5 does. It then
+    loads the interpreter's original, after the checks an exec of the
     interpreter makes (below).
 
 A wrapper run directly from outside any exclave goes through exactly
-these steps; shortcuts (6.1) point at wrappers and add nothing.
+these steps. Shortcuts (6.1) point at wrappers and add nothing.
 
 The start keeps no buffer in the launcher's image. From step 4 to the
-jump it holds one scratch chunk (7.5.4) and builds every path there, a
-step at a time; what it keeps, the exclave's directory, tree and
-launcher and the program's names, are strings of the arena beside the
-manifest's, each as long as it is; and inside, where no variable is
-added, the program's environment is the kernel's vector closed up in
-place. The pages a start touches are then mostly the ones the
+jump, it holds one scratch chunk (7.5.4) and builds every path there,
+a step at a time. What it keeps is stored as strings of the arena
+beside the manifest's, each as long as it is: the exclave's directory,
+tree and launcher, and the program's names. Inside, where no variable
+is added, the program's environment is the kernel's vector closed up
+in place. The pages a start touches are then mostly the ones the
 program's first trapped call would touch (16.4).
 
 **The positional entry.** `gcc.exclave/.exclave/launcher PROGRAM
-ARGS...` runs a program without a wrapper, a host tool or a built
-output, inside the exclave, from outside or inside. It re-execs itself
-once as a handler does for such a program (7.4.5), with `PROGRAM`
-taken as `execve` would take it, so that the program's `argv`,
-`cmdline` and `comm` are its own. The re-exec'd launcher resolves the
-target and makes an inside exec's checks in their order: a program in
-a data directory, a directory or a special file is refused, and the
-kernel's `X_OK` answer is final; each interpreter a script names is
-checked the same way before it is loaded, as the kernel opens it to
-run. The exit status is a shell's, 126 for a file that exists and
-cannot run, 127 for one that does not. A target
-that is a wrapper is exec'd as itself, by the name the caller spelt,
-relative or absolute, through `./`, `../` or host symlinks, so that
-the kernel gives the program its identity, when the kernel
-would reach that wrapper by that name. An absolute link of the tree on
-the way would lead the kernel to the host's file instead, so then the
-wrapper is exec'd by its resolved path, and `comm` is the name the
-link leads to. Only a program without a wrapper reaches the loader.
-Without an argument the launcher says what it is; it takes no other
-argument and no flag.
+ARGS...` runs a program that has no wrapper, such as a host tool or a
+built output, inside the exclave. It works from outside the exclave or
+inside. The launcher re-execs itself once, as a handler does for such
+a program (7.4.5), with `PROGRAM` taken as `execve` would take it. The
+program's `argv`, `cmdline` and `comm` are then its own.
+
+The re-exec'd launcher resolves the target and makes an inside exec's
+checks in their order. It refuses a program in a data directory, a
+directory or a special file, and the kernel's `X_OK` answer is final.
+It checks each interpreter a script names the same way before loading
+it, as the kernel opens it to run. The exit status is a shell's: 126
+for a file that exists and cannot run, 127 for one that does not.
+
+A target that is a wrapper is exec'd as itself, by the name the caller
+spelt, when the kernel would reach that wrapper by that name. The name
+may be relative or absolute, and may pass through `./`, `../` or host
+symlinks. The kernel then gives the program its identity. An absolute
+link of the tree on the way would lead the kernel to the host's file
+instead. In that case the launcher execs the wrapper by its resolved
+path, and `comm` is the name the link leads to.
+
+Only a program without a wrapper reaches the loader. Without an
+argument, the launcher says what it is. It takes no other argument and
+no flag.
 
 ### 7.3 The loader
 
 The loader replicates the kernel's `load_elf_binary` for the original
-and its loader. It takes what the kernel takes, an `ET_EXEC` or an
-`ET_DYN` whose `e_machine` is its own, the class byte not read, as the
-kernel's `elf_check_arch` does not read it, with program headers of the
-kernel's size. It maps each `PT_LOAD`, an `ET_EXEC` at its address with
-`MAP_FIXED_NOREPLACE`, checked since an older kernel takes it as a hint,
-an `ET_DYN` at a base chosen by reserving its span, where the kernel's
-exec would put it (below). Segments are rounded
-to the kernel's page size from `AT_PAGESZ`, as the kernel rounds them,
-16 or 64 KB on some aarch64 kernels (13 item 43). What the kernel meets
-past its point of no return kills the new image with `SIGSEGV`
-(`bprm_execve`), and so does the loader, with a message naming the
-segment first: one with file bytes whose address and offset differ within
-a page, which the kernel's own `mmap` refuses (a segment without file
-bytes is memory at its page whatever its offset, as `elf_load` places it
-since 6.7), one with more file than memory or past
-the address space (`EINVAL` in `load_elf_binary`), one at an address the
-kernel will not map, zero or one already in use, no `PT_LOAD` at all,
-and a `.bss` the kernel cannot give; the oracle's `exec_elf` measures
-each against the kernel (17 item 4). An address already in use is
-refused on every machine, as x86-64's kernel refuses it; aarch64's
-kernel maps a second, identical `PT_LOAD` over the first and runs the
-image. The loader zeroes the tail of the last
-file-backed page, maps anonymous memory for the rest of `.bss`, and
-makes the stack executable where `PT_GNU_STACK` asks. It builds the
-initial stack with `argc`, `argv`, `envp` and a copy of the launcher's
-own auxiliary vector with `AT_PHDR`, `AT_PHENT`, `AT_PHNUM`, `AT_ENTRY`,
-`AT_BASE` and `AT_EXECFN` overridden to describe the original, sets
-`comm` (7.6), and jumps to the loader's entry, or the original's for a
-static binary. `AT_EXECFN` is the name the program was exec'd by, as the
-kernel spells it (7.4.5). It takes only 64-bit ELF of its own machine.
-The launcher keeps its large tables out of its own image,
-whose writable memory the kernel charges to `RLIMIT_DATA` at the exec:
-the arena of startup's strings and buffers has a first block of 32 KB
-in the image, which an ordinary start does not outgrow, and its rest,
-the cache's strings and its full table are one reserve mapped without
-access and opened as each fills (7.4.4, 13 item 60). A start maps the
-reserve in one span with the cache's lock page and its first scratch
-chunk before it, and opens the span from its start through the cache's
-first strings (16.6 item 12).
+and its loader. It takes what the kernel takes: an `ET_EXEC` or an
+`ET_DYN` whose `e_machine` is its own, with program headers of the
+kernel's size. It does not read the class byte, as the kernel's
+`elf_check_arch` does not read it.
 
-**Where the image and its break lie.** The kernel's exec puts a
-position-independent program that names a loader two thirds up the
-address space (`ELF_ET_DYN_BASE`) at a random offset of `mmap`'s
-width, aligned down to the largest alignment a segment asks for, a
-program linked at an address where it is linked, and either one's
-break past its image's end by a random distance under 1 GB; without
-randomization, under `personality(ADDR_NO_RANDOMIZE)` as gdb runs a
-program, the offset and the distance are none. The loader does the
-same by a draw of its own from `getrandom`, 28 bits of pages on x86-64
-and 1 GB on aarch64, the kernels' usual defaults, and tells whether
-the kernel randomizes from the end of the stack, which the kernel
-moves down by a random number of pages when it does. So the image, the
-break above it and the loader, which `mmap` places, lie as they do
-natively, and without randomization at the kernel's own addresses:
-under `setarch -R` Ubuntu 24.04's `cat` wrapped in an exclave lies at
-`0x555555554000` with its `[heap]` from `0x55555555f000`, where the
-reference machine's own `cat`, the same build, lies (November 2026).
+It maps each `PT_LOAD`. An `ET_EXEC` goes at its address with
+`MAP_FIXED_NOREPLACE`, and the loader checks where it landed, since an
+older kernel takes the flag as a hint. An `ET_DYN` goes at a base
+chosen by reserving its span, where the kernel's exec would put it
+(below). Segments are rounded to the kernel's page size from
+`AT_PAGESZ`, as the kernel rounds them. That size is 16 or 64 KB on
+some aarch64 kernels (13 item 43).
 
-The break is not the launcher's to place by a call of `brk`, which
-only grows it. It is a field of the kernel's record of the image it
-exec'd (`mm_struct`), beside the bounds of the code and the data, the
-start of the stack and the places of the argument and environment
-strings, from which the kernel answers `/proc/<pid>/stat`, names
-`[heap]` and `[stack]` and counts the break against `RLIMIT_DATA`. The
-kernel filled the record for the launcher. `prctl(PR_SET_MM,
-PR_SET_MM_MAP)` takes it whole and without a capability, where the
-kernel has the call (Linux 3.18, built with `CONFIG_CHECKPOINT_RESTORE`,
-as the reference machine's is), and the loader gives it the
-program's: its code and data, the break above its image, its first
-stack pointer, and the strings where the kernel laid them. The loader
-reserves the image's place, gives the record and then maps the image,
-so that the break is moved only above an image that is there. Where
-the kernel refuses the record the place is given up, since an image
-two thirds up would stand in the way of the break the kernel left
-there; where the place is in use, or the kernel has no `getrandom`
-(before 3.17), none is reserved. The image then goes where `mmap`
-puts it and the break stays the launcher's (13 item 59), as they do
-on a kernel that loads a static PIE two thirds up itself, 4.1 to 4.12
-and older ones without randomization: there the place and the room
-above it are the launcher's own. A position-independent program that names no
-loader, a static PIE or the loader run as a program, the kernel maps
-where `mmap` does, with its break two thirds up, and there the
-launcher's own break already is, the launcher being one. The record's
-auxiliary vector is left out of the call, so the kernel's copy stays
-the launcher's (13 item 62). A start is two syscalls longer for the
-draw and the record.
+What the kernel meets past its point of no return kills the new image
+with `SIGSEGV` (`bprm_execve`). The loader does the same, after a
+message naming the segment, for:
 
-The loader is whatever the original's `PT_INTERP` names, resolved in
-the exclave as the kernel would resolve it in a chroot and opened
-through the wrapper redirect (7.4.4), since `ld.so` is itself a
-wrapper; `ldd`'s `ld.so --verify` and a direct `ld.so --list` load it
-as an original with no interpreter. The resolved loader must be the
-exclave's own file, one whose virtual path is an exclave path outside
-every data directory. An original naming a loader the exclave lacks, or
-one on a host path (a Nix or Guix binary, anything linked with
-`--dynamic-linker`), fails with a message naming it before anything
-runs, so there is never a second loader in the world. That every ELF in
-an exclave names the same loader is the static check's rule (10.3);
-that the loader is the exclave's is the launcher's.
+- a segment with file bytes whose address and offset differ within a
+  page, which the kernel's own `mmap` refuses (a segment without file
+  bytes is memory at its page whatever its offset, as `elf_load` places
+  it since 6.7);
+- a segment with more file than memory, or past the address space
+  (`EINVAL` in `load_elf_binary`);
+- a segment at an address the kernel will not map: zero, or one already
+  in use;
+- no `PT_LOAD` at all;
+- a `.bss` the kernel cannot give.
+
+The oracle's `exec_elf` measures each against the kernel (17 item 4).
+The loader refuses an address already in use on every machine, as
+x86-64's kernel refuses it. aarch64's kernel maps a second, identical
+`PT_LOAD` over the first and runs the image.
+
+The loader zeroes the tail of the last file-backed page, maps
+anonymous memory for the rest of `.bss`, and makes the stack executable
+where `PT_GNU_STACK` asks. It builds the initial stack with `argc`,
+`argv`, `envp` and a copy of the launcher's own auxiliary vector.
+
+In the copy, `AT_PHDR`, `AT_PHENT`, `AT_PHNUM`, `AT_ENTRY`, `AT_BASE` and
+`AT_EXECFN` are overridden to describe the original. `AT_EXECFN` is
+the name the program was exec'd by, as the kernel spells it (7.4.5).
+The loader then sets `comm` (7.6) and jumps to the loader's entry, or
+to the original's for a static binary. It takes only 64-bit ELF of its
+own machine.
+
+The launcher keeps its large tables out of its own image, since the
+kernel charges the image's writable memory to `RLIMIT_DATA` at the
+exec. The arena of startup's strings and buffers has a first block of
+32 KB in the image, which an ordinary start does not outgrow. The rest
+of the arena, the cache's strings and the cache's full table are one
+reserve, mapped without access and opened as each fills (7.4.4, 13
+item 60).
+
+A start maps the reserve in one span, with the cache's lock page and
+the first scratch chunk before it. It opens the span from its
+start through the cache's first strings (16.6 item 12).
+
+**Where the image and its break lie.** The kernel's exec places an
+image and its break as follows:
+
+- A position-independent program that names a loader goes two thirds
+  up the address space (`ELF_ET_DYN_BASE`), at a random offset of
+  `mmap`'s width, aligned down to the largest alignment a segment asks
+  for.
+- A program linked at an address goes where it is linked.
+- Either one's break lies past its image's end by a random distance
+  under 1 GB.
+
+Without randomization, under `personality(ADDR_NO_RANDOMIZE)` as gdb
+runs a program, the offset and the distance are none.
+
+The loader does the same by a draw of its own from `getrandom`: 28
+bits of pages on x86-64 and 1 GB on aarch64, the kernels' usual
+defaults. It tells whether the kernel randomizes from the end of the
+stack, which the kernel moves down by a random number of pages when it
+does. As a result, the image, the break above it and the loader, which
+`mmap` places, lie as they do natively. Without randomization they lie
+at the kernel's own addresses.
+
+Under `setarch -R`, Ubuntu 24.04's `cat` wrapped in an exclave lies at
+`0x555555554000`, with its `[heap]` from `0x55555555f000`. That is
+where the reference machine's own `cat`, the same build, lies
+(November 2026).
+
+The launcher cannot place the break by a call of `brk`, which only
+grows it. The break is a field of the kernel's record of the image it
+exec'd (`mm_struct`). The record also holds the bounds of the code and
+the data, the start of the stack, and the places of the argument and
+environment strings. From it the kernel answers `/proc/<pid>/stat`,
+names `[heap]` and `[stack]`, and counts the break against
+`RLIMIT_DATA`.
+
+The kernel filled the record for the launcher. `prctl(PR_SET_MM,
+PR_SET_MM_MAP)` takes the record whole, without a capability, where
+the kernel has the call: from Linux 3.18, built with
+`CONFIG_CHECKPOINT_RESTORE`, as the reference machine's kernel is. The
+loader gives it the program's record: its code and data, the break
+above its image, its first stack pointer, and the strings where the
+kernel laid them.
+
+The loader reserves the image's place, gives the
+record and then maps the image, so the break moves only above an image
+that is there.
+
+Where the kernel refuses the record, the loader gives the place up,
+since an image two thirds up would stand in the way of the break the
+kernel left there. Where the place is in use, or the kernel has no
+`getrandom` (before 3.17), the loader reserves none. The image then
+goes where `mmap` puts it, and the break stays the launcher's (13 item
+59). They lie the same way on a kernel that itself loads a static PIE
+two thirds up: 4.1 to 4.12, and older ones without randomization.
+There the place and the room above it are the launcher's own.
+
+The kernel maps a position-independent program that names no loader,
+such as a static PIE or the loader run as a program, where `mmap`
+does, with its break two thirds up. The launcher is such a program, so
+its own break already lies there. The loader leaves the record's
+auxiliary vector out of the call, so the kernel's copy stays the
+launcher's (13 item 62). A start is two syscalls longer, for the draw
+and the record.
+
+The loader is whatever the original's `PT_INTERP` names. The launcher
+resolves it in the exclave as the kernel would resolve it in a chroot.
+It opens it through the wrapper redirect (7.4.4), since `ld.so` is
+itself a wrapper. `ldd`'s `ld.so --verify` and a direct `ld.so --list`
+load it as an original with no interpreter.
+
+The resolved loader must be the exclave's own file: one whose virtual
+path is an exclave path outside every data directory. An original may
+name a loader the exclave lacks, or one on a host path, such as a Nix
+or Guix binary or anything linked with `--dynamic-linker`. It then
+fails before anything runs, with a message naming the loader, so there
+is never a second loader in the world. The static check's rule is that
+every ELF in an exclave names the same loader (10.3). The launcher's
+rule is that the loader is the exclave's.
 
 ### 7.4 The resident translator
 
@@ -1175,267 +1223,335 @@ that the loader is the exclave's is the launcher's.
 
 Every fact a program learns about its filesystem arrives through a
 path-taking syscall. A seccomp filter returns `SECCOMP_RET_TRAP` for
-those; the `SIGSYS` handler, in the same process, canonicalises the path
-in virtual space (7.4.4), applies the visibility rule (8.1) and the
-read-only rules (8.2), re-issues the call through the syscall page, and
-writes the result into the saved result register of the signal frame,
-`rax` or `x0`. Syscalls without a path, the overwhelming majority,
-never trap. With `EXCLAVE_LOG` set the handler writes one line per trap
-(6.2).
+those. The `SIGSYS` handler, in the same process, canonicalises the
+path in virtual space (7.4.4). It applies the visibility rule (8.1) and
+the read-only rules (8.2), and re-issues the call through the syscall
+page. It writes the result into the saved result register of the
+signal frame, `rax` or `x0`.
+
+Syscalls without a path, the overwhelming majority, never trap. With
+`EXCLAVE_LOG` set, the handler writes one line per trap (6.2).
 
 #### 7.4.2 The filter
 
-One classic-BPF program, installed at the border and inherited across
-`fork` and `execve`. A foreign syscall
-ABI, an `arch` other than the launcher's own or the x32 bit, kills the
-process: loud, never a silent host access.
+The filter is one classic-BPF program, installed at the border and
+inherited across `fork` and `execve`. A foreign syscall ABI, meaning an
+`arch` other than the launcher's own or the x32 bit, kills the process.
+The failure is loud, never a silent host access.
 
-**The syscall page.** A call whose instruction pointer lies in the page
-at `0x7fe00000` is allowed, but for its judge slot (below). The page's
-bytes are a block of the launcher's own text that holds nothing else,
-as large and as aligned as the architecture's largest page, 4 KB on
-x86-64 and 64 KB on aarch64, so that the kernel's page at the block's
-start is the block's alone whatever the kernel's page size. Before
-anything else runs, every launcher holds the address with a mapping of
-no access, made with `MAP_FIXED_NOREPLACE`, and moves that page of its
-text over it with `mremap`. The page is then the kernel's own mapping
-of the launcher's file and was never writable, so a policy that refuses
-memory made executable has nothing to refuse:
-`prctl(PR_SET_MDWE)`, which systemd's `MemoryDenyWriteExecute=` sets
-and `execve` inherits, under which a page written and then made
-executable would never run. The move leaves the page mapped where it
-was as well (`MREMAP_DONTUNMAP`, which Linux 5.13 takes for a file's
-mapping), and on an older kernel the place it left is held by a mapping
-of no access, so the launcher's text stays one range of addresses no
-other mapping enters, and an instruction pointer in that range is the
-launcher's (7.5.7). The page holds five slots:
-at offset 0 `syscall; ret` (`svc #0; ret`), through which every
-later syscall of the launcher is made by a `call` into the page, a
-`blr` on aarch64; at 16 the same two instructions, the *judge slot*;
-at 32 the signal restorer, `rt_sigreturn` by a bare instruction,
-which the kernel jumps to after the handler and which a call would
-break, since the kernel reads the frame from the stack; at 48 the
-*handler-call slot*, 32 bytes, from which a trampoline calls a program's
-handler: the call, then the restorer's own two instructions, which the
-handler's return runs and the filter answers with an error for the one
-instruction pointer after them, 60 bytes into the page on both
-architectures, then a jump back into the trampoline (7.5.7); and at 80
-the *re-issue slot*, 32 bytes, through which the handler makes every
-call on the program's behalf: it reads the trap's record first and,
-when a program's handler has redirected the program, makes no call and
-answers `EINTR`, and after the call it stores the answer in the record
-(7.5.7). A call's
-instruction pointer, the address after its syscall instruction, lies in
-its own slot on both architectures. Only the bootstrap that puts the
-page in place and the version probe below use a bare syscall
-instruction in the launcher's text; after an `execve` under a
-program's own filter the bootstrap's `mmap` and `mremap` are judged by
-that filter, as a native program's first calls would be, and the probe
-is allowed by the filter's prologue (below).
+**The syscall page.** The filter allows a call whose instruction
+pointer lies in the page at `0x7fe00000`, except a call from the
+page's judge slot (below). The page's bytes are a block of the
+launcher's own text that holds nothing else. The block is as large and
+as aligned as the architecture's largest page: 4 KB on x86-64 and 64 KB
+on aarch64. The kernel's page at the block's start is then the block's
+alone, whatever the kernel's page size.
+
+Before anything else runs, every launcher holds the address with a
+mapping of no access, made with `MAP_FIXED_NOREPLACE`. It moves that
+page of its text over the address with `mremap`. The page is then the
+kernel's own mapping of the launcher's file, and was never writable, so
+a policy that refuses memory made executable has nothing to refuse.
+One such policy is `prctl(PR_SET_MDWE)`, which systemd's
+`MemoryDenyWriteExecute=` sets and `execve` inherits. Under it, a page
+written and then made executable would never run.
+
+The move also leaves the page mapped where it was (`MREMAP_DONTUNMAP`,
+which Linux 5.13 takes for a file's mapping). On an older kernel, a
+mapping of no access holds the place the page left. Either way, the
+launcher's text stays one range of addresses that no other mapping
+enters, and an instruction pointer in that range is the launcher's
+(7.5.7).
+
+The page holds five slots:
+
+- **At offset 0**, `syscall; ret` (`svc #0; ret`). Every later syscall
+  of the launcher is made through it, by a `call` into the page, or a
+  `blr` on aarch64.
+- **At 16**, the same two instructions: the *judge slot*.
+- **At 32**, the signal restorer, `rt_sigreturn` by a bare
+  instruction. The kernel jumps to it after the handler. A call would
+  break it, since the kernel reads the frame from the stack.
+- **At 48**, the *handler-call slot*, 32 bytes, from which a trampoline
+  calls a program's handler (7.5.7). It holds the call, then the
+  restorer's own two instructions, then a jump back into the
+  trampoline. The handler's return runs the restorer's instructions.
+  The filter answers the `rt_sigreturn` they make with an error, for
+  the one instruction pointer after them, 60 bytes into the page on
+  both architectures.
+- **At 80**, the *re-issue slot*, 32 bytes, through which the handler
+  makes every call on the program's behalf (7.5.7). The slot reads the
+  trap's record first. When a program's handler has redirected the
+  program, it makes no call and answers `EINTR`. After the call, it
+  stores the answer in the record.
+
+A call's instruction pointer, the address after its syscall
+instruction, lies in its own slot on both architectures.
+
+Only two pieces of the launcher's text use a bare syscall instruction:
+the bootstrap that puts the page in place, and the version probe below.
+After an `execve` under a program's own filter, that filter judges the
+bootstrap's `mmap` and `mremap`, as it would a native program's first
+calls. That filter's prologue allows the probe (below).
 
 The address is a constant, so the border's filter holds for every
-launcher an `execve` starts under it. It lies above program images, which
-linkers start low (GNU ld and Go's x86-64 linker at `0x400000`, Go's
-aarch64 linker at `0x10000`); below `0x7fff8000`, where ASan's x86-64
-shadow begins, so every sanitizer counts it as the program's own low
-memory; outside the ranges Wine's preloader reserves; and 64
-KB-aligned, for aarch64 kernels with 64 KB pages. If the address cannot
-be held or the page moved the launcher says so and exits (`EEXIST`
-meaning another launcher is resident); a program whose image covers it
-cannot run in an
-exclave (13 item 24). It is an address rather than a marker in a spare
-register, which a signal handler interrupting a launcher syscall would
-inherit, sending its own first path syscall to the host untranslated.
-The page at a fixed address is a gadget: a program can trivially exempt
-itself, from the translation and from its own seccomp filter alike, by
-jumping through it, so neither contains an attacker with code execution
-in the process; an exclave is not a security boundary (3, 13 item 5).
+launcher that an `execve` starts under it. The address lies:
 
-**No forced speculation mitigation.** The filter is installed with
-`SECCOMP_FILTER_FLAG_SPEC_ALLOW`, or without it where a kernel before
-4.17 answers `EINVAL`, since without the flag a filter forces
-Speculative Store Bypass Disable on the process and its descendants
-wherever the kernel's default is `spec_store_bypass_disable=seccomp`,
-slowing code whose loads follow its stores by up to several times
-(16.5). Installation sets `PR_SET_NO_NEW_PRIVS` first, as seccomp
-requires without privilege (13 item 3), and falls back to
-`prctl(PR_SET_SECCOMP)` before kernel 3.17.
+- above program images, which linkers start low (GNU ld and Go's
+  x86-64 linker at `0x400000`, Go's aarch64 linker at `0x10000`);
+- below `0x7fff8000`, where ASan's x86-64 shadow begins, so every
+  sanitizer counts it as the program's own low memory;
+- outside the ranges Wine's preloader reserves;
+- on a 64 KB boundary, for aarch64 kernels with 64 KB pages.
+
+If the launcher cannot hold the address or move the page, it says so
+and exits. `EEXIST` means another launcher is resident. A program whose
+image covers the address cannot run in an exclave (13 item 24).
+
+The page is an address rather than a marker in a spare register. A
+signal handler that interrupted a launcher syscall would inherit such a
+marker, and its own first path syscall would go to the host
+untranslated.
+
+The page at a fixed address is a gadget. A program can trivially
+exempt itself, from the translation and from its own seccomp filter
+alike, by jumping through it, so neither contains an attacker with code
+execution in the process. An exclave is not a security
+boundary (3, 13 item 5).
+
+**No forced speculation mitigation.** The launcher installs the filter
+with `SECCOMP_FILTER_FLAG_SPEC_ALLOW`. Where a kernel before 4.17
+answers `EINVAL` to the flag, it installs the filter without it.
+Without the flag, a filter forces Speculative Store Bypass Disable on
+the process and its descendants wherever the kernel's default is
+`spec_store_bypass_disable=seccomp`. That slows code whose loads follow
+its stores by up to several times (16.5).
+
+Installation sets
+`PR_SET_NO_NEW_PRIVS` first, as seccomp requires without privilege (13
+item 3). Before kernel 3.17, it falls back to `prctl(PR_SET_SECCOMP)`.
 
 **Refusals.**
 
-- `clone3` returns `ENOSYS` (7.5.5). Honouring it is not an option:
+- `clone3` returns `ENOSYS` (7.5.5). The launcher cannot honour it:
   `CLONE_CLEAR_SIGHAND` removes the handler in the child, whose own
-  `execve` then traps before any handler exists. Its own extensions,
-  `CLONE_INTO_CGROUP` and `set_tid`, serve container runtimes, which
-  are out of scope; `CLONE_PIDFD` is available through `clone` from 5.2.
+  `execve` then traps before any handler exists. `clone3`'s own
+  extensions, `CLONE_INTO_CGROUP` and `set_tid`, serve container
+  runtimes, which are out of scope. `CLONE_PIDFD` is available through
+  `clone` from 5.2.
 - `io_uring_setup` returns `ENOSYS`, so file operations cannot bypass
   translation.
-- A program's own filter is installed for it, below, or refused with
-  `ENOSYS`.
+- The launcher installs a program's own filter for it (below), or
+  refuses it with `ENOSYS`.
 - The rest are in the table of 7.4.3.
 
 **A program's own filter.** `seccomp(2)` and `prctl(PR_SET_SECCOMP)`
-trap, but for the two queries, `SECCOMP_GET_ACTION_AVAIL` and
+trap, except for the two queries, `SECCOMP_GET_ACTION_AVAIL` and
 `SECCOMP_GET_NOTIF_SIZES`, which stay allowed. The kernel runs every
 filter of a thread on each call and takes the action of highest
-precedence (`seccomp_run_filters`), and the launcher's trap outranks a
+precedence (`seccomp_run_filters`). The launcher's trap outranks a
 program's `ERRNO`, so the program's filter alone would never refuse a
-call the launcher translates. The handler therefore installs, on the
-program's behalf, a filter built around the program's, and lets the
-kernel judge each trapped call by it:
+call the launcher translates.
+
+The handler therefore installs, on the program's behalf, a filter
+built around the program's, and lets the kernel judge each trapped
+call by it:
 
 - **The installed filter** is a prologue, the program's body and an
-  epilogue. The prologue answers the probe, `uname` with the magic
-  argument, before the body can: allowed from anywhere, so that the
-  version probe of a launcher exec'd under the filter reads the
-  launcher filter's answer, and `ERRNO(MARK_PRESENT)`, 4093, from the
-  judge slot. It then clears A, as the kernel starts a program, with
-  `and #0`, and falls into the body. The body is the program's, instruction for
-  instruction, but for each return of an action other than `ALLOW`,
-  which becomes a jump to a stub that loads the action into X and jumps
-  to the epilogue: there a call from the syscall page, the launcher's
-  own and its restorer's, is allowed, and one from the judge slot or
-  from anywhere else gets the body's action. The instruction pointer is
-  read only on that path, so a number the program's body allows by
-  itself stays a constant for the kernel's action cache, as natively,
-  but for `uname`, whose argument the prologue reads. The cache models
-  only loads of the number and the architecture, jumps on constants,
-  `and` with a constant and a constant return
-  (`seccomp_is_const_allow`), which is why A is cleared with `and #0`:
-  an `ld #0` would put every number out of its reach, in the process
-  and its descendants. Jumps are
-  relative and the kernel bounds them within the body, so each stays
-  where the body put it; the handler checks those bounds itself, and
-  that the body ends in a return, since inside a longer program the
-  kernel's own check would not see a body that runs off its end.
+  epilogue.
+
+  The prologue answers the probe, `uname` with the magic argument,
+  before the body can. From the judge slot it answers
+  `ERRNO(MARK_PRESENT)`, 4093. From anywhere else it allows the probe,
+  so that a launcher exec'd under the filter reads the launcher
+  filter's answer to its version probe. The prologue then clears A
+  with `and #0`, as the kernel starts a program, and falls into the
+  body.
+
+  The body is the program's, instruction for instruction, except for
+  each return of an action other than `ALLOW`. Each such return
+  becomes a jump to a stub, which loads the action into X and jumps to
+  the epilogue. The epilogue allows a call from the syscall page, the
+  launcher's own and its restorer's. A call from the judge slot, or
+  from anywhere else, gets the body's action.
+
+  Only that path reads the instruction pointer, so a number the
+  program's body allows by itself stays a constant for the kernel's
+  action cache, as natively. The exception is `uname`, whose argument
+  the prologue reads. The cache models only loads of the number and the
+  architecture, jumps on constants, `and` with a constant, and a
+  constant return (`seccomp_is_const_allow`). That is why the prologue
+  clears A with `and #0`: an `ld #0` would put every number out of the
+  cache's reach, in the process and its descendants.
+
+  Jumps are relative, and the kernel bounds them within the body, so
+  each stays where the body put it. The handler checks those bounds
+  itself, and checks that the body ends in a return. Inside a longer
+  program, the kernel's own check would not see a body that runs off
+  its end.
 - **The judge.** In a process where a program's filter may exist, the
   handler first re-issues each trapped call unchanged, its number and
   six arguments, from the judge slot. The launcher's filter answers any
   call from there with `ERRNO(MARK_NONE)`, 4094, ahead of the page's
-  `ALLOW`, so a judge call never executes: the kernel evaluates the
-  thread's whole chain, the program's filters, any outer filter such as
-  Docker's, and the launcher's, and takes the action of highest
-  precedence and, among `ERRNO` answers, the newest filter's. A
-  program's filters are newer than the launcher's, so the judge returns
-  `-MARK_NONE` when none of them refuses the call, and the handler
-  translates it as for any program; otherwise the errno, or 0, of the
-  refusal, which is returned to the program untranslated. Any `ERRNO`
-  outranks an `ALLOW` in whichever filter, as natively. A `KILL` for
-  the original call outranked the trap and the kernel killed the
-  process before the handler ran; one that a concurrent install by
-  `TSYNC` adds is the kernel's to apply. An outer filter's `ERRNO`
-  applies to the re-issue as it did before.
+  `ALLOW`, so a judge call never executes.
+
+  The kernel evaluates the thread's whole chain: the program's
+  filters, any outer filter such as Docker's, and the launcher's. It
+  takes the action of highest precedence and, among `ERRNO` answers,
+  the newest filter's. A program's filters are newer than the
+  launcher's, so the judge returns `-MARK_NONE` when none of them
+  refuses the call. The handler then translates the call as for any
+  program. Otherwise the judge returns the refusal's errno, or 0, and
+  the handler returns it to the program untranslated.
+
+  Any `ERRNO` outranks an `ALLOW` in whichever filter, as natively. A
+  `KILL` for the original call outranked the trap, so the kernel killed
+  the process before the handler ran. A `KILL` that a concurrent
+  install by `TSYNC` adds is the kernel's to apply. An outer filter's
+  `ERRNO` applies to the re-issue as it did before.
 - **The flag.** Whether to judge is one word of the launcher's data,
-  copied by `fork` and shared by threads, set before an install, so
-  that a thread a `TSYNC` install reaches is judged from its next trap,
-  and never cleared: a thread whose own chain lacks the filter, or an
-  install that fails, costs a judge call that answers `-MARK_NONE`. A
-  process that installs no filter makes no judge call. After an
-  `execve` the new launcher, under an inherited filter, issues the
-  probe from the judge slot, which a program filter's prologue answers
-  `MARK_PRESENT`, and sets the flag. A launcher of another filter
-  version, whose handler might know no judge slot and re-issue every
-  trapped call through the page unjudged, never runs under the
-  filter: it refuses to start, as under any launcher's filter but its
-  own version's (below).
-- **Installed as given.** The re-issue is the form the program used,
-  `seccomp` or `prctl`, so kernels before 3.17 keep working, with the
-  program's flags: `TSYNC`, `TSYNC_ESRCH`, `LOG` and `SPEC_ALLOW`. Its
-  answer is returned, `TSYNC`'s failure the offending thread's id. The
-  kernel's refusals that do not depend on the body's instructions come
-  first, in its order: the flags, by asking the kernel with no program
-  (`EINVAL`, or `EFAULT` that the handler takes as their acceptance),
-  the header's address (`EFAULT`), a
-  length of 0 or above 4 096 or a null program (`EINVAL`), the
-  program's address (`EFAULT`), the jump bounds and the final return
-  (`EINVAL`); then the launcher's refusals below; then the kernel's
-  checks of the instructions themselves, an opcode it does not admit, a
-  misaligned load, a read of scratch memory before a write
-  (`EINVAL`), on the installed filter, so a body with faults of both
-  kinds is `ENOSYS` here where natively it is `EINVAL`. `LOG` on a
-  kernel before 4.14, which kills on it, is refused as well, by asking
-  the kernel whether the action is available. The body and the built
-  filter live in a transient anonymous mapping, up to 64 KB, made and
-  removed by the install.
-- **Refused with `ENOSYS`**, visibly, at install: strict mode in either
-  form; the flags `NEW_LISTENER`, `WAIT_KILLABLE_RECV` and any the
-  launcher does not know; a return of A; any action but `ALLOW`, `LOG`,
-  `ERRNO`, `KILL_PROCESS` and `KILL_THREAD` (`TRAP`'s `SIGSYS` is the
-  launcher's, 13 item 23; `TRACE` and `USER_NOTIF` need a supervisor;
-  an undefined action kills); `ERRNO(MARK_NONE)`; a read of the
-  instruction pointer, which a judged call would see as the judge
-  slot's; and a body longer than the room the prologue, 14
-  instructions, the epilogue, 10, and two per distinct action left
-  leave of 4 096 (13 item 5).
+  copied by `fork` and shared by threads. The handler sets it before an
+  install, so that a thread a `TSYNC` install reaches is judged from
+  its next trap. Nothing clears it. A thread whose own chain lacks the
+  filter, or an install that fails, costs a judge call that answers
+  `-MARK_NONE`. A process that installs no filter makes no judge call.
 
-**Argument checks.** `rt_sigaction` traps only when it installs an
-action; a query passes to the kernel (7.5.7). `rt_sigprocmask` and `rt_sigsuspend` always trap; `ppoll`,
-`pselect6`, `epoll_pwait`, `epoll_pwait2` and `io_pgetevents` trap when
-they carry a mask. `ioctl` traps for `FS_IOC_SETFLAGS` and
-`FS_IOC_FSSETXATTR`, the `chattr` requests, and nothing else. `ptrace`
-traps for `PTRACE_TRACEME`, request 0, and no other request: a check
-by equality on the whole word, where the others trap on a non-zero
-argument, for a `vfork` child's request, which waits for its exec
-(7.4.5).
+  After an `execve`, the new launcher, under an inherited filter,
+  issues the probe from the judge slot. A program filter's prologue
+  answers it `MARK_PRESENT`, and the launcher sets the flag.
 
-**Two stages.** The first is a binary tree on the syscall number alone,
-whose leaf for every number the rule does not single out is `ALLOW`, so
-the kernel's action cache (5.11) proves those syscalls allowed and
-skips the filter, and a kernel without the cache runs about a dozen
-instructions. The other numbers go to the second stage, the rule in
-order: the argument checks that can only allow (an `ioctl` other than
-`chattr`'s, a wait without a mask, a
-`ptrace` request other than `PTRACE_TRACEME`, a `prctl` other than
-seccomp's, the two `seccomp` queries) and the version
-probe; an `rt_sigreturn` from the handler-call slot, answered with an
-error, and every other `rt_sigreturn`, allowed; the judge slot and the
-syscall page; the refusals; then the trap. On x86-64 four in five of
-the numbers up to the ceiling are
-allowed by number alone; `rt_sigreturn`, which the cache proves allowed
-no longer, runs the second stage at every signal's return, the trap's
-own included (16.2). 16.3 gives why a tree and what
-an untrapped syscall costs. `test/filter_test.c` runs the program in an
-interpreter against the rule written out on its own, for every number
-and the arguments each check reads, and `test/syscalls.py` matches the
-lists in `src/filter.c` against the running kernel's table, so a new
-path-taking syscall is noticed rather than discovered (17).
+  A launcher of another filter version might know no judge slot, and
+  would re-issue every trapped call through the page unjudged. It never
+  runs under the filter: it refuses to start, as under any launcher's
+  filter but its own version's (below).
+- **Installed as given.** The re-issue uses the form the program used,
+  `seccomp` or `prctl`, so kernels before 3.17 keep working. It carries
+  the program's flags: `TSYNC`, `TSYNC_ESRCH`, `LOG` and `SPEC_ALLOW`.
+  The handler returns the re-issue's answer, which for a failed `TSYNC`
+  is the offending thread's id.
 
-**The ceiling.** A syscall numbered above the filter's table, whose
-last entry is 471 (`rseq_slice_yield`), traps and is answered `ENOSYS`,
-like any trap the handler does not know, so a path-taking syscall a
-future kernel adds cannot reach the host untranslated. The table test
-reads the running kernel's own table where its headers are installed,
-and asks the running kernel above the table, rather than trusting a
-userspace header, which lags the kernel by years: a syscall the
-running kernel has and the table does not classify fails the gate's
-unit step until it is.
+  The kernel's refusals that do not depend on the body's instructions
+  come first, in the kernel's order:
 
-**One filter version.** The filter answers a `uname` whose argument is a
-magic 64-bit value with `SECCOMP_RET_ERRNO` carrying `0x800` plus its
-version. The *version probe* at startup issues that `uname` with a
-bare syscall instruction, not through the page: an errno of that form
-names the inherited filter's version, `EFAULT` none. A launcher
-installs its filter at the border alone. Under an inherited filter of
-its own version it installs nothing, and under one of another version
-it refuses to start, by name, before any other call: a filter cannot
-be removed, and under another version's a launcher would be sent
-traps it does not answer, or go without ones its handler relies on.
-The message says which of the two exclaves holds the older launcher,
-and `exclave relink` gives both one (13 item 45). From the host
-nothing nests: each wrapper starts at the border, under its own
-filter.
+  - the flags, checked by asking the kernel with no program (`EINVAL`,
+    or `EFAULT`, which the handler takes as the flags' acceptance);
+  - the header's address (`EFAULT`);
+  - a length of 0 or above 4 096, or a null program (`EINVAL`);
+  - the program's address (`EFAULT`);
+  - the jump bounds and the final return (`EINVAL`).
 
-The version moves whenever the trap set changes, or the syscall page
+  The launcher's refusals below come next. The kernel's checks of the
+  instructions themselves come last, on the installed filter: an
+  opcode it does not admit, a misaligned load, a read of scratch memory
+  before a write (`EINVAL`). A body with faults of both kinds is
+  `ENOSYS` here, where natively it is `EINVAL`.
+
+  `LOG` on a kernel before 4.14, which kills on it, is refused as well.
+  The handler asks the kernel whether the action is available. The body
+  and the built filter live in a transient anonymous mapping of up to
+  64 KB, which the install makes and removes.
+- **Refused with `ENOSYS`**, visibly, at install:
+  - strict mode, in either form;
+  - the flags `NEW_LISTENER` and `WAIT_KILLABLE_RECV`, and any flag the
+    launcher does not know;
+  - a return of A;
+  - any action but `ALLOW`, `LOG`, `ERRNO`, `KILL_PROCESS` and
+    `KILL_THREAD`. `TRAP`'s `SIGSYS` is the launcher's (13 item 23),
+    `TRACE` and `USER_NOTIF` need a supervisor, and an undefined action
+    kills;
+  - `ERRNO(MARK_NONE)`;
+  - a read of the instruction pointer, which a judged call would see as
+    the judge slot's;
+  - a body longer than 4 096 instructions less the prologue's 14, the
+    epilogue's 10 and two for each distinct action other than `ALLOW`
+    (13 item 5).
+
+**Argument checks.** Some syscalls trap only for certain arguments:
+
+- `rt_sigaction` traps only when it installs an action. A query passes
+  to the kernel (7.5.7).
+- `rt_sigprocmask` and `rt_sigsuspend` always trap.
+- `ppoll`, `pselect6`, `epoll_pwait`, `epoll_pwait2` and
+  `io_pgetevents` trap when they carry a mask.
+- `ioctl` traps for `FS_IOC_SETFLAGS` and `FS_IOC_FSSETXATTR`, the
+  `chattr` requests, and nothing else.
+- `ptrace` traps for `PTRACE_TRACEME`, request 0, and no other request.
+  This check is by equality on the whole word, where the others trap on
+  a non-zero argument. It is for a `vfork` child's request, which waits
+  for its exec (7.4.5).
+
+**Two stages.** The first stage is a binary tree on the syscall number
+alone. Its leaf for every number the rule does not single out is
+`ALLOW`, so the kernel's action cache (5.11) proves those syscalls
+allowed and skips the filter. A kernel without the cache runs
+about a dozen instructions.
+
+The other numbers go to the second stage, which is the rule, in order:
+
+- the argument checks that can only allow (an `ioctl` other than
+  `chattr`'s, a wait without a mask, a `ptrace` request other than
+  `PTRACE_TRACEME`, a `prctl` other than seccomp's, the two `seccomp`
+  queries), and the version probe;
+- an `rt_sigreturn` from the handler-call slot, answered with an error,
+  and every other `rt_sigreturn`, allowed;
+- the judge slot and the syscall page;
+- the refusals;
+- the trap.
+
+On x86-64, four in five of the numbers up to the ceiling are allowed by
+number alone. The cache no longer proves `rt_sigreturn` allowed, so it
+runs the second stage at every signal's return, the trap's own included
+(16.2). 16.3 gives the reason for a tree, and what an untrapped syscall
+costs.
+
+`test/filter_test.c` runs the program in an interpreter against the
+rule written out on its own, for every number and the arguments each
+check reads. `test/syscalls.py` matches the lists in `src/filter.c`
+against the running kernel's table, so a new path-taking syscall is
+noticed rather than discovered (17).
+
+**The ceiling.** The filter's table ends at 471 (`rseq_slice_yield`).
+A syscall numbered above it traps, and the handler answers it `ENOSYS`,
+like any trap it does not know. A path-taking syscall that a future
+kernel adds cannot reach the host untranslated.
+
+The table test reads the running kernel's own table where its headers
+are installed, and asks the running kernel about the numbers above the
+table. It does not trust a userspace header, which lags the kernel by
+years. A syscall the running kernel has and the table does not
+classify fails the gate's unit step until it is classified.
+
+**One filter version.** The filter answers a `uname` whose argument is
+a magic 64-bit value with `SECCOMP_RET_ERRNO`, carrying `0x800` plus
+its version. The *version probe* at startup issues that `uname` with a
+bare syscall instruction, not through the page. An errno of that form
+names the inherited filter's version. `EFAULT` means there is none.
+
+A launcher installs its filter at the border alone. Under an inherited
+filter of its own version, it installs nothing. Under one of another
+version, it refuses to start, by name, before any other call. A filter
+cannot be removed, and under another version's filter a launcher would
+be sent traps it does not answer, or go without ones its handler relies
+on.
+
+The message says which of the two exclaves holds the older
+launcher, and `exclave relink` gives both the same launcher (13 item
+45). From the host nothing nests: each wrapper starts at the border,
+under its own filter.
+
+The version moves whenever the trap set changes, or the syscall page,
 or the layout of its slots, whose addresses the filter names.
-`test/syscalls.py` records a digest of the set, the page's address and
-the slots the filter names for the version, and fails when any
-changes under the same version: two builds of one version nest, and a
-set changed between them would send a call one of them translates to
-the host as it is. `scripts/build` also builds `build/launcher-old`,
-the same sources under another version number, and the regression of
-17 item 4 starts each launcher under the other's filter, where each
-refuses, a program's own filter in force or not, and runs both from
-the host.
+`test/syscalls.py` records, for the version, a digest of the set, the
+page's address and the slots the filter names. It fails when any of
+them changes under the same version. Two builds of one version nest,
+and a set changed between them would send a call that one of them
+translates to the host as it is.
+
+`scripts/build` also builds `build/launcher-old`, the same sources
+under another version number. The regression of 17 item 4 starts each
+launcher under the other's filter, where each refuses, whether a
+program's own filter is in force or not. It also runs both launchers
+from the host.
 
 #### 7.4.3 Intercepted syscalls
 
@@ -1443,164 +1559,202 @@ the host.
 |---|---|---|
 | Path, follow final symlink | `openat`, `openat2` (below), `newfstatat`, `statx`, `faccessat`, `faccessat2`, `truncate`, `chdir`, `statfs`, `utimensat`, `fchmodat`, `fchmodat2`, `fchownat`, `*xattr` and the `*xattrat` family, `file_getattr`, `file_setattr`, `inotify_add_watch`, `fanotify_mark`, `execve`, `execveat`, and their legacy forms | translate, apply the read-only rules, re-issue |
 | Path, no follow | `readlinkat`, `l*xattr`, `lchown`, `lstat`, `linkat`'s old name unless `AT_SYMLINK_FOLLOW`, `open` with `O_NOFOLLOW` | translate all but the final component, which a trailing slash follows, since the slash asks for a directory (`lookup_last`) |
-| Path, on the parent | `unlinkat`, `mkdirat`, `mknodat`, `symlinkat` (the link's path; its target is stored verbatim), `renameat2`, `linkat`'s new name, `bind`, `open` with `O_CREAT` | translate all but the final component, which the kernel looks up by name in its parent and never follows (`filename_parentat`), a trailing slash included: the slash is the call's to judge, `EISDIR` for `O_CREAT` before any lookup, `EEXIST` for a create of what exists, a symlink included, `ENOENT` for a non-directory create of what does not, `ENOTDIR` for `rmdir` and `unlink` of what is not a directory, and `rename`'s own rules; `O_CREAT` without `O_EXCL` or `O_NOFOLLOW` then follows what the lookup found |
-| Descriptor-addressed | any of the above with an empty path and `AT_EMPTY_PATH`; a NULL path where the kernel accepts one (`fstatat` and `statx` since 6.11, the `*xattrat` family, `file_getattr` and `file_setattr` under `AT_EMPTY_PATH`, `utimensat(fd, NULL, ...)` behind `futimens`) and `EFAULT` elsewhere (the empty-path forms are behind Rust's `File::metadata` and `fexecve`); and `fchmod`, `fchown`, `fsetxattr`, `fremovexattr`, `fstatfs` and the `chattr` ioctls (`ftruncate` needs a writable descriptor, which an exclave file never has) | resolve the descriptor through `/proc/self/fd`, no component walk, no trailing-slash rule, and re-issue the call through the descriptor as given, so that the kernel's rule for `AT_EMPTY_PATH` is its own (`linkat` wants `CAP_DAC_READ_SEARCH` before 6.10); `AT_FDCWD` is the working directory; apply the read-only rules; an `O_PATH` descriptor is `EBADF` for the five attribute calls, as natively; for `execveat` a descriptor on a symlink itself is `ELOOP`, and one on anything but a regular file, a pipe or a socket included, is `EACCES`; an original's descriptor given to `execveat` is mapped back to its wrapper; a descriptor whose file has no path (a pipe, a socket, a memfd, an unlinked file or directory) names nothing the exclave owns, so `linkat` with `AT_EMPTY_PATH` on one is the kernel's own through the descriptor, a link of the file, `EXDEV` or `EPERM`, after the read-only rule for the new name |
+| Path, on the parent | `unlinkat`, `mkdirat`, `mknodat`, `symlinkat` (the link's path; its target is stored verbatim), `renameat2`, `linkat`'s new name, `bind`, `open` with `O_CREAT` | translate all but the final component. The kernel looks that up by name in its parent and never follows it, trailing slash or not (`filename_parentat`). The call judges the slash: `EISDIR` for `O_CREAT` before any lookup, `EEXIST` for a create of what exists (a symlink included), `ENOENT` for a non-directory create of what does not, `ENOTDIR` for `rmdir` and `unlink` of what is not a directory, and `rename`'s own rules. `O_CREAT` without `O_EXCL` or `O_NOFOLLOW` then follows what the lookup found |
+| Descriptor-addressed | any of the above with an empty path and `AT_EMPTY_PATH`, or with a NULL path where the kernel accepts one (`fstatat` and `statx` since 6.11, the `*xattrat` family, `file_getattr` and `file_setattr` under `AT_EMPTY_PATH`, `utimensat(fd, NULL, ...)` behind `futimens`), `EFAULT` elsewhere; also `fchmod`, `fchown`, `fsetxattr`, `fremovexattr`, `fstatfs` and the `chattr` ioctls (`ftruncate` needs a writable descriptor, which an exclave file never has). The empty-path forms are behind Rust's `File::metadata` and `fexecve` | resolve the descriptor through `/proc/self/fd`, with no component walk and no trailing-slash rule. Re-issue the call through the descriptor as given, so the kernel applies its own rule for `AT_EMPTY_PATH` (`linkat` wants `CAP_DAC_READ_SEARCH` before 6.10). `AT_FDCWD` is the working directory. Apply the read-only rules. An `O_PATH` descriptor is `EBADF` for the five attribute calls, as natively. For `execveat`, a descriptor on a symlink itself is `ELOOP`, and one on anything but a regular file, a pipe or a socket included, is `EACCES`. An original's descriptor given to `execveat` is mapped back to its wrapper. A descriptor whose file has no path (a pipe, a socket, a memfd, an unlinked file or directory) names nothing the exclave owns. `linkat` with `AT_EMPTY_PATH` on one is then the kernel's own through the descriptor: a link of the file, `EXDEV` or `EPERM`, after the read-only rule for the new name |
 | A path inside a structure | `bind` and `connect` with an `AF_UNIX` address whose path is not abstract | below |
 | A listing of the tree | `getdents64` and `getdents` on a directory of the tree | the kernel's listing, written into the program's buffer and rewritten without `.real/` (8.3) |
 | A directory's stat | `fstat`, and every stat above, of a directory of the tree that holds `.real/` | the kernel's answer with a link fewer and, on ZFS, btrfs and tmpfs, a size an entry smaller (8.3) |
-| Reverse-translate results | `getcwd`; `readlinkat` of `/proc/self/{exe,cwd,fd/*}` and of the process's own pid; `readlinkat` of an identity file; `statfs` and `fstatfs` on exclave paths | strip the tree's prefix, and the `.real/` of an original, which then names its wrapper; answer the program's virtual path for `exe` on the loader path (7.6); answer the host's link text for an identity file (8.4); report `ST_RDONLY`. Any other link's text is returned as stored, as the kernel returns it |
+| Reverse-translate results | `getcwd`; `readlinkat` of `/proc/self/{exe,cwd,fd/*}` and of the process's own pid; `readlinkat` of an identity file; `statfs` and `fstatfs` on exclave paths | strip the tree's prefix, and the `.real/` of an original, which then names its wrapper. Answer the program's virtual path for `exe` on the loader path (7.6), and the host's link text for an identity file (8.4). Report `ST_RDONLY`. Any other link's text is returned as stored, as the kernel returns it |
 | Self-defence | `rt_sigaction` with a new action; the mask-carrying calls above | scrub `SIGSYS` from the mask (7.5.1), with no canonicalisation |
-| Deferred to the exec | `ptrace(PTRACE_TRACEME)` in a `vfork` child | recorded and answered 0, `EPERM` for a second request, and made right before the exec's re-issue (7.4.5); in any other process re-issued at once |
-| A program's own filter | `seccomp(SECCOMP_SET_MODE_FILTER)` and `prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER)`; every trapped call while one may be in force | install a filter built around the program's, through the page with the program's flags, or answer `ENOSYS` for what cannot be honoured, strict mode included; judge each trapped call first by re-issuing it from the judge slot, and return a refusal untranslated (7.4.2) |
+| Deferred to the exec | `ptrace(PTRACE_TRACEME)` in a `vfork` child | recorded and answered 0, or `EPERM` for a second request, and made right before the exec's re-issue (7.4.5). In any other process, re-issued at once |
+| A program's own filter | `seccomp(SECCOMP_SET_MODE_FILTER)` and `prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER)`; every trapped call while one may be in force | install a filter built around the program's, through the page with the program's flags, or answer `ENOSYS` for what cannot be honoured, strict mode included. Judge each trapped call first by re-issuing it from the judge slot, and return a refusal untranslated (7.4.2) |
 | Denied | `clone3`, `io_uring_setup`, `uselib`, the mount API (`open_tree`, `open_tree_attr`, `move_mount`, `fsopen`, `fsconfig`, `fsmount`, `fspick`, `mount_setattr`) | `ENOSYS` |
 | Denied | `mount`, `umount2`, `pivot_root`, `chroot`, `acct` | `EPERM` |
-| Deferred | `name_to_handle_at` | `ENOSYS`; no program seen issues it, and a handle would name a real inode |
+| Deferred | `name_to_handle_at` | `ENOSYS`. No program seen issues it, and a handle would name a real inode |
 | Unknown | anything a newer ancestor filter traps | `ENOSYS`, logged |
 
 Which error comes first on an exclave path, as the kernel orders them
 on a read-only bind mount, is 8.2's.
 
-**The legacy forms.** A call x86-64 keeps from before the `*at` calls,
-`open`, `stat`, `access`, `unlink` and the like, is in the kernel its
-`*at` call relative to the working directory with the flag its name
-stands for: `lstat` is `newfstatat` with `AT_SYMLINK_NOFOLLOW`, `rmdir`
-`unlinkat` with `AT_REMOVEDIR`, `creat` `openat` with `O_CREAT |
-O_WRONLY | O_TRUNC`, `utimes` `futimesat`. The handler's dispatch makes
-the same of it, so each call has one handler, written for the `*at`
-shape, and a legacy form cannot answer otherwise than its `*at` call
-does. `utime`, whose times are a structure of its own, and
-the calls with no such twin on every kernel, `truncate`, `chdir`,
-`statfs` and the extended attributes by path, are handled as
-themselves; aarch64 has none of the legacy forms.
+**The legacy forms.** x86-64 keeps calls from before the `*at` calls,
+such as `open`, `stat`, `access` and `unlink`. In the kernel, each is
+its `*at` call, relative to the working directory, with the flag its
+name stands for:
 
-**Relative paths.** A relative path begins with the kernel's own search
-check on the directory it starts from, `faccessat(dfd, ".", X_OK)`,
-which the kernel makes before any lookup (`link_path_walk`) and an
-absolute re-issue would skip. A working directory that has lost its
-execute bit answers `EACCES`, a descriptor that is not a directory
-`ENOTDIR`, a closed one `EBADF`; the check costs one syscall per
-relative path. The path is then resolved from the virtual working
-directory, or from the descriptor's directory read through
-`/proc/self/fd/<dfd>`, and re-issued absolute, which closes the
-`..`-and-symlink escape from `tree/` (13 items 13 and 14).
+- `lstat` is `newfstatat` with `AT_SYMLINK_NOFOLLOW`;
+- `rmdir` is `unlinkat` with `AT_REMOVEDIR`;
+- `creat` is `openat` with `O_CREAT | O_WRONLY | O_TRUNC`;
+- `utimes` is `futimesat`.
 
-The walk starts in that directory as the kernel names it, which holds
-no symlink, and does not walk its ancestors again, as the kernel never
-does. It walks them only where the name could mislead: a tree
-directory known by a host name; a host name the rule does not plainly
-give the host; `/proc`; a host directory on a filesystem that could
-hold the tree's root under another name (the condition of the one-step
-check, 7.4.4); and an `openat2` with `resolve` flags. A deleted
-directory has no path to name, so the relative path is spelt through
-its magic link, `/proc/self/fd/<dfd>/` or `/proc/self/cwd/`, and
-resolved by the kernel; `.` and `..` keep working and a walk from
-there stays the host's.
+The handler's dispatch does the same, so each call has one handler,
+written for the `*at` shape. A legacy form cannot answer otherwise
+than its `*at` call does. Some calls are handled as
+themselves: `utime`, whose times are a structure of its own, and the
+calls with no such twin on every kernel, namely `truncate`, `chdir`,
+`statfs` and the extended attributes by path. aarch64 has none of the
+legacy forms.
 
-`chdir` is performed for real, so that `getcwd` has a real directory
-to reverse-translate. A trailing slash is preserved through
-translation, so that `stat("/file/")` fails as the kernel would.
-`O_EXCL` without `O_CREAT` follows symlinks, as the kernel does.
+**Relative paths.** The handler starts a relative path with the
+kernel's own search check on the directory it starts from,
+`faccessat(dfd, ".", X_OK)`. The kernel makes that check before any
+lookup (`link_path_walk`), and an absolute re-issue would skip it. A
+working directory that has lost its execute bit answers `EACCES`. A
+descriptor that is not a directory answers `ENOTDIR`, and a closed one
+`EBADF`. The check costs one syscall per relative path.
+
+The handler then resolves the path from the virtual working directory,
+or from the descriptor's directory read through `/proc/self/fd/<dfd>`.
+It re-issues the path absolute, which closes the `..`-and-symlink
+escape from `tree/` (13 items 13 and 14).
+
+The walk starts in that directory as the kernel names it, a name that
+holds no symlink. It does not walk the directory's ancestors again, as
+the kernel never does. It walks them only where the name could
+mislead:
+
+- a tree directory known by a host name;
+- a host name the rule does not plainly give the host;
+- `/proc`;
+- a host directory on a filesystem that could hold the tree's root
+  under another name (the condition of the one-step check, 7.4.4);
+- an `openat2` with `resolve` flags.
+
+A deleted directory has no path to name. The handler then spells the
+relative path through the directory's magic link,
+`/proc/self/fd/<dfd>/` or `/proc/self/cwd/`, and the kernel resolves
+it. `.` and `..` keep working, and a walk from there stays the host's.
+
+The handler performs `chdir` for real, so that `getcwd` has a real
+directory to reverse-translate. Translation preserves a trailing slash,
+so that `stat("/file/")` fails as the kernel would. `O_EXCL` without
+`O_CREAT` follows symlinks, as the kernel does.
+
 `open` and `openat` make the kernel's checks on the flag word before
 any lookup, as `openat2` does (`build_open_how`, `build_open_flags`):
-a flag the kernel does not know is dropped, `O_PATH` drops every
-companion but `O_DIRECTORY`, `O_NOFOLLOW` and `O_CLOEXEC`,
-`O_DIRECTORY` with `O_CREAT` is `EINVAL`, and so is `O_TMPFILE`
-without `O_DIRECTORY` or without write access. After the walk, a
-directory wanted by `O_DIRECTORY` of what is not one is `ENOTDIR`
-(`do_open`, `path_lookupat`) before `may_open`'s answers, a symlink's
-`ELOOP` among them, and before the write access the read-only rule
-refuses, the loaded program's `ETXTBSY` included.
+
+- a flag the kernel does not know is dropped;
+- `O_PATH` drops every companion but `O_DIRECTORY`, `O_NOFOLLOW` and
+  `O_CLOEXEC`;
+- `O_DIRECTORY` with `O_CREAT` is `EINVAL`;
+- so is `O_TMPFILE` without `O_DIRECTORY` or without write access.
+
+After the walk, `O_DIRECTORY` on what is not a directory is `ENOTDIR`
+(`do_open`, `path_lookupat`). That answer comes before `may_open`'s
+answers, a symlink's `ELOOP` among them. It also comes before the
+refusal of write access by the read-only rule, the loaded program's
+`ETXTBSY` included.
 
 A program on the loader path answers `ETXTBSY` when the process that
-loaded it write-opens or truncates its file, before any read-only
-answer, as the kernel answers for the programs it executes, and after
-the permission the kernel checks first: `EACCES` where the file's mode
-forbids the access (`may_open`, `vfs_truncate`), with `O_TRUNC` asking
-for write access under any access mode (`build_open_flags`). A write by
-another process is 13 item 29 on an exclave path (`EROFS`) and 13 item
-40 on a host path (it succeeds).
+loaded it write-opens or truncates its file, as the kernel answers for
+the programs it executes. That answer comes before any read-only
+answer. It comes after the permission the kernel checks first:
+`EACCES` where the file's mode forbids the access (`may_open`,
+`vfs_truncate`). `O_TRUNC` asks for write access under any access mode
+(`build_open_flags`). A write by another process is 13 item 29 on an
+exclave path (`EROFS`), and 13 item 40 on a host path (it succeeds).
 
-**`openat2`** is the same open as `openat` after the kernel's checks on
-`struct open_how`, made first and in the kernel's order: the struct's
-size and its zero tail, the flag word against the set the kernel
-accepts, the `resolve` bits, the exclusive scoping flags, the mode,
-`O_DIRECTORY` with `O_CREAT`, then `O_TMPFILE`'s and `O_PATH`'s
-companions. A walk that never touches the exclave's domain (it starts
-in the host's, passes only host components, rewrites no magic link,
-restarts at no root and climbs to none by `..`) is re-issued as given,
-descriptor, path and struct, with `RESOLVE_CACHED` dropped, so that the
-kernel applies the flags itself on the host's real mounts (13 item 22).
-So is a walk scoped by `RESOLVE_IN_ROOT` or `RESOLVE_BENEATH` to a
-descriptor whose file has no path, a removed directory, a memfd, an
-`O_TMPFILE` file, a pipe or a socket: the handler cannot name that
-scope, and the kernel's walk from the descriptor itself (`path_init`)
-never reaches the exclave, since a removed directory is empty and the
-rest is no directory at all, so it opens the removed directory as `.`
-and as `..` in root, answers `EXDEV` for `..` beneath, `EISDIR` for a
-write of it, `ENOENT` for a name in it and `ENOTDIR` for the rest.
+**`openat2`** is the same open as `openat`, after the kernel's checks
+on `struct open_how`. The handler makes those checks first, in the
+kernel's order:
+
+- the struct's size and its zero tail;
+- the flag word against the set the kernel accepts;
+- the `resolve` bits;
+- the exclusive scoping flags;
+- the mode;
+- `O_DIRECTORY` with `O_CREAT`;
+- `O_TMPFILE`'s and `O_PATH`'s companions.
+
+Some walks never touch the exclave's domain. Such a walk starts in the
+host's domain, passes only host components, rewrites no magic link,
+restarts at no root and climbs to none by `..`. The handler re-issues
+it as given, descriptor, path and struct, with `RESOLVE_CACHED`
+dropped. The kernel then applies the flags itself on the host's real
+mounts (13 item 22).
+
+The handler re-issues the same way a walk scoped by `RESOLVE_IN_ROOT`
+or `RESOLVE_BENEATH` to a descriptor whose file has no path: a removed
+directory, a memfd, an `O_TMPFILE` file, a pipe or a socket. The
+handler cannot name that scope.
+
+The kernel's walk from the descriptor itself (`path_init`) never
+reaches the exclave, since a removed directory is empty and the rest is
+no directory at all. That walk opens the removed directory as `.`, and
+as `..` in root. It answers `EXDEV`
+for `..` beneath, `EISDIR` for a write of the directory, `ENOENT` for
+a name in it, and `ENOTDIR` for the rest.
+
 Otherwise the walk of 7.4.4 honours the `resolve` flags, which are
 dropped from the re-issue:
 
 - `RESOLVE_IN_ROOT` and `RESOLVE_BENEATH` scope the walk to the
-  descriptor's directory, where `..` stays or is `EXDEV`, and an
+  descriptor's directory. There `..` stays or is `EXDEV`, and an
   absolute path or link target starts again at the scope or is `EXDEV`.
 - `RESOLVE_NO_XDEV` is `EXDEV` where the walk crosses between the
-  host's domain and the exclave's, at a component or at a `..` that
-  climbs out of one into the other (`follow_dotdot`), which is where
-  the kernel under a bind mount changes mounts; an identity symlink
-  that is not followed is excepted, so is a last name with a trailing
-  slash that `O_CREAT` refuses before looking it up (`EISDIR`, as under
-  `RESOLVE_NO_SYMLINKS`), and the host's own mount boundaries are not
-  seen (13 item 22).
+  host's domain and the exclave's. It crosses at a component, or at a
+  `..` that climbs out of one domain into the other (`follow_dotdot`).
+  That is where the kernel under a bind mount changes mounts. Two cases
+  are excepted: an identity symlink that is not followed, and a last
+  name with a trailing slash that `O_CREAT` refuses before looking it
+  up (`EISDIR`, as under `RESOLVE_NO_SYMLINKS`). The host's own mount
+  boundaries are not seen (13 item 22).
 - `RESOLVE_NO_SYMLINKS` is `ELOOP` at any link the walk would follow,
-  the tree's own links, an identity file's host link and a link in an
-  identity directory included, after
-  `O_CREAT`'s `EISDIR` for a trailing slash, which comes before the last
-  name is looked up at all (`lookup_fast_for_open`). A
-  magic link, one below `/proc/<pid>/`, is `ELOOP` under
-  `RESOLVE_NO_MAGICLINKS` and `RESOLVE_NO_SYMLINKS`, and otherwise
-  `EXDEV` under the scoped flags, in the kernel's order
-  (`nd_jump_link`).
+  including the tree's own links, an identity file's host link and a
+  link in an identity directory. It comes after `O_CREAT`'s `EISDIR`
+  for a trailing slash, which comes before the last name is looked up
+  at all (`lookup_fast_for_open`). A magic link, one below
+  `/proc/<pid>/`, is `ELOOP` under `RESOLVE_NO_MAGICLINKS` and
+  `RESOLVE_NO_SYMLINKS`. Otherwise it is `EXDEV` under the scoped
+  flags, in the kernel's order (`nd_jump_link`).
 - `RESOLVE_CACHED` with `O_CREAT`, `O_TRUNC` or `O_TMPFILE` is
   `EAGAIN` before any lookup, after the struct's other checks
   (`build_open_flags`), since no cached lookup can create or truncate.
-  Otherwise it is dropped, since a resolved path is opened without it
+  Otherwise the handler drops it. A resolved path is opened without it,
   and openat2(2) permits a caller to see success where the kernel
   might have said `EAGAIN`.
 
-The resolved path is re-issued as `openat2` itself, so that a kernel
-without it answers `ENOSYS` as it would natively. The syscall probe
-(17 item 7) measures every flag against the kernel.
+The handler re-issues the resolved path as `openat2` itself, so that a
+kernel without it answers `ENOSYS`, as it would natively. The syscall
+probe (17 item 7) measures every flag against the kernel.
 
 **`bind` and `connect`.** The handler copies the `sockaddr_un` in, with
-the kernel's length rules, and translates `sun_path` like any path, a
-relative one from the working directory; an abstract name, an unnamed
-address or another family is re-issued as given. At an exclave path the
-read-only rules apply: a `bind` is a create, `EADDRINUSE` for an
-existing name and `EROFS` otherwise; a `connect` answers from the
-lookup, `ENOENT` or `ENOTDIR`, then `EACCES` without write permission,
-and `ECONNREFUSED` for what exists, since nothing can bind there. A host
-path whose walk never touched the exclave, a relative one from a host
-directory of any depth included, is re-issued as given, so
-`getsockname` answers the program's own name. The same rule serves
-every path syscall: a path relative to a descriptor whose walk never
-touched the exclave is re-issued as given, relative to that descriptor,
-so the kernel resolves it from the directory itself and a rename of
-the directory's ancestors meanwhile changes nothing, as it would not
-natively. A walk from such a descriptor that fails at a host
-component, with any error but a length's, is re-issued the same way,
-spelt through the descriptor's magic link as a walk from a deleted
-directory is: the launcher walked from its own reading of the
-directory's name, which the rename can have made stale, and the
-kernel's answer from the directory itself is the one the program
-would get natively. A path relative to the working directory is re-issued as its
-real path, since the working directory can change under the walk (13
-item 14). Any other host path,
-reached through an exclave symlink or a magic link, is re-issued as its
-real path in a rebuilt structure, and a real path past `sun_path`'s 107
-bytes as `/proc/self/fd/N/NAME` through an `O_PATH` descriptor of its
-directory, which the kernel walks as it walks the path. A datagram
-destination in `sendto` or `sendmsg` is not read (13 item 31).
+the kernel's length rules. It translates `sun_path` like any path, a
+relative one from the working directory. It re-issues as given an
+abstract name, an unnamed address or another family.
+
+At an exclave path, the read-only rules apply. A `bind` is a create:
+`EADDRINUSE` for an existing name and `EROFS` otherwise. A `connect`
+answers from the lookup, `ENOENT` or `ENOTDIR`, then `EACCES` without
+write permission. It answers `ECONNREFUSED` for what exists, since
+nothing can bind there.
+
+A host path whose walk never touched the exclave is re-issued as
+given, including a path relative to a host working directory of any
+depth, so `getsockname` answers the program's own name.
+
+Any other host path, reached through an exclave symlink or a magic
+link, is re-issued as its real path in a rebuilt structure. A real
+path past `sun_path`'s 107 bytes goes as `/proc/self/fd/N/NAME`,
+through an `O_PATH` descriptor of its directory, which the kernel walks
+as it walks the path. A datagram destination in `sendto` or `sendmsg`
+is not read (13 item 31).
+
+Every other path syscall follows the same rule for a path relative to
+a descriptor. If the path's walk never touched the exclave, it is
+re-issued as given, relative to that descriptor. The kernel then
+resolves it from the directory itself, so a rename of the directory's
+ancestors meanwhile changes nothing, as natively.
+
+A walk from such a descriptor may fail at a host component, with any
+error but a length's. The handler then re-issues it the same way,
+spelt through the descriptor's magic link, as for a walk from a deleted
+directory. The launcher walked from its own reading of the directory's
+name, which the rename can have made stale. The kernel's answer from
+the directory itself is the one the program would get natively.
+
+A path relative to the working directory is re-issued as its real
+path, since the working directory can change under the walk (13 item
+14).
 
 #### 7.4.4 Canonicalisation
 
@@ -1642,255 +1796,318 @@ from_real(r): r under tree ? r without the prefix and a final .real/, or the vir
 ```
 
 An intermediate component must be a directory, so a textual `..`
-cannot hide a missing one. A procfs magic link below `/proc/<pid>/` to
-an object with no path ends the walk: a pipe, a socket or an anonymous
-inode, whose link text is not a path, and an unlinked file, whose text
-ends ` (deleted)` and leads nowhere else; a file that is really named
-so is found by its name. A walk that ends there is re-issued on the
-link, followed, as the kernel follows it, so that `stat` of
-`/dev/stdin` finds the pipe and `linkat` with `AT_SYMLINK_FOLLOW`
-links an `O_TMPFILE` file. An `openat2` walk (7.4.3) carries a scope
-and its resolve flags: the scope replaces `/` for absolute paths and
-link targets and stops `..`, and each flag is checked at the component
-it concerns, in the order the kernel checks it. Such a walk counts as
-scoped at and below an identity directory, where it follows the host's
-links itself, when it carries `RESOLVE_NO_SYMLINKS`, `RESOLVE_NO_XDEV`,
-`RESOLVE_BENEATH` whatever its scope, or `RESOLVE_IN_ROOT` with a scope
-other than the root (8.4). A relative walk under `RESOLVE_NO_XDEV`
-walks its starting directory's own components again without counting
-a crossing there, since the kernel starts in that directory.
+cannot hide a missing one.
+
+A procfs magic link below `/proc/<pid>/` to an object with no path ends
+the walk. Such an object is a pipe, a socket or an anonymous inode,
+whose link text is not a path, or an unlinked file, whose text ends
+` (deleted)` and leads nowhere else. A file that is really named so is
+found by its name. A walk that ends at such a link is re-issued on the
+link, followed, as the kernel follows it. `stat` of `/dev/stdin` then
+finds the pipe, and `linkat` with `AT_SYMLINK_FOLLOW` links an
+`O_TMPFILE` file.
+
+An `openat2` walk (7.4.3) carries a scope and its resolve flags. The
+scope replaces `/` for absolute paths and link targets, and stops `..`.
+Each flag is checked at the component it concerns, in the order the
+kernel checks it. At and below an identity directory, such a walk
+counts as scoped, and follows the host's links itself, when it carries:
+
+- `RESOLVE_NO_SYMLINKS`;
+- `RESOLVE_NO_XDEV`;
+- `RESOLVE_BENEATH`, whatever its scope;
+- `RESOLVE_IN_ROOT`, with a scope other than the root (8.4).
+
+A relative walk under `RESOLVE_NO_XDEV` walks its starting directory's
+own components again, without counting a crossing there, since the
+kernel starts in that directory.
 
 An identity directory the host has is a directory to the walk, decided
-at startup, so a path through it costs no `lstat` of it; the names
-below it are host names, `lstat`ed as any host component is. A walk
-that ends at a link there is marked as one the re-issue follows, as for
-an identity file, so the call keeps its own following of the last
-component and the kernel follows the link on the host; the read-only
+at startup, so a path through it costs no `lstat` of it. The names
+below it are host names, `lstat`ed as any host component is.
+
+A walk that ends at a link there is marked as one the re-issue follows,
+as for an identity file. The call keeps its own following of the last
+component, and the kernel follows the link on the host. The read-only
 rules see a host path and leave it to the kernel. A link to a directory
 with components after it costs an `open`, a `readlink` of its
-descriptor and a `close`. A walk at or below an identity directory, or
-one whose `..` lands on an exclave path, is not the kernel's own walk
-from the program's descriptor (7.4.3), even from a descriptor in the
-host's domain, so the path is re-issued as the walk resolved it.
+descriptor and a `close`.
 
-A symlink's target is a virtual path whoever created the link. A host
+A walk at or below an identity directory, or one whose `..` lands on an
+exclave path, is not the kernel's own walk from the program's
+descriptor (7.4.3), even from a descriptor in the host's domain, so
+the handler re-issues the path as the walk resolved it.
+
+A symlink's target is a virtual path, whoever created the link. A host
 link `/tmp/x -> /usr/bin/gcc` reaches the exclave's gcc, as it would
-under bwrap; an exclave link `/var/run -> /run` reaches the host's
+under bwrap. An exclave link `/var/run -> /run` reaches the host's
 `/run` by 8.1 rule 3. The identity files and the links in the identity
 directories of 8.4 are the one place a host symlink keeps its host
-meaning, and the kernel follows them on the host, not here.
+meaning. The kernel follows them on the host, not here.
 
 The real path of `tree/` is an alias of `/` (8.1 rule 6), and so is
-any directory with the tree root's device and inode. A path that begins
-with the tree's real path, as a program that finds its files from its
-`argv[0]` spells it, starts at the root after one `faccessat(X_OK)` on
-the exclave's directory, which answers for the directories above as
-the walk would.
+any directory with the tree root's device and inode. A program that
+finds its files from its `argv[0]` spells paths that begin with the
+tree's real path. Such a path starts at the root, after one
+`faccessat(X_OK)` on the exclave's directory. That check answers for
+the directories above, as the walk would.
 
-**Wrapper redirect.** A final real path is a wrapper if it is a regular
-file with the launcher's inode or, for copied exclaves, the launcher's
-size, and a `.real/` sibling of the same name exists, which
-`.exclave/launcher` itself has not. For every syscall except `execve`
-and `execveat`, the real path then becomes the original's, so `open`,
-`stat`, `ldd`, checksum tools and `ld.so` see the original's bytes and
-metadata, and only the kernel's exec sees the wrapper. `stat` of a
-wrapper reports the original's mode and owner while the kernel's exec
-check uses the launcher's; the tool's refusal to wrap files the user
-could not execute keeps the two consistent (6.1).
+**Wrapper redirect.** A final real path is a wrapper if both hold:
 
-**Cache.** Nothing inside an exclave modifies an exclave path (8.2), so
-a per-process table of what each is (absent, a directory, a symlink and
-its text, a file, a wrapper) never needs invalidation, and warm
-translations cost hash lookups and no `lstat` walk. Readers never lock,
-and an insert that finds the lock held is skipped, so a nested handler
-cannot deadlock on it. The lock lives on a page the kernel wipes at
-`fork` (`MADV_WIPEONFORK`, 4.14+), so a child forked while another
-thread held it starts with it free, where an inherited copy would be
-held for the child's life and every insert there skipped; a `vfork`
-child shares the page, and the parent's release reaches it. Host-owned
-paths are never cached. The assumption
-is stated: nothing outside the exclave modifies the tree while an
-exclave process runs.
+- it is a regular file with the launcher's inode or, for copied
+  exclaves, the launcher's size;
+- a `.real/` sibling of the same name exists, which
+  `.exclave/launcher` itself lacks.
 
-**The one-step host check.** Host directories are not cached, so a walk
-through them `lstat`s each, to follow a host symlink in virtual space
-and to see the tree's root under another name. Where at least three
-directories lie ahead of the final component and every one is plainly
-the host's by the rule (not an identity file or directory, not on the
-way to one, not the tree's root by name, not under `/proc`, no `.` or
-`..`), one
-`openat2` with `O_PATH`, `O_DIRECTORY` and `RESOLVE_NO_SYMLINKS` stands
-in for their `lstat`s: it succeeds only if each is a directory reached
-without a link.
+For every syscall except `execve` and `execveat`, the real path then
+becomes the original's. `open`, `stat`, `ldd`, checksum tools and
+`ld.so` see the original's bytes and metadata, and only the kernel's
+exec sees the wrapper.
 
-Another spelling of the tree's root needs a bind mount or a second
-mount of its filesystem, or a filesystem that folds case, where
-`x.exclave/TREE` is the tree's root on the same mount. So the check is
-used only where `/proc/self/mountinfo`, read when first needed and then
-decided for the process, shows the tree's filesystem mounted once with
-the tree's own device number; a btrfs subvolume and a chroot that does
-not see the mount fail this. After the `openat2` succeeds, the kernel's
-name for what it reached, read back from `/proc/self/fd`, must be the
-path itself; a case-folded spelling of the tree's root fails this,
-since the tree's root, pinned by the program's mappings, keeps its own
-name. Any failure, a kernel before 5.6 included, leaves the
-directories to the walk until it restarts at a link, and the final
-component is always the walk's. The assumption is the cache's: no
-second mount of the tree's filesystem appears while an
-exclave process runs, by the host's hand or by a program's `setns` into
-a namespace that has one; inside, `mount` is refused (7.4.3).
+`stat` of a wrapper reports the original's mode and owner, while the
+kernel's exec check uses the launcher's. The tool refuses to wrap files
+the user could not execute, which keeps the two consistent (6.1).
+
+**Cache.** Nothing inside an exclave modifies an exclave path (8.2),
+so a per-process table of what each path is (absent, a directory, a
+symlink and its text, a file, a wrapper) never needs invalidation.
+Warm translations cost hash lookups and no `lstat` walk. Readers never
+lock. An insert that finds the lock held is skipped, so
+a nested handler cannot deadlock on it.
+
+The lock lives on a page the kernel wipes at `fork` (`MADV_WIPEONFORK`,
+4.14+), so a child forked while another thread held the lock starts
+with it free. An inherited copy would be held for the child's
+life, and every insert there skipped. A `vfork` child shares the page,
+and the parent's release reaches it. Host-owned paths are never cached.
+
+The assumption is stated: nothing outside the exclave modifies the
+tree while an exclave process runs.
+
+**The one-step host check.** Host directories are not cached, so a
+walk through them `lstat`s each one. It does so to follow a host
+symlink in virtual space, and to see the tree's root under another
+name. One `openat2` with `O_PATH`, `O_DIRECTORY` and
+`RESOLVE_NO_SYMLINKS` stands in for those `lstat`s where both hold:
+
+- at least three directories lie ahead of the final component;
+- every one is plainly the host's by the rule: not an identity file or
+  directory, not on the way to one, not the tree's root by name, not
+  under `/proc`, and no `.` or `..`.
+
+The `openat2` succeeds only if each is a directory reached without a
+link.
+
+Another spelling of the tree's root needs a bind mount, a second mount
+of its filesystem, or a filesystem that folds case, where
+`x.exclave/TREE` is the tree's root on the same mount. The handler
+therefore uses the check only where `/proc/self/mountinfo` shows the
+tree's filesystem mounted once, with the tree's own device number. It
+reads that file when first needed, and then the answer holds for the
+process. A btrfs subvolume, and a chroot that does not see the mount,
+fail this test.
+
+After the `openat2` succeeds, the kernel's name for what it reached,
+read back from `/proc/self/fd`, must be the path itself. A case-folded
+spelling of the tree's root fails this, since the tree's root, pinned
+by the program's mappings, keeps its own name. Any failure, a kernel
+before 5.6 included, leaves the directories to the walk until it
+restarts at a link. The final component is always the walk's.
+
+The assumption is the cache's: no second mount of the tree's
+filesystem appears while an exclave process runs, by the host's hand or
+by a program's `setns` into a namespace that has one. Inside, `mount`
+is refused (7.4.3).
 
 #### 7.4.5 `execve`: one world
 
-The handler canonicalises the target and checks what the kernel would
-check before loading anything: `EACCES` for a file without execute
-permission, a directory, a special file or a `noexec` mount (the
-kernel's own `X_OK` answer); `ENOEXEC` for a file that is neither ELF
-nor `#!`; `ENOENT` and `ELOOP` from resolution. It parses `#!` as the
-kernel does (interpreter, optional argument, the script's path as
-given, the remaining arguments; five nested interpreters, the sixth
-`ELOOP`), from the same 256 bytes: with no newline among them, an
-interpreter path that no blank ends within the first 255 is `ENOEXEC`,
-never a shorter path. An `execveat` flag the kernel does not know is
-`EINVAL` before the name is read, and `AT_EXECVE_CHECK` (6.14), which
-asks whether the file could be run and runs nothing, is re-issued on
-the file the walk found, so the kernel answers it and the process is
-never replaced. Then:
+The handler canonicalises the target. Before loading anything, it
+checks what the kernel would check:
+
+- `EACCES` for a file without execute permission, a directory, a
+  special file or a `noexec` mount (the kernel's own `X_OK` answer);
+- `ENOEXEC` for a file that is neither ELF nor `#!`;
+- `ENOENT` and `ELOOP` from resolution.
+
+It parses `#!` as the kernel does, from the same 256 bytes. The result
+is the interpreter, its optional argument, the script's path as given,
+and the remaining arguments. Five interpreters may nest, and the sixth
+is `ELOOP`. With no newline among the 256 bytes, an interpreter path
+that no blank ends within the first 255 is `ENOEXEC`, never a shorter
+path.
+
+An `execveat` flag the kernel does not know is `EINVAL` before the
+name is read. `AT_EXECVE_CHECK` (6.14) asks whether the file could be
+run, and runs nothing. The handler re-issues it on the file the walk
+found, so the kernel answers it and the process is never replaced.
+
+Then:
 
 - **A target in a data directory** is `EACCES`, never executed (6.2).
 - **A wrapper** is `execve`d: the kernel runs the launcher under the
   program's name, and identity is the kernel's.
 - **A file carrying a launcher's note**, under either name, is another
-  launcher and is `execve`d as it is, with the launcher's variables
-  below as for a wrapper; one of another filter version refuses the
-  filter it finds at its start, by name (7.4.2).
+  launcher. It is `execve`d as it is, with the launcher's variables
+  below, as for a wrapper. One of another filter version refuses, by
+  name, the filter it finds at its start (7.4.2).
 - **Anything else** re-execs the launcher with the original `argv`
-  unchanged and the virtual target path in `EXCLAVE_EXEC`; the child
-  launcher resolves the target as an exec would and loads it with
-  whatever loader its own header names, resolved in the exclave (7.3).
-  Before that exec the handler answers what `execve` itself would,
-  `load_elf_binary`'s answers before its point of no return in its
-  order: `ENOEXEC` for a header the loader cannot load, a type that is
-  neither `ET_EXEC` nor `ET_DYN`, another machine, program headers of
-  another size, none, or more than it holds, and for a `PT_INTERP` of
-  under two bytes, over `PATH_MAX` or without its NUL, `EIO` for one
-  the file does not hold whole; then, for the loader the first
-  `PT_INTERP` names, the kernel's `open_exec` answer, `ENOENT` for one
-  that is not there, `EACCES` for a directory, a special file or one
-  without execute permission, then `EIO` for a header it does not hold
-  whole and `ELIBBAD` for one that is not this machine's ELF, so that a
-  shell's `execvp` fallback and a `posix_spawn` caller see the refusal
-  rather than a child that dies. A loader that passes those checks but
-  is not the exclave's own file, a host path or a data directory, is
-  left to the child launcher, which refuses it by name (7.3), where the
-  kernel would load it, an `ET_EXEC` included.
+  unchanged and the virtual target path in `EXCLAVE_EXEC`. The child
+  launcher resolves the target as an exec would. It loads the target
+  with whatever loader the target's own header names, resolved in the
+  exclave (7.3).
+
+  Before that exec, the handler answers what `execve` itself would. It
+  gives `load_elf_binary`'s answers before the kernel's point of no
+  return, in the kernel's order:
+
+  - `ENOEXEC` for a header the loader cannot load, a type that is
+    neither `ET_EXEC` nor `ET_DYN`, another machine, or program headers
+    of another size, none at all, or more than it holds;
+  - `ENOEXEC` for a `PT_INTERP` of under two bytes, over `PATH_MAX` or
+    without its NUL, and `EIO` for one the file does not hold whole;
+  - then, for the loader the first `PT_INTERP` names, the kernel's
+    `open_exec` answer: `ENOENT` for one that is not there, `EACCES`
+    for a directory, a special file or one without execute permission;
+  - then `EIO` for a loader that does not hold its header whole, and
+    `ELIBBAD` for one that is not this machine's ELF.
+
+  A shell's `execvp` fallback and a `posix_spawn` caller then see the
+  refusal, rather than a child that dies. A loader may pass those
+  checks and still not be the exclave's own file, being a host path or
+  in a data directory. The handler leaves it to the child launcher,
+  which refuses it by name (7.3), where the kernel would load it, an
+  `ET_EXEC` included.
 
 **A traced `vfork` child.** A debugger starts its program by `vfork`,
 `ptrace(PTRACE_TRACEME)` and `execve`, as gdb's `fork_inferior` does.
 A traced task's trapped `execve` stops for its tracer at the `SIGSYS`,
 before the handler runs (`get_signal` calls `ptrace_signal` before any
-handler), and the tracer, the parent, waits in `vfork` for that very
-exec: both would wait for ever. So the handler does not make a `vfork`
-child's request when it traps (7.4.2): it answers 0, or `EPERM` for a
-second request as the kernel answers a task already traced, keeps the
-request in the trap's scratch chunk (7.5.4) and makes it through the
-syscall page right before it re-issues the exec, of a wrapper, of
-another launcher or of the launcher itself, once it has answered what
-`execve` would refuse without exec'ing. An exec that fails first, as
-`execvp` tries each directory of `PATH`, leaves the request waiting
-for the next; the kernel's `SIGTRAP` after the exec that runs stops the
-new image for the tracer, as natively. Nothing but an exec or an exit
-can follow the request in a `vfork` child, natively too, since its
-parent is blocked until one of them, so the deferral changes no program
-that runs natively. A child that exits without exec'ing leaves its
-request to be dropped by the next search (7.5.4), and one whose parent
-died meanwhile, which would have
-detached its tracee, has none made for its new parent. A `vfork` child
-is one whose memory is its parent's: `kcmp(KCMP_VM)` compares the two
-address spaces, and where it is refused (Docker's default profile,
-without `CAP_SYS_PTRACE`) the pid the launcher started as, on a page
-wiped at fork, tells it: a `vfork` child reads its parent's pid there,
-a `fork` child zero. In any other process, a `fork` child or a thread,
-the request is re-issued at once, since such a child may stop for its
-tracer before it execs, `raise(SIGSTOP)` after the request being the
-classic pattern (13 item 54).
+handler). The tracer is the parent, and it waits in `vfork` for that
+very exec. Both would wait for ever.
+
+The handler therefore does not make a `vfork` child's request when it
+traps (7.4.2). It answers 0, or `EPERM` for a second request, as the
+kernel answers a task already traced. It keeps the request in the
+trap's scratch chunk (7.5.4). It makes the request through the syscall
+page right before it re-issues the exec, once it has answered what
+`execve` would refuse without exec'ing. The exec may be of a wrapper,
+of another launcher or of the launcher itself.
+
+An exec that fails first, as when `execvp` tries each directory of
+`PATH`, leaves the request waiting for the next. The kernel's `SIGTRAP`
+after the exec that runs stops the new image for the tracer, as
+natively. Nothing but an exec or an exit can follow the request in a
+`vfork` child, natively too, since its parent is blocked until one of
+them, so the deferral changes no program that runs natively.
+
+A child that exits without exec'ing leaves its request for the next
+search to drop (7.5.4). A child whose parent died meanwhile has no
+request made for its new parent, since the parent's death would have
+detached its tracee.
+
+A `vfork` child is one whose memory is its parent's. `kcmp(KCMP_VM)`
+compares the two address spaces. Where `kcmp` is refused (Docker's
+default profile, without `CAP_SYS_PTRACE`), the launcher reads instead
+the pid it started as, which lies on a page wiped at fork. A `vfork`
+child reads its parent's pid there, and a `fork` child reads zero.
+
+In any other process, a `fork` child or a thread, the handler re-issues
+the request at once. Such a child may stop for its tracer before it
+execs, and `raise(SIGSTOP)` after the request is the classic pattern
+(13 item 54).
 
 **The launcher's own protocol.** `EXCLAVE_EXEC`, `EXCLAVE_EXECFN` and
-`EXCLAVE_COMM` are how one launcher tells the next what to run and under
-what name, not an interface. `EXCLAVE_EXEC`, set by a handler or the
-positional entry, is absolute and read only by a launcher run as a
-program, never by a wrapper (7.2). The kernel spells the name a program
-is exec'd by as given, or `/dev/fd/N` for a descriptor and
-`/dev/fd/N/name` for a path relative to one (`alloc_bprm` in
-`fs/exec.c`), and from it sets `AT_EXECFN`, `comm` as its last
-component (from 6.12, for a bare descriptor the name of the file it
-finally loads, a script's interpreter's) and a script's `$0`. The handler spells the name the same way and carries it,
-with the `comm` it computed, in `EXCLAVE_EXECFN` and `EXCLAVE_COMM` on
-every exec it makes, of a wrapper or of the launcher, dropping any
-inherited copy of the three, of `EXCLAVE_TRACED`, which marks the
-exec that leaves a process newly traced (7.6), and of `EXCLAVE_CWD`.
-The launcher it execs takes them for the
-program's identity (7.6), a wrapper only when a filter is inherited, so
-that from the host they are as inert as `EXCLAVE_EXEC`.
-`EXCLAVE_CWD` tells the working directory of a run (8.1 rule 4): the
-exclave's mark, the device and the inode of its tree's root, and after
-it the real path of the directory the run's first launcher gave the
-host, or nothing where it gave none. The handler adds it to every exec
-it makes, and the positional entry passes it on inside, to the
-launcher it re-execs and to a wrapper it execs. A launcher reads it
-only under an inherited filter. A value that bears its own exclave's
-mark is its run's: it takes that directory in place of its own,
-putting it to its rule again, and asks for no working directory. Any
-other value, another exclave's or none, is the start of a run: the
-launcher gives the host the directory its own process started in, as
-one at the border does. A launcher from before the variable passes it
-to its program.
-Every launcher removes all five from the environment a program is
-given; the kernel's copy in `/proc/<pid>/environ` keeps them (13 item
-46). A script's interpreter therefore receives the script's path as the
-caller spelt it, for a wrapped script too, and a script behind a
-close-on-exec descriptor is `ENOENT` before anything runs, as the kernel
-answers (`BINPRM_FLAGS_PATH_INACCESSIBLE`); one spelling the positional
-entry does not carry is 13 item 39.
+`EXCLAVE_COMM` are how one launcher tells the next what to run and
+under what name. They are not an interface. A handler or the
+positional entry sets `EXCLAVE_EXEC`. It is absolute, and only a
+launcher run as a program reads it, never a wrapper (7.2).
+
+The kernel spells the name a program is exec'd by as given. For a
+descriptor it spells `/dev/fd/N`, and for a path relative to one
+`/dev/fd/N/name` (`alloc_bprm` in `fs/exec.c`). From that name it sets
+`AT_EXECFN`, a script's `$0`, and `comm` as the name's last component.
+From 6.12, for a bare descriptor, `comm` is the name of the file the
+kernel finally loads, a script's interpreter's.
+
+The handler spells the name the same way. On every exec it makes, of a
+wrapper or of the launcher, it carries the name in `EXCLAVE_EXECFN` and
+the `comm` it computed in `EXCLAVE_COMM`. It drops any inherited copy
+of the three, of `EXCLAVE_TRACED`, and of `EXCLAVE_CWD`.
+`EXCLAVE_TRACED` marks the exec that leaves a process newly traced
+(7.6). The launcher the handler execs takes the variables for the
+program's identity (7.6). A wrapper takes them only when a filter is
+inherited, so that from the host they are as inert as `EXCLAVE_EXEC`.
+
+`EXCLAVE_CWD` tells the working directory of a run (8.1 rule 4). It
+holds the exclave's mark, which is the device and the inode of its
+tree's root. After the mark comes the real path of the directory the
+run's first launcher gave the host, or nothing where it gave none. The
+handler adds the variable to every exec it makes. The positional entry
+passes it on inside, to the launcher it re-execs and to a wrapper it
+execs.
+
+A launcher reads `EXCLAVE_CWD` only under an inherited filter. A value
+that bears its own exclave's mark is its run's. The launcher then takes
+that directory in place of its own, putting it to its rule again, and
+asks for no working directory. Any other value, another exclave's or
+none, is the start of a run. The launcher then gives the host the
+directory its own process started in, as one at the border does. A
+launcher of the same filter version built without the variable passes
+it to its program.
+
+Every launcher removes all five variables from the environment a
+program is given. The kernel's copy in `/proc/<pid>/environ` keeps them
+(13 item 46). A script's interpreter therefore receives the script's
+path as the caller spelt it, for a wrapped script too. A script behind
+a close-on-exec descriptor is `ENOENT` before anything runs, as the
+kernel answers (`BINPRM_FLAGS_PATH_INACCESSIBLE`). One spelling that
+the positional entry does not carry is 13 item 39.
 
 **There is no other mode.** A program on a host path is an ordinary
 file: it sees the exclave's tree and runs with the exclave's libraries.
 A program the exclave's compiler just built runs inside the exclave
 that built it, whether the exclave's libc is newer than the host's or
-musl. A musl output in a glibc exclave fails with "interpreter not
-found", which is the truth, and so does a program whose interpreter is
-a host file (7.3). A tool in `~/bin` linked against host libraries runs
-inside an exclave only if those libraries are in it, and fails visibly
-otherwise; a tool not on the exclave's `PATH` is not found by name at
-all, which is the hermeticity the design is for (13 item 7). A program
-without a wrapper goes through the launcher rather than a plain
-`execve`, because the inherited filter would trap the kernel-chosen
-loader's first `openat` before any handler existed, killing it.
+musl. A musl output in a glibc exclave fails with "program wants a
+loader this exclave does not have", which is the truth, and so does a
+program whose loader is a host file (7.3).
 
-Argument vectors are copied into scratch memory (7.5.4), or a mapping
-sized from their counts, never onto the program's stack, and are not
-bounded.
+A tool in `~/bin` linked against host libraries runs inside an exclave
+only if those libraries are in it, and fails visibly otherwise. A tool
+not on the exclave's `PATH` is not found by name at all, which is the
+hermeticity the design is for (13 item 7).
 
-The kernel's exec needs no descriptor, and the handler's does: it opens
-the target to read its first bytes. A program at its soft descriptor
-limit may still exec: the handler raises the soft limit to the hard one
-for the open and puts it back, and a child launcher started under a
-soft limit below 16 does the same for its own opens, the manifest, the
-tree's top level, the program and its loader, and restores the limit
-before the program runs. The soft limit is raised to the hard one rather
-than by the few descriptors needed because the lowest free number may
-lie anywhere above a limit a program lowered below its open
-descriptors. From a soft limit of 16 up the child needs a free
+A program without a wrapper goes through the launcher rather than a
+plain `execve`. Under a plain `execve`, the inherited filter would trap
+the kernel-chosen loader's first `openat` before any handler existed,
+and so kill it.
+
+The handler copies argument vectors into scratch memory (7.5.4), or
+into a mapping sized from their counts, never onto the program's stack.
+It does not bound them.
+
+The kernel's exec needs no descriptor, but the handler's does: it
+opens the target to read its first bytes. A program at its soft
+descriptor limit may still exec. The handler raises the soft limit to
+the hard one for the open, and puts it back. A child launcher started
+under a soft limit below 16 does the same for its own opens: the
+manifest, the tree's top level, the program and its loader. It
+restores the limit before the program runs.
+
+The soft limit is raised to the hard one, rather than by the few
+descriptors needed, because a program may have lowered the limit below
+its open descriptors. The lowest free number may then lie anywhere
+above the limit. From a soft limit of 16 up, the child needs a free
 descriptor, as a dynamically linked program's loader does natively. At
-the hard limit the exec is `EMFILE` (13 item 12). The read of a
-top-level directory that a path first reaches (8.1 rule 1) needs a
-descriptor as the exec's open does, and borrows it the same way; at
-the hard limit that path's call is `EMFILE` (13 item 64).
+the hard limit, the exec is `EMFILE` (13 item 12).
+
+The read of a top-level directory that a path first reaches (8.1 rule
+1) needs a descriptor, as the exec's open does, and borrows it the same
+way. At the hard limit, that path's call is `EMFILE` (13 item 64).
 
 The launcher's variables go after the program's own in the environment
-it is exec'd with, so that the kernel lays the program's strings
-out contiguously after its arguments, as a program that writes its
-title over them expects; where they end up is 13 item 50.
+it is exec'd with. The kernel then lays the program's strings out
+contiguously after its arguments, as a program that writes its title
+over them expects. Where the variables end up is 13 item 50.
 
 ### 7.5 Signals, threads and memory
 
