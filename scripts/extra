@@ -14,8 +14,7 @@
 set -u
 . "$(dirname -- "$0")/lib.sh"
 here=$ROOT/test
-repo=$ROOT
-out=$repo/build/extra
+out=$ROOT/build/extra
 jobs=2
 while :; do
     case ${1-} in
@@ -41,7 +40,7 @@ seed=$(($(date +%s) % 100000))
 # shellcheck disable=SC2329  # run through step, by name
 # the launcher's parsers, built with test/fuzz.c under the sanitisers, under mutation of EXCLAVE's own files
 fuzz() { # fuzz EXCLAVE
-    sanitized "$out/launcher_fuzz" -DHOST_TEST "$here/fuzz.c" "$here/launcher_fuzz.c" "$repo/src/manifest.c" "$repo/src/filter.c" "$repo/src/str.c" &&
+    sanitized "$out/launcher_fuzz" -DHOST_TEST "$here/fuzz.c" "$here/launcher_fuzz.c" "$ROOT/src/manifest.c" "$ROOT/src/filter.c" "$ROOT/src/str.c" &&
         py "$here/fuzz.py" --exclave "$1" --work "$out/fuzz" --launcher "$out/launcher_fuzz"
 }
 
@@ -49,7 +48,8 @@ fuzz() { # fuzz EXCLAVE
 # (tool/*_test.go, unpack/*/fuzz_test.go, fetch/fuzz_test.go); an input that panics is written under the
 # package's testdata/fuzz, which the gate's go step then runs as a case
 gofuzz() {
-    for pkg in $("$GO" -C "$ROOT" list ./tool/... ./fetch/... ./unpack/...); do
+    # shellcheck disable=SC2086  # the packages, one word each
+    for pkg in $("$GO" -C "$ROOT" list $GO_PKGS); do
         for target in $("$GO" -C "$ROOT" test -list 'Fuzz.*' "$pkg" | grep '^Fuzz'); do
             # four workers, not one per CPU: the laptop is in use beside it
             "$GO" -C "$ROOT" test -run '^$' -fuzz "^$target\$" -fuzztime 10s -parallel 4 "$pkg" || return 1
@@ -67,7 +67,7 @@ else step "suite-$n-plain" cannot_run "no aa-exec here; the suite under the plai
 for ex in "$@"; do
     n=$(basename "$ex" .exclave)
     step "suite-$n" py "$here/run.py" --exclave "$ex" --work "$out/w-$n"
-    step "suite-$n-debug" py "$here/run.py" --exclave "$ex" --work "$out/w-$n-debug" --launcher "$repo/build/launcher-debug"
+    step "suite-$n-debug" py "$here/run.py" --exclave "$ex" --work "$out/w-$n-debug" --launcher "$ROOT/build/launcher-debug"
     step "resolve-$n" py "$here/oracle_resolve.py" --exclave "$ex" --work "$out/r-$n" --seed "$seed"
     step "ns-$n" py "$here/oracle_ns.py" --exclave "$ex" --work "$out/n-$n"
     step "syscalls-$n" py "$here/oracle_syscalls.py" --exclave "$ex" --work "$out/s-$n"

@@ -27,7 +27,6 @@
 # shellcheck disable=SC2329  # the items' functions run through item, which shellcheck does not follow
 set -u
 . "$(dirname -- "$0")/lib.sh"
-repo=$ROOT
 [ $# -ge 1 ] || {
     echo "usage: scripts/inputs DIR [examples | NAME...]" >&2
     exit 2
@@ -53,7 +52,7 @@ fi
 wanted() {
     [ -z "$names" ] || case $names in *" $1 "*) ;; *) return 1 ;; esac
 }
-"$repo/scripts/build" || exit 2 # the launchers and the command, which wrap the exclaves; nothing when up to date
+"$ROOT/scripts/build" || exit 2 # the launchers and the command, which wrap the exclaves; nothing when up to date
 dir=$(mkdir -p "$dir" && cd "$dir" && pwd) || exit 2
 mkdir -p "$dir/log" "$dir/src" || exit 2
 fails=0
@@ -78,8 +77,8 @@ counted() {                            # counted: every item done, the failures 
     fails=$(find "$dir/log" -name '.failed.*' | wc -l)
 }
 
-exclave() { "$repo/build/exclave" "$@"; }
-unpack() { "$repo/build/exclave" unpack "$@"; }
+exclave() { "$ROOT/build/exclave" "$@"; }
+unpack() { "$ROOT/build/exclave" unpack "$@"; }
 
 fetch() { # fetch NAME KIND ARGS...: package files into DIR/NAME through the cache DIR/packages/KIND; KIND is debs, apks or rpms
     name=$1
@@ -90,7 +89,7 @@ fetch() { # fetch NAME KIND ARGS...: package files into DIR/NAME through the cac
         return 0
     fi
     rm -rf "${dir:?}/$name"
-    if "$repo/build/exclave-fetch" "$kind" --cache "$dir/packages/$kind" --out "$dir/$name" "$@" >"$dir/log/$name.log" 2>&1; then
+    if "$ROOT/build/exclave-fetch" "$kind" --cache "$dir/packages/$kind" --out "$dir/$name" "$@" >"$dir/log/$name.log" 2>&1; then
         echo "$name: $(find "$dir/$name" -type f | wc -l) files"
     else
         echo "$name: FAIL, see $dir/log/$name.log"
@@ -124,7 +123,7 @@ both() { # both NAME PKGDIR KIND ARGS...: the package files into DIR/PKGDIR, the
     fetch "$pkgdir" "$@" && make_exclave "$exname" "$pkgdir"
 }
 b3() { # b3 FILE: its BLAKE3-256 as lowercase hex, by the command built here (exclave hash FILE)
-    "$repo/build/exclave" hash "$1" 2>/dev/null | sed 's/^b3://'
+    "$ROOT/build/exclave" hash "$1" 2>/dev/null | sed 's/^b3://'
 }
 file() { # file URL NAME HASH: one file into DIR/src, verified by its BLAKE3-256
     url=$1
@@ -148,7 +147,6 @@ file() { # file URL NAME HASH: one file into DIR/src, verified by its BLAKE3-256
 }
 
 fedora=https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os
-centos=https://vault.centos.org/7.9.2009/os/x86_64
 # Ubuntu's and Alpine's archive keys the fetchers carry (fetch/keys). An rpm repository's signing key, which
 # they check every package against (10), is pinned here by its BLAKE3-256, so that the key is this file's and
 # not the network's
@@ -163,8 +161,8 @@ mirror=http://gb.archive.ubuntu.com/ubuntu
 ! wanted clang || item both clang debs-clang debs clang-18 libc6-dev libgcc-13-dev libstdc++-13-dev binutils
 # the aarch64 launcher this machine builds: its own on aarch64, the cross-built one on x86-64 with the cross compiler
 case $(uname -m) in
-aarch64) aarch64_launcher=$repo/build/launcher ;;
-*) aarch64_launcher=$repo/build/launcher-aarch64 ;;
+aarch64) aarch64_launcher=$ROOT/build/launcher ;;
+*) aarch64_launcher=$ROOT/build/launcher-aarch64 ;;
 esac
 arm64() {
     fetch debs-arm64 debs --arch arm64 --mirror http://ports.ubuntu.com/ubuntu-ports gcc-13 libc6-dev &&
@@ -207,9 +205,9 @@ counted
 
 # the examples': test/realsoft.py's packages and sources, the sysroot's CentOS 7 glibc, test/workloads.py's exclaves
 # and files, and test/bench.py's SQLite, some from their authors' own sites
-file https://vault.centos.org/7.9.2009/os/x86_64/RPM-GPG-KEY-CentOS-7 RPM-GPG-KEY-CentOS-7 0f486068ef5f812ec4780aa667408c34cc2a66e7ac15e66d29cc9c534dfe79ca
+file "$CENTOS7_REPO/$CENTOS7_KEY" "$CENTOS7_KEY" "$CENTOS7_KEY_B3"
 item both realsoft debs-realsoft debs gcc g++ make libc6-dev python3
-item fetch el7 rpms --keyring "$dir/src/RPM-GPG-KEY-CentOS-7" --repo $centos --no-base glibc glibc-devel glibc-headers kernel-headers libgcc
+item fetch el7 rpms --keyring "$dir/src/$CENTOS7_KEY" --repo "$CENTOS7_REPO" --no-base glibc glibc-devel glibc-headers kernel-headers libgcc
 item both valgrind debs-valgrind-gcc debs --mirror $mirror valgrind gcc libc6-dev
 item both poppler debs-poppler debs --mirror $mirror poppler-utils poppler-data fonts-urw-base35
 item both rust debs-rust debs --mirror $mirror cargo rustc gcc libc6-dev

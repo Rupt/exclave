@@ -13,15 +13,15 @@ command -v gh >/dev/null || {
     exit 2
 }
 # the runs that passed, told by their conclusion here: GitHub's own --status filter has left passed runs out
-runs=$(gh run list --workflow ci.yml --branch main --limit 50 --json databaseId,headSha,conclusion \
+runs=$(gh run list --workflow "$CI_WORKFLOW" --branch main --limit 50 --json databaseId,headSha,conclusion \
     --jq '.[] | select(.conclusion == "success") | "\(.databaseId) \(.headSha)"') || exit 2
 base=''
 while read -r id sha; do
     [ -n "$id" ] || continue
     git -C "$ROOT" merge-base --is-ancestor "$sha" "$commit" 2>/dev/null || continue
     # a run whose matrix job passed over the rows, not one whose matrix was not due
-    ran=$(gh run view "$id" --json jobs --jq '.jobs[] | select(.name | startswith("kernel matrix"))
-        | .steps[] | select(.name == "the matrix") | .conclusion') || exit 2
+    ran=$(gh run view "$id" --json jobs --jq '.jobs[] | select(.name | startswith("'"$CI_MATRIX_JOB"'"))
+        | .steps[] | select(.name == "'"$CI_MATRIX_STEP"'") | .conclusion') || exit 2
     if [ "$ran" = success ]; then
         base=$sha
         break

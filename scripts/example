@@ -43,11 +43,10 @@ run "$here/scripts/build"
 
 # the archives' signing keys, which every index and package is checked against (10.1): Ubuntu's the fetcher
 # carries, CentOS 7's is fetched once and checked against the hash scripts/inputs pins
-centos=$dir/RPM-GPG-KEY-CentOS-7
+centos=$dir/$CENTOS7_KEY
 [ -e "$centos" ] || {
-    url=https://vault.centos.org/7.9.2009/os/x86_64/RPM-GPG-KEY-CentOS-7
-    download "$url" "$centos" || exit 1
-    [ "$(exclave hash "$centos")" = b3:0f486068ef5f812ec4780aa667408c34cc2a66e7ac15e66d29cc9c534dfe79ca ] || {
+    download "$CENTOS7_REPO/$CENTOS7_KEY" "$centos" || exit 1
+    [ "$(exclave hash "$centos")" = "b3:$CENTOS7_KEY_B3" ] || {
         echo "the CentOS 7 key fetched does not match its hash" >&2
         exit 1
     }
@@ -58,7 +57,7 @@ echo "== 2. a gcc exclave from Ubuntu 24.04 packages"
 logged unpack unpack gcc.exclave debs/*.deb
 
 echo "== 3. CentOS 7's glibc as a sysroot inside it"
-[ -n "$(ls el7 2>/dev/null)" ] || logged fetch-rpms "$here/build/exclave-fetch" rpms --keyring "$centos" --repo https://vault.centos.org/7.9.2009/os/x86_64 --no-base --out el7 glibc glibc-devel glibc-headers kernel-headers libgcc
+[ -n "$(ls el7 2>/dev/null)" ] || logged fetch-rpms "$here/build/exclave-fetch" rpms --keyring "$centos" --repo "$CENTOS7_REPO" --no-base --out el7 glibc glibc-devel glibc-headers kernel-headers libgcc
 logged unpack-el7 unpack sysroot.exclave el7/*.rpm
 run mkdir -p gcc.exclave/tree/opt # the placeholders are wrap's, which comes after
 run cp -a sysroot.exclave/tree gcc.exclave/tree/opt/sysroot-el7

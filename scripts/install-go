@@ -60,17 +60,7 @@ work=$(mktemp -d)
 trap "rm -rf '$work'" EXIT INT TERM
 
 echo "fetching $url"
-download "$url" "$work/go.tar.gz" || exit 1
-
-if command -v sha256sum >/dev/null 2>&1; then
-    got=$(sha256sum "$work/go.tar.gz" | cut -d' ' -f1)
-else
-    got=$(shasum -a 256 "$work/go.tar.gz" | cut -d' ' -f1)
-fi
-[ "$got" = "$sum" ] || {
-    echo "checksum mismatch for $name: $got; refusing to install" >&2
-    exit 1
-}
+verified_download "$url" "$work/go.tar.gz" "$sum" || exit 1
 
 # The archive holds go/; into place through a temporary name, so a running go
 # is never half replaced. The caches beside it (lib.sh) are kept.

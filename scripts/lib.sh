@@ -51,8 +51,6 @@ need_uv() {
 GO_HOME="$ROOT/.go"
 # shellcheck disable=SC2034  # run by scripts/build, scripts/check and scripts/install-go
 GO="$GO_HOME/go/bin/go"
-# shellcheck disable=SC2034  # run by scripts/check
-GOFMT="$GO_HOME/go/bin/gofmt"
 export GOTOOLCHAIN=local
 export GOMODCACHE="$GO_HOME/mod"
 export GOCACHE="$GO_HOME/cache"
@@ -66,6 +64,8 @@ export XDG_CONFIG_HOME="$GO_HOME/config"
 export GOFLAGS="-trimpath -buildvcs=false"
 export GOPROXY=off
 export CGO_ENABLED=0
+# shellcheck disable=SC2034  # read by scripts/check, scripts/gate and scripts/extra
+GO_PKGS="./tool/... ./fetch/... ./unpack/..."
 
 # build_commit [DIR]: the commit a build of DIR (the checkout) names itself by (7, 10), -dirty for uncommitted
 # changes; a copy of the sources without the checkout, as scripts/reproduce makes, names its commit in the file COMMIT
@@ -82,6 +82,18 @@ build_version() { echo "$(cat "${1:-$ROOT}/VERSION")+$(build_commit "${1:-$ROOT}
 # that build them.
 # shellcheck disable=SC2034  # read by scripts/reproduce and scripts/release
 REPRODUCED="src tool unpack fetch go.mod go.sum LICENSE VERSION scripts/build scripts/lib.sh"
+
+# The workflow (.github/workflows/ci.yml) and the names scripts/matrix-due and scripts/release-publish find its
+# kernel matrix by: the job's name begins with CI_MATRIX_JOB, and its step that runs the rows is CI_MATRIX_STEP
+# shellcheck disable=SC2034  # read by scripts/matrix-due and scripts/release-publish
+CI_WORKFLOW=ci.yml CI_MATRIX_JOB="kernel matrix" CI_MATRIX_STEP="the matrix"
+
+# CentOS 7's archive and its signing key, pinned by its BLAKE3-256, from which scripts/inputs and scripts/example
+# fetch the sysroot's glibc (9)
+# shellcheck disable=SC2034  # read by scripts/inputs and scripts/example
+CENTOS7_REPO=https://vault.centos.org/7.9.2009/os/x86_64 CENTOS7_KEY=RPM-GPG-KEY-CentOS-7
+# shellcheck disable=SC2034  # read by scripts/inputs and scripts/example
+CENTOS7_KEY_B3=0f486068ef5f812ec4780aa667408c34cc2a66e7ac15e66d29cc9c534dfe79ca
 
 # The archive of a release's commands (DESIGN.md 10.5) and its sums, as scripts/release names them, for this machine
 release_pkg="exclave-$(uname -m)"
@@ -168,6 +180,21 @@ py_exec() {
 # minute, since GitHub has refused a runner's connection for two minutes at a time. scripts/inputs, the install
 # scripts and scripts/example are the scripts that download.
 # shellcheck disable=SC2329  # called by those scripts
+# verified_download URL FILE SHA256: download, and keep the file only if its SHA-256 is the one given
+verified_download() {
+    download "$1" "$2" || return 1
+    if command -v sha256sum >/dev/null 2>&1; then
+        got=$(sha256sum "$2" | cut -d' ' -f1)
+    else
+        got=$(shasum -a 256 "$2" | cut -d' ' -f1)
+    fi
+    [ "$got" = "$3" ] || {
+        rm -f "$2"
+        echo "checksum mismatch for $1: $got; refusing it" >&2
+        return 1
+    }
+}
+
 download() {
     if command -v curl >/dev/null 2>&1; then
         curl -fsSL -A exclave --connect-timeout 30 --retry 5 --retry-delay 5 --retry-all-errors --retry-connrefused \

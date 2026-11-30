@@ -27,8 +27,7 @@
 set -u
 . "$(dirname -- "$0")/lib.sh"
 here=$ROOT/test
-repo=$ROOT
-out=$repo/build/gate
+out=$ROOT/build/gate
 full=false jobs=2 since='' seed=''
 while :; do
     case ${1-} in
@@ -64,7 +63,7 @@ start=$(date +%s)
 unit() {
     # shellcheck disable=SC2086  # the sources, one word each
     unit_tests | while read -r name sources; do
-        (cd "$repo" && sanitized "$out/$name" -DHOST_TEST "test/$name.c" $sources) </dev/null || exit 1
+        (cd "$ROOT" && sanitized "$out/$name" -DHOST_TEST "test/$name.c" $sources) </dev/null || exit 1
     done || return 1
     unit_tests | while read -r name _; do "$out/$name" </dev/null || exit 1; done || return 1
     py "$here/grammar_test.py" --c-parser "$out/manifest_test" && py "$here/readers_test.py" --work "$out/readers" &&
@@ -73,8 +72,8 @@ unit() {
 }
 # shellcheck disable=SC2329  # run through step, by name
 stack() {
-    py "$here/stackcheck.py" "$repo"/build/launcher.debug-*.ci || return 1
-    if ls "$repo"/build/launcher-aarch64.debug-*.ci >/dev/null 2>&1; then py "$here/stackcheck.py" "$repo"/build/launcher-aarch64.debug-*.ci; fi
+    py "$here/stackcheck.py" "$ROOT"/build/launcher.debug-*.ci || return 1
+    if ls "$ROOT"/build/launcher-aarch64.debug-*.ci >/dev/null 2>&1; then py "$here/stackcheck.py" "$ROOT"/build/launcher-aarch64.debug-*.ci; fi
 }
 
 # The steps the change can affect, derived by test/affected.py from what each step runs.
@@ -108,7 +107,8 @@ has matrix && echo "gate: the change reaches the VMs: scripts/matrix is due, and
 
 # shellcheck disable=SC2329  # run through step, by name
 gostep() { # the command's unit tests and fuzz seeds, and the modules in the cache as go.sum records them
-    "$GO" -C "$ROOT" test ./tool/... ./fetch/... ./unpack/... && "$GO" -C "$ROOT" mod verify
+    # shellcheck disable=SC2086  # the packages, one word each
+    "$GO" -C "$ROOT" test $GO_PKGS && "$GO" -C "$ROOT" mod verify
 }
 
 n=$(basename "$ex" .exclave)

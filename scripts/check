@@ -111,7 +111,6 @@ quiet() { # quiet CMD...: CMD's output only when it fails
 # (null and uninitialised uses, memory and descriptors freed twice or never, writes past a bound), since
 # optimisation folds some of them away first. gcc 14 defines __ANALYZER__ under the analyser; gcc 13 is given
 # it, and sys.h makes the syscalls opaque calls under it, as the analyser cannot see what the kernel writes.
-stamps=$ROOT/build/check
 # what every C check reads besides its own file
 inputs=$(
     {
@@ -129,8 +128,8 @@ recorded() {
         cat "$1"
     } | sha256sum | cut -c1-64)
     shift
-    [ -e "$stamps/$key" ] && return 0
-    "$@" && mkdir -p "$stamps" && : >"$stamps/$key"
+    [ -e "$ROOT/build/check/$key" ] && return 0
+    "$@" && mkdir -p "$ROOT/build/check" && : >"$ROOT/build/check/$key"
 }
 # warned FILE CC ARGS...: FILE compiled with CC's flags and ARGS for the warnings; analysed, under the analyser
 warned() {
@@ -188,7 +187,8 @@ fi
 # versions go.mod's tool directives pin, run through the pinned toolchain. Each runs one after
 # the other. A line over 120 columns, a tab counted as four, is held to the C's rule. The
 # command embeds the launcher scripts/build copies to tool/, so the Go is checked after a build.
-gopkgs="./tool/... ./fetch/... ./unpack/..."
+gopkgs=$GO_PKGS
+GOFMT=$GO_HOME/go/bin/gofmt
 if ! $go; then
     :
 elif [ -e "tool/launcher-$(uname -m)" ]; then

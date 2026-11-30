@@ -93,6 +93,8 @@ jobs:
             build/inputs/log/*.log
           if-no-files-found: ignore
   matrix:
+    # scripts/matrix-due and scripts/release-publish find this job by its name's start, and the rows' step
+    # below by its name (scripts/lib.sh's CI_MATRIX_JOB and CI_MATRIX_STEP)
     name: kernel matrix, the x86-64 rows
     needs: gate
     if: ${{ inputs.matrix }}

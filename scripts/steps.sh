@@ -50,5 +50,6 @@ report() {
         else printf '%-22s ok   %4ss  %s\n' "$name" "$secs" "$last"; fi
     done
     echo "$1: $fails failed, $skips skipped, $(($(date +%s) - $2)) s"
+    echo "$fails $skips" >"$out/summary" # the counts, for scripts/release-prepare
     return $fails
 }
