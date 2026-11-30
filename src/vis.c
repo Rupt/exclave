@@ -852,7 +852,7 @@ char *to_real_exec(const char *v, char *out)
 static struct rule *mapped_prefix(const char *v, unsigned *at);
 char *vis_exclave_real(const char *v, char *out)
 {
-    unsigned at;
+    unsigned at = 0;
     struct rule *best = nmapped ? mapped_prefix(v, &at) : 0;
     if (best) {
         scpy(out, absent_real[best->mapped], PATH_MAX);

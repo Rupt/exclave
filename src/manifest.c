@@ -56,9 +56,9 @@ static int utf8_len(const unsigned char *p, size_t n)
 static unsigned cp_of(const unsigned char *p, int l)
 {
     if (l == 1) return p[0];
-    if (l == 2) return ((p[0] & 0x1F) << 6) | (p[1] & 0x3F);
-    if (l == 3) return ((p[0] & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
-    return ((p[0] & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
+    if (l == 2) return ((p[0] & 0x1FU) << 6) | (p[1] & 0x3FU);
+    if (l == 3) return ((p[0] & 0x0FU) << 12) | ((p[1] & 0x3FU) << 6) | (p[2] & 0x3FU);
+    return ((p[0] & 0x07U) << 18) | ((p[1] & 0x3FU) << 12) | ((p[2] & 0x3FU) << 6) | (p[3] & 0x3FU);
 }
 static int hexval(unsigned char c)
 { return (c >= '0' && c <= '9') ? c - '0' : (c >= 'a' && c <= 'f') ? c - 'a' + 10 : -1; }

@@ -46,7 +46,7 @@ __asm__(".pushsection .exclave.version,\"\",@progbits\n"
         ".popsection\n");
 
 /* before the page and the version check: a message and an exit, raw, as nothing else is allowed yet */
-static void raw_fatal(const char *msg, long len)
+static __attribute__((noreturn)) void raw_fatal(const char *msg, long len)
 {
     __sc6_raw(NR_write, 2, (long)msg, len, 0, 0, 0);
     for (;;) __sc6_raw(NR_exit_group, 127, 0, 0, 0, 0, 0);
@@ -582,7 +582,7 @@ static __attribute__((noreturn)) void run(struct scratch *S, const char *v, cons
     run(S, iv, nargv[0], k, nargv, envp, auxv, depth + 1);
 }
 
-__attribute__((used)) static void start_c(unsigned long *sp) /* called by _start */
+__attribute__((used, noreturn)) static void start_c(unsigned long *sp) /* called by _start */
 {
     page_init();
     reloc_self();

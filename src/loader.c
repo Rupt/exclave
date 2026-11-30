@@ -423,7 +423,8 @@ void loader_run(struct scratch *S, const char *vpath, int fd, long argc, char **
     long envc = 0;
     while (envp[envc]) envc++;
     unsigned long words = (unsigned long)(1 + argc + 1 + envc + 1 + (auxc + 1) * 2 + 2);
-    void *room = __builtin_alloca(words * 8 + 1024);
+    /* the new stack's words, which the program's own arguments and environment size, as the kernel's do */
+    void *room = __builtin_alloca(words * 8 + 1024); /* NOLINT(clang-diagnostic-alloca) the stack the program gets */
     unsigned long *sp = (unsigned long *)(((unsigned long)room + 15) & ~15UL), *w = sp;
     struct placing pl;
     unsigned long kfn = 0;

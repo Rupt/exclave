@@ -62,3 +62,10 @@ Checks:
   - -misc-no-recursion
 WarningsAsErrors: "*"
 HeaderFilterRegex: "src/.*"
+# clang's warnings that gcc's flags (scripts/lib.sh) miss or have no counterpart for: a function that cannot
+# return unmarked, a sign changed in an arithmetic result, alloca, and a variable read on a path that leaves it unset
+ExtraArgs:
+  - -Wmissing-noreturn
+  - -Wsign-conversion
+  - -Walloca
+  - -Wconditional-uninitialized
