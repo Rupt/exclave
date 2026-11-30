@@ -1,8 +1,8 @@
 """The regression suite's fixtures (DESIGN.md 17 item 4) and the helpers its tests share.
 
 The fixtures are the exclave wrapped from the given tree, the compiled test programs and the
-environment, made once by `prepare` and given to every test as a `Ctx`, which no test may change;
-the pruned fixture kept under build/fixtures/ is made and keyed here too.
+environment. `prepare` makes them once and gives them to every test as a `Ctx`, which no test may
+change. The pruned fixture kept under build/fixtures/ is made and keyed here too.
 """
 
 import os
@@ -31,10 +31,6 @@ REPO = os.path.dirname(HERE)
 
 
 TOOL = tree.TOOL
-
-
-# Debian's name; make_exclave takes the tree's gcc when that one is absent (an Alpine exclave, an
-# arm64 one)
 
 
 VOLATILE = tree.VOLATILE
@@ -88,9 +84,9 @@ class Ctx:
 
 
 def wrapper(ctx: Ctx, name: str) -> str:
-    """A wrapper by name.
+    """Return the path of the wrapper NAME in the tree.
 
-    Debian's /usr/bin, or /bin where the tree is not merged (an Alpine exclave).
+    It is in /usr/bin, as Debian's are, or in /bin where the tree is not merged (an Alpine exclave).
     """
     p = os.path.join(ctx.root, "usr", "bin", name)
     return p if os.path.lexists(p) else os.path.join(ctx.root, "bin", name)
@@ -129,7 +125,7 @@ def shared_state(ctx: Ctx) -> Shared:
     That is the exclave's manifest, its hashes file, its launcher's inode, size and mtime, the
     environment, and the path, size, mode and mtime of every entry of its tree, directories
     included. An added file, a removed one, one made and removed again, or a write through a hard
-    link changes these: the tree is hard-linked to the fixture or to the given exclave, so a write
+    link changes these. The tree is hard-linked to the fixture or to the given exclave, so a write
     that escaped the read-only refusal would outlast the run. The walk is one lstat per entry,
     cheap enough to repeat after every test.
     """
@@ -240,7 +236,7 @@ def write_stamp(fixture: str, sources: str, skipped: set[str]) -> None:
 def input_drift(ex: str) -> str | None:
     """Why ex's tree is not the tree its hashes file records (6.4), or None when it is.
 
-    A write through a hard-linked copy changes the input itself: the suite would then test a tree
+    A write through a hard-linked copy changes the input itself. The suite would then test a tree
     no exclave has, and the fixture, keyed by the hashes file, would never notice.
     """
     hashes = os.path.join(ex, ".exclave", "hashes")
@@ -259,14 +255,14 @@ def make_fixture(ctx: Ctx, dst: str, sources: str, skipped: set[str]) -> None:
 
     The prune is the tool's own, from every EXCLAVE_LOG file the run wrote, so the fixture is the
     tree the tests just passed on. Call it only after a run with no failure, so that a partial log
-    never makes a partial fixture; skipped names the tests that skipped in it, which a run on the
-    fixture expects to skip.
+    never makes a partial fixture. The argument skipped names the tests that skipped in this run,
+    which a run on the fixture expects to skip.
     """
     logs = sorted(
         os.path.join(dp, f) for dp, dn, fn in os.walk(ctx.work) for f in fn if f.endswith(".log")
     )
     # two runs may make the same fixture at once (scripts/gate), each in a directory named by its
-    # pid; one whose process has gone was interrupted, and its leftover goes
+    # pid. One whose process has gone was interrupted, and its leftover goes.
     tmp = f"{dst}.tmp{os.getpid()}"
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -294,10 +290,10 @@ def make_fixture(ctx: Ctx, dst: str, sources: str, skipped: set[str]) -> None:
 
 
 def exerciser(ctx: Ctx, name: str, args: Sequence[str] | None = None) -> str:
-    """Run the exerciser NAME under the launcher in a fresh host directory of its own; its output.
+    """Run the exerciser NAME under the launcher in a fresh host directory, returning its output.
 
-    The arguments are its record's (kernel_answers.EXERCISERS) unless given, HOSTDIR in them the
-    directory. A status but 0 fails the test.
+    The arguments are its record's (kernel_answers.EXERCISERS) unless given, with HOSTDIR in them
+    standing for the directory. A status other than 0 fails the test.
     """
     d = os.path.join(ctx.work, name + "-host")
     shutil.rmtree(d, ignore_errors=True)
@@ -325,8 +321,8 @@ def check(ex: str, *logs: str) -> tuple[list[str], list[str], str]:
     """Run exclave check on ex with the given EXCLAVE_LOG files (10.3).
 
     Returns its error lines and its warning lines, each without its prefix, and its whole output.
-    A status but 0 or 1, or no summary line, fails the test: a crash or a refusal before the report
-    is never an empty list of errors.
+    A status other than 0 or 1, or no summary line, fails the test, since a crash or a refusal
+    before the report is never an empty list of errors.
     """
     rc, out, err = run([*TOOL, "check", ex, *logs])
     if rc not in {0, 1} or not any(
@@ -371,8 +367,8 @@ def make_exclave(ctx: Ctx) -> None:
     if ctx.from_exclave:
         tree.unwrap_tree(ex)
 
-    # test additions to the tree, each a new file: the copy's files are hard links to the given
-    # tree's, which a fixture shares with every run made from it, and a fixture has these already
+    # test additions to the tree, each a new file, since the copy's files are hard links to the
+    # given tree's, which a fixture shares with every run made from it. A fixture has these already.
     def add(path: str, body: str, mode: int = 0o644) -> None:
         if os.path.lexists(path):
             os.remove(path)
@@ -451,9 +447,9 @@ def tree_facts(ctx: Ctx) -> None:
     ctx.env.update(spellings.env())
 
 
-# the test programs compile_progs builds, each from test/progs/NAME.c
-# The programs of test/progs compiled at setup: every exerciser test/kernel_answers.py registers
-# that its test does not build itself, and these, whose tests judge them in their own ways.
+# the programs compile_progs builds at setup, each from test/progs/NAME.c: these, whose tests
+# judge them in their own ways, and every exerciser test/kernel_answers.py registers that its test
+# does not build itself
 PROGS = (
     "ro_matrix",
     "signals",
@@ -511,8 +507,8 @@ def compile_progs(ctx: Ctx) -> None:
     One compiler at a time, as every build in the repository runs, so that the suite never loads
     the machine with more than one.
 
-    The sources are copied into the work directory: with the work directory's top-level directory
-    owned by the exclave (8.1), only the working directory's subtree is the host's.
+    The sources are copied into the work directory. Where the exclave owns the work directory's
+    top-level directory (8.1), only the working directory's subtree is the host's.
     """
     ctx.progs = os.path.join(ctx.work, "progs")
     src = os.path.join(ctx.work, "src")
@@ -521,7 +517,7 @@ def compile_progs(ctx: Ctx) -> None:
     gcc = wrapper(ctx, ctx.gcc)
 
     def build(name: str) -> str | None:
-        """Build one program, or the origin test's library and program; the error, or None."""
+        """Build one program, or the origin test's library and program, and return any error."""
         if name != "origin":
             out = os.path.join(ctx.progs, name)
             cmd = [*tree.PROG_CFLAGS, "-o", out, os.path.join(src, name + ".c"), *tree.PROG_LIBS]
@@ -555,7 +551,7 @@ def make_mini(ctx: Ctx) -> None:
     """Make the small exclave a test copies when it relinks one or alters its manifest or tree.
 
     It is the shared exclave pruned (10.4) to what a shell, cat, grep and a compiled test program
-    touch, so that a copy and a relink take milliseconds; like the shared exclave, no test changes
+    touch, so that a copy and a relink take milliseconds. Like the shared exclave, no test changes
     it.
     """
     log = os.path.join(ctx.work, "mini.log")

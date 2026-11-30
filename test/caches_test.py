@@ -2,33 +2,51 @@
 
     test/caches_test.py --exclave EXCLAVE [--exclave EXCLAVE...] [--work DIR]
 
-Each exclave holds Python, GLib's schema compiler and gsettings and gio, schemas to compile and
-the MIME database's generator with its packages: scripts/inputs makes caches.exclave, Ubuntu's
-python3-minimal, libglib2.0-bin, shared-mime-info and gsettings-desktop-schemas with
-libgdk-pixbuf2.0-bin, dconf-gsettings-backend, desktop-file-utils, gtk-update-icon-cache,
-hicolor-icon-theme, vim-common, fontconfig, fonts-dejavu-core and graphviz, and on x86-64
-alpine-caches.exclave, Alpine's, whose shell is busybox, with gdk-pixbuf, dconf,
-desktop-file-utils, gtk-update-icon-cache, hicolor-icon-theme, htop, fontconfig, font-dejavu
-and graphviz.
-On a copy of each, before and after `exclave caches`: Python imports a module from its source,
-then from bytecode in __pycache__, checked by the source's hash; gsettings finds no schemas, then
-reads a key's default; GIO takes an HTML file for plain text, then for HTML. Where the tree holds
-the generator and something for it to index, and otherwise skipped with the reason: GIO opens
-every module in its module directory, then reads giomodule.cache and opens none;
-gdk-pixbuf-pixdata cannot read a BMP image, whose loader is a module, then reads it; each icon
-theme's cache does not exist, then validates, names every icon of the theme and is no older than
-the theme's directory; a cursor theme, whose index names no directory, gets none; the desktop
-database does not exist, then maps each MIME type to the desktop files that name it; fc-list
-writes fontconfig's caches under the home, then lists the same fonts and writes none; and dot
-refuses svg, not recognising the format, then draws a one-edge graph as an SVG document; and
-exclave check passes on the tree hash recorded. What exclave caches itself does, the same on every
-distribution, is shown on the first exclave alone: a second run changes no file and leaves the
-tree hash as it was; font directories given new times, as a copy that loses them gives them,
-leave the font caches stale until a run remakes them; a tree changed since its hash was recorded
-is refused; and the given exclave, whose files the copy shares by hard links, is left as it was.
+Each exclave holds Python, GLib's schema compiler, gsettings and gio, schemas to compile and the
+MIME database's generator with its packages. scripts/inputs makes two:
+
+- caches.exclave, Ubuntu's python3-minimal, libglib2.0-bin, shared-mime-info and
+  gsettings-desktop-schemas with libgdk-pixbuf2.0-bin, dconf-gsettings-backend,
+  desktop-file-utils, gtk-update-icon-cache, hicolor-icon-theme, vim-common, fontconfig,
+  fonts-dejavu-core and graphviz;
+- on x86-64, alpine-caches.exclave, Alpine's, whose shell is busybox, with gdk-pixbuf, dconf,
+  desktop-file-utils, gtk-update-icon-cache, hicolor-icon-theme, htop, fontconfig, font-dejavu
+  and graphviz.
+
+On a copy of each, before and after `exclave caches`:
+
+- Python imports a module from its source, then from bytecode in __pycache__, checked by the
+  source's hash;
+- gsettings finds no schemas, then reads a key's default;
+- GIO takes an HTML file for plain text, then for HTML.
+
+Where the tree holds the generator and something for it to index, and otherwise skipped with the
+reason:
+
+- GIO opens every module in its module directory, then reads giomodule.cache and opens none;
+- gdk-pixbuf-pixdata cannot read a BMP image, whose loader is a module, then reads it;
+- each icon theme's cache does not exist, then validates, names every icon of the theme and is no
+  older than the theme's directory;
+- a cursor theme, whose index names no directory, gets none;
+- the desktop database does not exist, then maps each MIME type to the desktop files that name
+  it;
+- fc-list writes fontconfig's caches under the home, then lists the same fonts and writes none;
+- dot refuses svg, not recognising the format, then draws a one-edge graph as an SVG document.
+
+After the run, exclave check passes on the tree hash recorded.
+
+What exclave caches itself does, the same on every distribution, is shown on the first exclave
+alone:
+
+- a second run changes no file and leaves the tree hash as it was;
+- font directories given new times, as a copy that loses them gives them, leave the font caches
+  stale until a run remakes them;
+- a tree changed since its hash was recorded is refused;
+- the given exclave, whose files the copy shares by hard links, is left as it was.
+
 On a second copy, a generator that fails, the MIME generator on a package that is a directory,
 leaves the tree, its hash and the exclave's directory as they were. On a third copy, without the
-other generators, stand-ins for TeX Live's at their names, which write in place: the cases of
+other generators, stand-ins for TeX Live's sit at their names and write in place: the cases of
 in_place.
 """
 
@@ -173,8 +191,8 @@ def home_files(home: str) -> list[str]:
 class Generators:
     """The generators beyond Python's, GSettings' and the MIME database's.
 
-    What each needs of the tree, the reason it is skipped where the tree lacks it, and its state
-    before and after.
+    It holds what each needs of the tree, the reason it is skipped where the tree lacks it, and its
+    state before and after.
     """
 
     def __init__(self, root: str, probe: Probe, name: str) -> None:
@@ -497,8 +515,8 @@ def runs_again(
         ex,
     )
     if "fonts" in gens.cases:
-        # a copy that loses the times, as cp -r does: the font directories' change, so their
-        # caches are stale and fontconfig writes its own, until exclave caches remakes them
+        # a copy that loses the times, as cp -r does. The font directories' times change, so their
+        # caches are stale and fontconfig writes its own, until exclave caches remakes them.
         fonts = real(root, "/usr/share/fonts")
         for d, _dirs, _files in os.walk(fonts) if fonts is not None else []:
             st = os.stat(d)
@@ -548,9 +566,9 @@ def runs_again(
     )
 
 
-# generators that write in place, as TeX Live's on Debian: each a script of the shell's, writing
-# under /var/lib/texmf and /etc/texmf/web2c, mktexlsr through a link the package ships; a file
-# under /etc/texmf makes one fail, write into the read-only tree, link to the copy or wait
+# generators that write in place, as TeX Live's do on Debian. Each is a script of the shell's,
+# writing under /var/lib/texmf and /etc/texmf/web2c, mktexlsr through a link the package ships. A
+# file under /etc/texmf makes one fail, write into the read-only tree, link to the copy or wait.
 IN_PLACE = {
     "usr/sbin/update-texmf": "echo cnf > /etc/texmf/web2c/texmf.cnf",
     "usr/sbin/update-updmap": "cat /var/lib/texmf/seed > /var/lib/texmf/updmap.cfg-DEBIAN",
@@ -602,13 +620,16 @@ def in_place(given: str, work: str) -> None:
     """Generators that write at fixed paths of the tree, run in place, and what is left after.
 
     The directories they write are the tree's again after the run, holding what they made, a file
-    written through a link into one among it; a second run changes nothing. A generator that
-    fails, one that writes into the read-only tree, one that makes a link to the copy, and a run
-    ended by SIGTERM each leave the tree, its hash and .exclave as they were. A second run on the
-    exclave at once is refused. A run killed at each point with directories aside is undone by the
-    next before anything else, while check and wrap refuse the exclave; and a keep/ the next run
-    did not make, a directory both aside and in the tree, an unknown entry or a path that is not
-    the generator's, is refused by name with nothing moved.
+    written through a link into one of them included. A second run changes nothing.
+
+    A generator that fails, one that writes into the read-only tree, one that makes a link to the
+    copy, and a run ended by SIGTERM each leave the tree, its hash and .exclave as they were. A
+    second run on the exclave at once is refused.
+
+    A run killed at each point with directories aside is undone by the next before anything else,
+    while check and wrap refuse the exclave. The next run refuses by name, with nothing moved, a
+    keep/ it did not make, a directory both aside and in the tree, an unknown entry or a path that
+    is not the generator's.
     """
     name = os.path.basename(given)
     ex = tree.fresh_exclave(given, os.path.join(work, "in-place-" + name))
@@ -643,7 +664,7 @@ def in_place(given: str, work: str) -> None:
     )
 
     def as_it_was() -> bool:
-        """The directories the tree's, not links, and no staging left."""
+        """Whether the directories are the tree's, not links, with no staging left."""
         return (
             not any(
                 os.path.islink(os.path.join(root, d)) for d in ("var/lib/texmf", "etc/texmf/web2c")

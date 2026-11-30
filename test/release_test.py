@@ -2,19 +2,24 @@
 
     test/release_test.py --exclave EXCLAVE [--work DIR]
 
-The exclave is a gcc exclave, and the release's toolchain too: scripts/reproduce builds the
-launcher inside it and the command from that, and scripts/release makes a release of a copy of the
+The exclave is a gcc exclave, and the release's toolchain too. scripts/reproduce builds the
+launcher inside it and the command from that. scripts/release makes a release of a copy of the
 exclave under WORK, wrapped again by that command, since a release is of what the command makes.
-A copy wrapped with another launcher is refused, as are a directory
-that is not empty and, without the allowance this test makes itself, a tree with changes its
-commit does not hold; a release of no exclave holds the commands' archive alone, named for the
-machine.
+
+A copy wrapped with another launcher is refused. So are a directory that is not empty and,
+without the allowance this test makes itself, a tree with changes its commit does not hold. A
+release of no exclave holds the commands' archive alone, named for the machine.
+
 Then, in a directory that holds nothing but the release's files, the recipe of docs/RELEASE.md
-runs: the archives are unpacked, the commands executable as they unpack,
-the release's own `exclave` checks the exclave and its `exclave-fetch` runs, its tree hash is the
-one the hashes file records, a program in it runs, and NOTICES names Go and every module go.mod
-requires with its licence. A changed archive fails to unpack, by zstd's own check. Prints one
-line per step; the exit status is the number of failures.
+runs:
+
+- the archives are unpacked, the commands executable as they unpack;
+- the release's own `exclave` checks the exclave, and its `exclave-fetch` runs;
+- the exclave's tree hash is the one the hashes file records, and a program in it runs;
+- NOTICES names Go and every module go.mod requires, with its licence.
+
+A changed archive fails to unpack, by zstd's own check. Prints one line per step. The exit status
+is the number of failures.
 """
 
 import argparse
@@ -32,8 +37,8 @@ from tree import REPO
 RELEASE = os.path.join(REPO, "scripts", "release")
 # the commands' archive and the directory it holds, as scripts/release names them, with no version
 PKG = f"exclave-{platform.machine()}"
-# scripts/release refuses a tree with uncommitted changes; the recipe is tested on the tree as it
-# stands
+# scripts/release refuses a tree with uncommitted changes. The recipe is tested on the tree as it
+# stands.
 ANY_TREE = dict(os.environ, EXCLAVE_RELEASE_UNCOMMITTED="1")
 
 
@@ -58,8 +63,7 @@ def main() -> int:
     ex = tree.fresh_exclave(toolchain, os.path.join(work, "src", "one.exclave"))
     name = os.path.basename(ex)
     # the command a release ships: its launcher built inside the gcc exclave and the command from
-    # it (scripts/reproduce), and wrapping
-    # the copy with the launcher it carries
+    # it (scripts/reproduce). The copy is wrapped again with the launcher that command carries.
     built = os.path.join(work, "reproduce")
     rc, out = run([os.path.join(REPO, "scripts", "reproduce"), toolchain, built], work)
     if rc:
@@ -72,8 +76,8 @@ def main() -> int:
         if cmd == "unwrap":  # wrap installs the launcher it carries where there is none
             os.remove(os.path.join(ex, ".exclave", "launcher"))
     release = os.path.join(work, "release")
-    # an exclave wrapped with another launcher is refused, the files the release would ship being
-    # another build's
+    # an exclave wrapped with another launcher is refused, since the files the release would ship
+    # are another build's
     other = tree.fresh_exclave(
         toolchain, os.path.join(work, "src", "two.exclave"), tree.BUILD_LAUNCHER_OLD
     )

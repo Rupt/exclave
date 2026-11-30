@@ -2,17 +2,22 @@
 
     test/nss_test.py --exclave EXCLAVE [--musl EXCLAVE] [--work DIR]
 
-The exclave holds SSSD's lookup module, libnss_sss.so.2, and getent: scripts/inputs makes
-sss.exclave, Ubuntu's Essential set with libnss-sss added. In a user namespace a tmpfs on /var/lib
-holds the socket of a stand-in for SSSD served here, which answers one user by name and by uid in
-SSSD's protocol (sssd's src/sss_client/sss_cli.h), and an nsswitch.conf naming sss and winbind for
-users and mdns4_minimal for hosts stands over the host's. getent inside the exclave answers the
-user both ways, as it would on a host whose users come from LDAP through SSSD; exclave check, under
-the same nsswitch.conf, warns of no module for sss and of winbind's and mdns4_minimal's, naming
-their packages; and with --musl, on a musl exclave, it warns that the users of sss and winbind are
-found only through the host's nscd and that mdns4_minimal's names are not found. Says so and exits
-77 when it cannot run, without user namespaces or with a work directory too deep for the socket's
-path.
+The exclave holds SSSD's lookup module, libnss_sss.so.2, and getent. scripts/inputs makes
+sss.exclave, Ubuntu's Essential set with libnss-sss added.
+
+In a user namespace, a tmpfs on /var/lib holds the socket of a stand-in for SSSD served here. It
+answers one user by name and by uid in SSSD's protocol (sssd's src/sss_client/sss_cli.h). An
+nsswitch.conf naming sss and winbind for users and mdns4_minimal for hosts stands over the host's.
+
+- getent inside the exclave answers the user both ways, as it would on a host whose users come
+  from LDAP through SSSD.
+- exclave check, under the same nsswitch.conf, warns of winbind and mdns4_minimal, the modules
+  the exclave lacks, naming their packages, and not of sss, whose module it ships.
+- With --musl, on a musl exclave, check warns that the users of sss and winbind are found only
+  through the host's nscd, and that mdns4_minimal's names are not found.
+
+Says so and exits 77 when it cannot run, without user namespaces or with a work directory too deep
+for the socket's path.
 """
 
 import argparse
@@ -30,8 +35,8 @@ import tree
 from harness import cannot_run
 from tree import REPO
 
-# SSSD's NSS protocol: a 16-byte header of four native words, the whole length, the command, a
-# status (an errno, 0 for success) and a reserved word, then the body
+# SSSD's NSS protocol: a 16-byte header, then the body. The header is four native words: the whole
+# length, the command, a status (an errno, 0 for success) and a reserved word.
 GET_VERSION, GETPWNAM, GETPWUID = 0x0001, 0x0011, 0x0012
 NAME, UID, GID = f"exclave-sss-{os.getpid()}", 4000000 + os.getpid() % 100000, 4000000
 ENTRY = (NAME, "*", "a user from SSSD", f"/home/{NAME}", "/bin/sh")
@@ -54,7 +59,7 @@ def answer(cmd: int, body: bytes) -> tuple[int, bytes]:
 
 
 class Handler(socketserver.BaseRequestHandler):
-    """One client: requests answered until it closes."""
+    """Answer one client's requests until it closes."""
 
     @override
     def handle(self) -> None:
@@ -138,8 +143,8 @@ def main() -> int:
             got = f"{p.stdout.strip()!r} {p.stderr.strip()!r}"
             print(f"{'ok' if ok else 'FAIL'}: getent passwd {key}: {got}")
             fails += not ok
-        # the check, given a log, under the same nsswitch.conf: the module the exclave ships is not
-        # named, the one it lacks is, with its package
+        # the check, given a log, under the same nsswitch.conf, names the module the exclave lacks,
+        # with its package, and not the one it ships
         log = os.path.join(work, "getent.log")
         p = in_namespace(
             work,
@@ -158,7 +163,7 @@ def main() -> int:
         print(f"{'ok' if ok else 'FAIL'}: {what}: {got}")
         fails += not ok
         if args.musl:
-            # a musl tree: no module loads, users and groups only through the host's nscd
+            # a musl tree loads no module, so users and groups come only through the host's nscd
             mx = tree.fresh_exclave(os.path.abspath(args.musl), os.path.join(work, "musl.exclave"))
             mroot = os.path.join(mx, "tree")
             msh = tree.tool(mroot, "sh")

@@ -2,12 +2,15 @@
 
     test/workloads.py --inputs DIR [--work DIR] [-k NAME]
 
-DIR is the directory scripts/inputs filled: each workload takes its exclave from there, and the
-PDF and zlib's sources from DIR/src. Each runs in the same work directory twice, first under bwrap
-with the exclave's unwrapped tree read-only at / (test/oracle_ns.py), then under the launcher with
-EXCLAVE_LOG set, and its output is compared byte for byte; what a build makes is hashed into the
-output, so a difference in a compiled file is one too, the work directory's path being the same in
-both worlds. The workloads, each a program with its own syscall layer, caches or many processes:
+DIR is the directory scripts/inputs filled. Each workload takes its exclave from there, and the
+PDF and zlib's sources from DIR/src.
+
+Each runs in the same work directory twice, first under bwrap with the exclave's unwrapped tree
+read-only at / (test/oracle_ns.py), then under the launcher with EXCLAVE_LOG set. Its output is
+compared byte for byte. What a build makes is hashed into the output, so a difference in a
+compiled file is one too, since the work directory's path is the same in both worlds.
+
+The workloads, each a program with its own syscall layer, caches or many processes:
 
   valgrind  memcheck over a program with an invalid write and a leak, compiled inside
   poppler   pdftotext and pdffonts of a PDF with embedded fonts, and pdftoppm of a page whose
@@ -24,7 +27,7 @@ both worlds. The workloads, each a program with its own syscall layer, caches or
             PGO training run, make -j) in an exclave of the judging image's packages at the
             Ubuntu snapshot the entry pins; its comp9 is hashed, the published hash beside it
 
-Prints a line per workload with both times and the failed opens the log names; the exit status is
+Prints a line per workload with both times and the failed opens the log names. The exit status is
 the number of workloads whose outputs differ. A workload whose exclave is missing is skipped with
 its reason.
 """
@@ -177,7 +180,7 @@ WORKLOADS: dict[str, tuple[str, tuple[str, ...], str]] = {
 def run_launcher(
     ex: str, work: str, cmd: str, sp: oracle_ns.Spellings, log: str
 ) -> tuple[int, str]:
-    """The command by the tree's shell under the launcher, logged to log; status and output."""
+    """Run cmd by the tree's shell under the launcher, logged to log; return status and output."""
     env = {
         "PATH": "/usr/bin:/bin",
         "HOME": work,
@@ -214,7 +217,7 @@ def failed_opens(log: str) -> list[str]:
 
 
 def fresh(work: str, inputs: str, files: tuple[str, ...]) -> None:
-    """The work directory as each world starts it: its inputs and nothing else."""
+    """Make the work directory as each world starts it: its inputs and nothing else."""
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
     texts = {

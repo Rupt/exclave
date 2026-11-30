@@ -1,13 +1,16 @@
 """Read what a tree says about itself, for the suite and the oracles (DESIGN.md 17).
 
-A test asserts what the tree says, never what one distribution spells, so the first functions here
-each take a tree's root directory and answer a question about it. The next read and make an
-exclave's files as the format states them (6.1, 6.4), so that the drivers judge the exclave command
-only through its commands, whatever language answers them. The rest serve the drivers:
-copy_exclave and fresh_exclave give a driver a copy of an exclave relinked with the build, so the
-launcher under test is always build/launcher and never the one the exclave was wrapped with, and
-kept_worlds keeps such a copy and an unwrapped tree between a driver's runs; and go_build makes the
-Go regression's programs, which the matrix builds on the host for VMs that have no go.
+A test asserts what the tree says, never what one distribution spells. The functions here fall in
+three groups:
+
+- The first each take a tree's root directory and answer a question about it.
+- The next read and make an exclave's files as the format states them (6.1, 6.4), so that the
+  drivers judge the exclave command only through its commands, whatever language answers them.
+- The rest serve the drivers. copy_exclave gives a driver a copy of an exclave to alter, and
+  fresh_exclave one relinked with the build, so the launcher under test is always build/launcher
+  and never the one the exclave was wrapped with. kept_worlds keeps such a copy and an unwrapped
+  tree between a driver's runs. go_build makes the Go regression's programs, which the matrix
+  builds on the host for VMs that have no go.
 """
 
 import dataclasses
@@ -74,10 +77,10 @@ def make_executable(path: str) -> None:
 def tree_real_dir(root: str, d: str) -> str | None:
     """The directory d as the tree resolves it, as the launcher maps an identity file's copy (8.4).
 
-    A chroot's view: the tree's links followed in the tree, a component the tree lacks taken as a
-    directory to be made, as tool/paths.go's treeRealDir and src/vis.c's tree_real_of do. None
-    where the launcher gives the copy no place: a file on the way, a loop, a link that cannot be
-    read, or a directory under a volatile one, which is the host's.
+    It is a chroot's view, as tool/paths.go's treeRealDir and src/vis.c's tree_real_of take it: the
+    tree's links are followed in the tree, and a component the tree lacks is taken as a directory
+    to be made. Returns None where the launcher gives the copy no place: a file on the way, a loop,
+    a link that cannot be read, or a directory under a volatile one, which is the host's.
     """
     parts: list[str] = []  # the components resolved so far
     rest, hops = [p for p in d.split("/") if p], 0
@@ -124,16 +127,20 @@ def identity_links(root: str) -> None:
     """Give a kernel's root for bwrap the identity files as the launcher has them.
 
     Each identity file the tree lacks gets the empty placeholder `exclave wrap` ships (8.1 rule 5),
-    so a tree wrapped by an earlier build has every one. One that is a host symlink gets the host's
-    chain of links, each at its own name, since a bind of the host's file would hide the text the
-    launcher reports and the kernel follows the whole chain on the host for it (8.4): Ubuntu
-    18.04's /etc/localtime -> /usr/share/zoneinfo/Etc/UTC -> ../UCT. The oracles bind the file the
-    chain ends at, at its own path, which needs a mount point in the read-only root, made here
-    where that path is not under a volatile directory. Done again on a kept root.
+    so a tree wrapped by an earlier build has every one.
+
+    One that is a host symlink gets the host's chain of links, each at its own name, such as Ubuntu
+    18.04's /etc/localtime -> /usr/share/zoneinfo/Etc/UTC -> ../UCT. A bind of the host's file
+    would hide the text the launcher reports, and the kernel follows the whole chain on the host
+    for it (8.4).
+
+    The oracles bind the file the chain ends at, at its own path. That needs a mount point in the
+    read-only root, made here where the path is not under a volatile directory. Done again on a
+    kept root.
     """
     for f in IDENTITY_FILES:
-        # where the launcher maps the copy: Fedora's tree has /etc/ssl/certs -> /etc/pki/tls/certs,
-        # which the tree resolves, never the host
+        # where the launcher maps the copy. Fedora's tree has /etc/ssl/certs -> /etc/pki/tls/certs,
+        # which the tree resolves, never the host.
         p = tree_place(root, f)
         if p is None:
             print(f"identity file {f} not placed in the kernel's root: no place in the tree (8.4)")
@@ -178,7 +185,7 @@ def vbin(root: str, name: str) -> str:
 def dir_link(root: str) -> str:
     """Return the virtual path of a top-level symlink of the tree to a directory, or "-" for none.
 
-    /bin in a merged-usr tree; an unmerged one may have none.
+    It is /bin in a merged-usr tree. An unmerged one may have none.
     """
     for name in sorted(os.listdir(root)):
         p = os.path.join(root, name)
@@ -381,11 +388,11 @@ def mount_of(path: str) -> str:
 def memfd_exec_under_bwrap() -> int | None:
     """The errno of running an empty executable memfd under bwrap, or None where bwrap cannot.
 
-    ENOEXEC where the kernel reads it, as it does natively on every kernel of the matrix; EACCES
-    where an AppArmor profile confines bwrap's child, as Ubuntu 26.10's bwrap-userns-restrict
-    does (unpriv_bwrap), whose exec rule names paths under / and so refuses a file with none. The
-    oracles accept EACCES for every exec of a memfd under bwrap on such a host, where the launcher
-    answers as the host does natively.
+    It is ENOEXEC where the kernel reads the file, as it does natively on every kernel of the
+    matrix. It is EACCES where an AppArmor profile confines bwrap's child, as Ubuntu 26.10's
+    bwrap-userns-restrict does (unpriv_bwrap). Its exec rule names paths under /, and so refuses a
+    file with none. The oracles accept EACCES for every exec of a memfd under bwrap on such a host,
+    where the launcher answers as the host does natively.
     """
     script = (
         "import os\n"
@@ -503,9 +510,9 @@ def is_wrapper(path: str, ex: str) -> bool:
 def licence_files(root: str) -> set[str]:
     """Return the virtual paths of the packages' licence texts, which prune keeps (10.4).
 
-    Under every usr/share/ of the tree: doc/PKG/copyright, and every file under common-licenses/
-    and licenses/; and apk's database, /lib/apk/db/installed, which records Alpine's licences by
-    name.
+    They are doc/PKG/copyright and every file under common-licenses/ and licenses/, under every
+    usr/share/ of the tree. apk's database, /lib/apk/db/installed, is one too, since it records
+    Alpine's licences by name.
     """
     found: list[str] = []
     for dirpath, dirnames, _ in os.walk(root):
@@ -584,8 +591,8 @@ def b3(data: bytes) -> str:
 def tree_hash(root: str) -> str:
     """Return the tree hash of 6.4, computed here as the design states it.
 
-    Its BLAKE3 is Python's (test/b3.py), slow but independent of the command's: for the small
-    trees a test makes.
+    Its BLAKE3 is Python's (test/b3.py), slow but independent of the command's, so it suits the
+    small trees a test makes.
     """
     entries = []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -633,10 +640,10 @@ def unwrap_tree(ex: str) -> None:
 def wrap_unchecked(ex: str, manifest: bytes) -> None:
     """Wrap every executable of ex's tree and write its manifest and hashes file (6.1, 6.4).
 
-    The suite's own wrap of the tree it is given, which need not pass the static check: each
-    original moves to .real/ beside a hard link to .exclave/launcher, and the hashes file records
-    the launcher, the manifest and the tree, and no tool, since no tool wrote it. The tree's hash is
-    the command's (`exclave hash`), since a whole tree is too large for the Python BLAKE3;
+    This is the suite's own wrap of the tree it is given, which need not pass the static check.
+    Each original moves to .real/ beside a hard link to .exclave/launcher. The hashes file records
+    the launcher, the manifest and the tree, and no tool, since no tool wrote it. The tree's hash
+    is the command's (`exclave hash`), since a whole tree is too large for the Python BLAKE3.
     test/regress_tool.py holds the command's to tree_hash.
     """
     ld = os.path.join(ex, ".exclave", "launcher")
@@ -757,15 +764,17 @@ def host_trust_link() -> tuple[str, str] | None:
 def identity_dir_binds(root: str, *, targets: bool = False) -> list[str]:
     """The bwrap arguments giving a kernel's root the identity directories as the launcher has them.
 
-    Each identity directory the host has is bound, writable, so that a write answers with the host's
-    permissions as the launcher's does (8.4), at its own name, or, where the host's name is a link,
-    the host's link is laid at the name in the kernel's root, as identity_links lays a file's, and
-    the directory it reaches is bound at its own name, which the launcher makes an identity
-    directory too (8.1 rule 5). The mount points are made in root, replacing a link the tree has
-    there. With targets, the directory of each link's target that lies outside the identity
-    directory is bound at its own name as well, so that the kernel reaches the host's certificate
-    as the launcher's hand-off does; that changes every path that names those directories, so only
-    the syscall probe, whose forms never name them, asks for it. Done again on a kept root.
+    Each identity directory the host has is bound writable, so that a write answers with the
+    host's permissions as the launcher's does (8.4). It is bound at its own name. Where the host's
+    name is a link, the host's link is laid at the name in the kernel's root, as identity_links
+    lays a file's, and the directory it reaches is bound at its own name. The launcher makes that
+    directory an identity directory too (8.1 rule 5). The mount points are made in root, replacing
+    a link the tree has there.
+
+    With targets, the directory of each link's target that lies outside the identity directory is
+    bound at its own name as well, so that the kernel reaches the host's certificate as the
+    launcher's hand-off does. That changes every path that names those directories, so only the
+    syscall probe, whose forms never name them, asks for it. Done again on a kept root.
     """
     args: list[str] = []
     seen: list[str] = []
@@ -858,10 +867,14 @@ def kept_worlds(src: str, driver: str) -> tuple[str, str]:
     """The two worlds an oracle runs in, kept between its runs.
 
     Returns the launcher's exclave and the kernel's root, under
-    build/kept/DRIVER/<exclave>-<hashes file's hash>: a copy of src relinked with the build,
-    and relinked again whenever the build has changed since, and an unwrapped copy of its tree for
-    bwrap, both hard links to src's tree. They are made once per input, whole or not at all, and the
-    caller holds them, locked, until it exits; what a driver adds to either is its own to redo on
+    build/kept/DRIVER/<exclave>-<hashes file's hash>:
+
+    - a copy of src relinked with the build, and relinked again whenever the build has changed
+      since;
+    - an unwrapped copy of its tree for bwrap.
+
+    Both are hard links to src's tree. They are made once per input, whole or not at all, and the
+    caller holds them, locked, until it exits. What a driver adds to either is its own to redo on
     every run. A copy made on every run cost the oracles about half their time.
     """
     key = exclave_key(src)
@@ -889,8 +902,7 @@ def kept_worlds(src: str, driver: str) -> tuple[str, str]:
     return os.path.join(kept, "exclave"), os.path.join(kept, "bare", "tree")
 
 
-# the Go regression's programs (17.4), as go links them for the machine; low_image is the image
-# from 0x10000 that Go's aarch64 linker lays out (13 item 24)
+# the Go regression's programs (17.4), as go links them for the machine
 GO_BUILDS: tuple[tuple[str, list[str]], ...] = (("go_paths", []),)
 GOARCH = {name: m.deb for name, m in machines.TABLE.items()}
 
@@ -909,7 +921,7 @@ def go_build(go: str, out_dir: str, machine: str, work: str) -> list[tuple[str, 
     """Build GO_BUILDS of test/progs/go_paths.go into out_dir, static with cgo off, for machine.
 
     Returns (name, path) for each build, or raises RuntimeError with go's message. work holds
-    GOPATH; the build cache is build/gocache.
+    GOPATH, and the build cache is build/gocache.
     """
     env = dict(
         os.environ,
@@ -948,7 +960,7 @@ def go_build_cgo(go: str, out_dir: str, machine: str, work: str) -> str | None:
     """Build test/progs/go_fwd.go into out_dir as go_fwd, static with cgo, for machine.
 
     The C compiler is gcc for the host's own machine and aarch64-linux-gnu-gcc for aarch64 on
-    another; returns None where that compiler is not installed, the one reason cgo cannot build
+    another. Returns None where that compiler is not installed, the one reason cgo cannot build
     here, and raises RuntimeError with go's message on any other failure.
     """
     cc = "gcc" if machine == platform.machine() else f"{machine}-linux-gnu-gcc"

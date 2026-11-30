@@ -3,21 +3,26 @@
     scripts/matrix --exclave EXCLAVE... [--only NAME,...] [--work DIR] [--images DIR] [--memory MB]
                    [--jobs N] [--arm64] [--docker-profile FILE] [--prepare NAME,...]
 
-Each row of VMS names a distribution cloud image. The image is downloaded once, booted under QEMU
-with KVM behind a copy-on-write overlay and a cloud-init seed that installs strace (and bubblewrap
-where it exists), the exclave of the row's machine (one --exclave per machine the rows need, each
-told by its launcher: scripts/inputs makes gcc13.exclave and gcc13-arm64.exclave), the suite's
-pruned fixture of it where one was made here, the pinned Python built for the VM's machine and
-libc, and this repository's test tree and launcher are copied in over SSH, and the regression
-suite's groups a kernel can change run there (test/run.py --kernel). For this machine's rows a
-release of the commands, made here by scripts/release, goes in too, which the VM first takes as
-docs/RELEASE.md has a consumer take it (RECIPE), and one row, the oldest, builds the launcher again
-inside its copy of the exclave (REPRODUCE_ROW); the oracles, the syscall probe and, given the
-profile, the Docker-profile run follow where bubblewrap works. One VM at a time, or --jobs N, 1 GB
-each, 2 GB for the emulated row, so that the machine stays usable. Results go to
-build/matrix-results.md. The exit status is 1 when any row failed: its image could not be fetched,
-its VM did not boot, or its suite, the release's recipe, its sysroot check or one of its oracles
-failed.
+Each row of VMS names a distribution cloud image. The image is downloaded once and booted under
+QEMU with KVM, behind a copy-on-write overlay and a cloud-init seed that installs strace (and
+bubblewrap where it exists). These are copied in over SSH:
+
+- the exclave of the row's machine, one --exclave per machine the rows need, each told by its
+  launcher (scripts/inputs makes gcc13.exclave and gcc13-arm64.exclave);
+- the suite's pruned fixture of it, where one was made here;
+- the pinned Python built for the VM's machine and libc;
+- this repository's test tree and launcher.
+
+The regression suite's groups a kernel can change run there (test/run.py --kernel). For this
+machine's rows, a release of the commands, made here by scripts/release, goes in too. The VM first
+takes it as docs/RELEASE.md has a consumer take it (RECIPE). One row, the oldest, builds the
+launcher again inside its copy of the exclave (REPRODUCE_ROW). The oracles, the syscall probe and,
+given the profile, the Docker-profile run follow where bubblewrap works.
+
+One VM runs at a time, or --jobs N, with 1 GB each and 2 GB for the emulated row, so that the
+machine stays usable. Results go to build/matrix-results.md. The exit status is 1 when any row
+failed: its image could not be fetched, its VM did not boot, or its suite, the release's recipe,
+its sysroot check or one of its oracles failed.
 """
 
 import argparse
@@ -193,16 +198,17 @@ VMS: list[VmRow] = [
 # the file cloud-init makes once a VM is ready, which VM.wait looks for
 READY = "/var/tmp/exclave-ready"  # noqa: S108 -- the guest's, which cloud-init writes
 
-# what a VM installs for the oracles; Python is not among them: the pinned one, which pinned_python
-# makes, is in the payload
+# what a VM installs for the oracles. Python is not among them, since the pinned one, which
+# pinned_python makes, is in the payload.
 PACKAGES: dict[str, list[str]] = {
     "apt": ["strace", "bubblewrap"],
     "dnf": ["strace", "bubblewrap"],
     "apk": ["strace", "bubblewrap", "bash"],
     "centos7": ["strace"],
 }
-# 10.5: the row that builds the launcher again inside its copy of the exclave and compares the bytes
-# with the build here; the bytes are the exclave's toolchain's, so one host shows it, the oldest
+# 10.5: the row that builds the launcher again inside its copy of the exclave and compares the
+# bytes with the build here. The bytes are the exclave's toolchain's, so one host shows it, the
+# oldest.
 REPRODUCE_ROW = "centos-7"
 
 
@@ -345,7 +351,7 @@ def boot(
     """The row's VM, booted and answering ssh, or None and why not.
 
     The image is fetched into `images` if it is not there, seeded with the key, and started under
-    `lock` where several rows start at once; an aarch64 row under emulation is given ten times the
+    `lock` where several rows start at once. An aarch64 row under emulation is given ten times the
     wait. The caller stops the VM.
     """
     name = row.name
@@ -423,7 +429,7 @@ def user_data(family: str, pubkey: str, kernel_package: str = "", *, prepared: b
         )
     # apt installs the list in one transaction, so one package the mirror has dropped fails them
     # all, as a security suite winding down after its LTS can list a file that is gone. Each
-    # package again on its own, then from the release's main suite
+    # package is tried again on its own, then from the release's main suite.
     retry = (
         [
             "  - for p in {}; do dpkg -s $p >/dev/null 2>&1 || apt-get install -y $p || "
@@ -435,9 +441,9 @@ def user_data(family: str, pubkey: str, kernel_package: str = "", *, prepared: b
     )
     # with a kernel to boot into, the first boot installs it and reboots, and every boot marks the
     # VM ready only once its pages are 64 KB (bootcmd runs on every boot, runcmd on the first).
-    # The kernel is the versioned image the meta-package names, without recommendations: the
-    # meta-package also brings linux-firmware, hundreds of megabytes that take the emulated VM
-    # a quarter of an hour to unpack and a second initramfs to build, for devices it has not
+    # The kernel is the versioned image the meta-package names, without recommendations. The
+    # meta-package also brings linux-firmware, hundreds of megabytes that take the emulated VM a
+    # quarter of an hour to unpack and a second initramfs to build, for devices it does not have.
     ready = ["  - touch " + READY]
     bootcmd: list[str] = []
     if kernel_package:
@@ -505,9 +511,9 @@ class VM:
             "-device",
             "virtio-net-pci,netdev=n0,romfile=",
         ]
-        # no KVM for another architecture: TCG, and UEFI firmware, which arm64 images boot from; the
-        # translated code's cache is capped at 256 MB, since its default of 1 GiB fills over the
-        # suite and, beside the guest's memory, ran the reference machine out of memory
+        # no KVM for another architecture, so TCG, and UEFI firmware, which arm64 images boot from.
+        # The translated code's cache is capped at 256 MB, since its default of 1 GiB fills over
+        # the suite and, beside the guest's memory, ran the reference machine out of memory.
         if arch == "aarch64":
             varstore = self.varstore = os.path.join(work, name + "-vars.fd")
             shutil.copyfile(os.path.join(AAVMF, "AAVMF_VARS.fd"), varstore)
@@ -612,7 +618,7 @@ class VM:
         """Power the VM off and remove its disks, its disk first kept whole as keep, if given.
 
         The overlay grows to gigabytes over a row and says nothing afterwards that the console log
-        and the row's logs do not; the image stays. A disk is kept only from a VM that powered off.
+        and the row's logs do not. The image stays. A disk is kept only from a VM that powered off.
         """
         with contextlib.suppress(Exception):
             self.ssh("sudo poweroff || doas poweroff || poweroff", timeout=20)
@@ -660,10 +666,15 @@ def pack_payload(
 ) -> str:
     """The payload a VM of arch unpacks: the test tree and the builds, whatever the VM's libc.
 
-    It carries the repository's test, src and tool, the launchers and the command built here for
-    arch, the Go regression's programs, the exclave, the
-    suite's pruned fixture of it as `fixture` where one was made here, and, given release
-    (make_release's directory) for this machine, the release.
+    It carries:
+
+    - the repository's test, src, tool and unpack, its LICENSE, and what scripts/reproduce needs;
+    - the launchers, launcher-old among them where built, and the command built here for arch;
+    - the Docker profile, when given;
+    - test/sysroot.py's output, sysroot-hello, where it was built for this machine;
+    - the Go regression's programs;
+    - the exclave, and the suite's pruned fixture of it as `fixture` where one was made here;
+    - given release (make_release's directory) for this machine, the release.
     """
     payload = os.path.join(work, f"payload-{arch}.tar.gz")
     # packed afresh every run, so the VMs never test a stale tree
@@ -733,10 +744,10 @@ def make_release(ex: str, work: str) -> tuple[str | None, list[str]]:
 
 
 # The recipe for taking a release (docs/RELEASE.md), run in a VM in the directory holding the
-# release's files, with the host's own tar: the commands' archive unpacked, which gzip's check
-# holds whole, the version of the command it holds, which runs as it unpacks, and that command
-# checking the row's exclave, ../ex, one of whose programs then runs. Each line it prints is
-# `recipe STEP: ANSWER`.
+# release's files, with the host's own tar. Each line it prints is `recipe STEP: ANSWER`:
+# - the commands' archive is unpacked, which gzip's check holds whole;
+# - the command it holds prints its version, running as it unpacks;
+# - that command checks the row's exclave, ../ex, one of whose programs then runs.
 RECIPE = r"""
 say() { echo "recipe $*"; }
 if tar -xzf "exclave-$(uname -m).tar.gz" 2>tar.out; then say 'unpack: ok'
@@ -754,7 +765,7 @@ if [ "$o" = 'from inside' ]; then say 'program: ok'; else say "program: FAIL $o"
 def take_release(answers: str) -> tuple[str, list[str]]:
     """The recipe's answers as the row's note, and its failures.
 
-    An answer an old host gives for want of a tool is recorded, not failed; every other step must
+    An answer an old host gives for want of a tool is recorded, not failed. Every other step must
     pass on every row.
     """
     found = dict(re.findall(r"^recipe (\w+): (.*)$", answers, re.MULTILINE))
@@ -830,8 +841,8 @@ def main() -> int:
     pythons: dict[tuple[str, str], str] = {}
 
     # 10.5: a release of the commands, which each row of this machine takes as docs/RELEASE.md has
-    # a consumer take it, built with this machine's exclave as its toolchain; the launcher
-    # scripts/reproduce built inside it there is the one REPRODUCE_ROW builds again inside its copy
+    # a consumer take it, built with this machine's exclave as its toolchain. The launcher
+    # scripts/reproduce built inside it there is the one REPRODUCE_ROW builds again inside its copy.
     release, reproduced = (
         make_release(exclaves[MACHINE], work) if MACHINE in exclaves else (None, [])
     )
@@ -912,7 +923,7 @@ def main() -> int:
             elif arch == MACHINE:
                 notes = (notes + "; " if notes else "") + "recipe: no release made here"
                 recipe_fails = ["FAIL no release was made here"]
-            # the exclave given carries the launcher that made it: the row tests the checkout's
+            # the exclave given carries the launcher that made it, and the row tests the checkout's
             _rc, out = vm.ssh(
                 "cd m && repo/build/exclave relink ex repo/build/launcher 2>&1 | tail -1",
                 timeout=600 * slow,
@@ -921,8 +932,8 @@ def main() -> int:
                 return failure(
                     uname, "cannot relink the exclave: " + out[-200:].replace("\n", " | ")
                 )
-            # the groups a kernel can change, on the fixture made here: a VM's run is its only one,
-            # so a fixture it made would serve no run after it
+            # the groups a kernel can change, on the fixture made here. A VM's run is its only one,
+            # so a fixture it made would serve no run after it.
             suite_rc, out = vm.ssh(
                 "cd m && $PWD/python/bin/python3 repo/test/run.py --exclave $PWD/ex --kernel "
                 f"--fixture $PWD/fixture --work $PWD/work --budget {60 * slow:d} 2>&1",
@@ -938,8 +949,8 @@ def main() -> int:
             log(name, suite)
             for f in fails:
                 log(name, f[:200])
-            # 12, 17.4: a noexec mount, made as root. Natively the shell answers EACCES; the
-            # launcher's loader cannot map a program there and says so; an exclave's shell answers
+            # 12, 17.4: a noexec mount, made as root. Natively the shell answers EACCES. The
+            # launcher's loader cannot map a program there and says so. An exclave's shell answers
             # EACCES as the kernel would (7.4.5).
             _rc, out = vm.ssh(
                 "S=sudo; command -v sudo >/dev/null 2>&1 || S=doas; "
@@ -991,8 +1002,8 @@ def main() -> int:
                     fails.append("FAIL the build inside the exclave differs: " + out[-200:])
             oracle, oracle_failed = "", False
             # Ubuntu 24.04 images deny unprivileged user namespaces through AppArmor
-            # (kernel.apparmor_restrict_unprivileged_userns); the VM is the matrix's own, so it
-            # lifts the sysctl where it exists, as the reference machine's permitted session does
+            # (kernel.apparmor_restrict_unprivileged_userns). The VM is the matrix's own, so it
+            # lifts the sysctl where it exists, as the reference machine's permitted session does.
             _rc, out = vm.ssh(
                 "S=sudo; command -v sudo >/dev/null 2>&1 || S=doas; "
                 "$S sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 2>/dev/null; "

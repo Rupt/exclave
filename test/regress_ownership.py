@@ -1,4 +1,4 @@
-"""Ownership, identity files and the log: a group of the regression suite (DESIGN.md 17 item 4).
+"""Regression tests of ownership, identity files and the log (DESIGN.md 17 item 4).
 
 Run by test/run.py, on the fixtures test/suite.py makes.
 """
@@ -29,7 +29,7 @@ def identity(ctx: Ctx) -> None:
     else:
         expect(rc != 0 and "No such file" in err, f"host /etc/hostname must be invisible: {err!r}")
     # 6.2, 8.4: the time zone is the host's, read from /etc/localtime, and a TZ set outside is
-    # dropped at the border; the host's own answer is the pinned Python's with TZ unset
+    # dropped at the border. The host's own answer is the pinned Python's with TZ unset.
     host = subprocess.run(
         [sys.executable, "-c", "import time; print(time.strftime('%Z %z'))"],
         env={k: v for k, v in os.environ.items() if k != "TZ"},
@@ -47,8 +47,8 @@ def identity(ctx: Ctx) -> None:
         f"the zone inside is the host's and TZ is dropped: {out!r} {err!r}, host {host.stdout!r}",
     )
     if os.path.exists("/etc/localtime"):
-        # the host's own bytes, whatever they are, rather than a TZif header: a host may keep an
-        # odd file there, as GitHub's runners keep a world-writable one
+        # the host's own bytes rather than a TZif header, since a host may keep an odd file
+        # there, as GitHub's runners keep a world-writable one
         rc, out, err = run(
             [wrapper(ctx, "head"), "-c", "4", "/etc/localtime"], cwd=ctx.work, env=ctx.env
         )
@@ -103,8 +103,8 @@ def identity_link_consistency(ctx: Ctx) -> str | None:
         skip("no host identity file is a symlink")
     for link in links:
         target = os.readlink(link)
-        # the content is reached through the identity name; its host target is not an exclave path
-        # (8.4): /etc/localtime's lies under the host's /usr, which inside is the exclave's
+        # the content is read through the identity name. Its host target is not an exclave path
+        # (8.4): /etc/localtime's lies under the host's /usr, which inside is the exclave's.
         head = read_bytes(link, 8)
         _rc, out, err = run(
             [
@@ -128,11 +128,15 @@ def identity_retargeted(ctx: Ctx) -> None:
     """8.4, 13 item 18: an identity file follows the host's link as the host has it at each call.
 
     A VPN client or a change of resolver retargets /etc/resolv.conf, or replaces the link with a
-    file, under programs already running. Made in a user namespace with a directory of the test's
-    bound on /etc, the steps taken in turn through fifos: one shell inside the exclave reads
-    /etc/resolv.conf, the host retargets the link, the shell reads it again, the host renames a file
-    over the link, and the shell reads it and tests for a link a third time. Skipped without user
-    namespaces.
+    file, under programs already running. The test binds a directory of its own on /etc in a user
+    namespace and takes these steps in turn through fifos:
+
+    - a shell inside the exclave reads /etc/resolv.conf;
+    - the host retargets the link, and the shell reads it again;
+    - the host renames a file over the link, and the shell reads it and tests for a link a third
+      time.
+
+    Skipped without user namespaces.
     """
     if not tree.user_namespaces():
         skip("no user namespaces")
@@ -180,10 +184,10 @@ def identity_retargeted(ctx: Ctx) -> None:
 
 
 def native_identity_run(ctx: Ctx, hostdir: str, paths: list[str]) -> list[str]:
-    """identity_nofollow's answers from the kernel itself: the program run natively.
+    """Run identity_nofollow natively, so the kernel itself answers, and return its lines.
 
-    Through the tree's own loader and libc, as the probe's native run goes, since the host's libc
-    is not the tree's. Returns the lines.
+    It runs through the tree's own loader and libc, as the probe's native run does, since the
+    host's libc is not the tree's.
     """
     loader = ctx.payload(ctx.interp)
     libdir = (
@@ -199,14 +203,19 @@ def native_identity_run(ctx: Ctx, hostdir: str, paths: list[str]) -> list[str]:
 def identity_link_nofollow(ctx: Ctx) -> str | None:
     """8.4: a call that does not follow the last component reaches an identity file's host link.
 
-    An identity file that is a host symlink is the host's own link, so a no-follow call on it is the
-    host's own call on that link, and the kernel answers for the link: EPERM for a user attribute,
-    EOPNOTSUPP for its mode, a watch on the link, a hard link to the link, and a delete of the link
-    that leaves its target. test/progs/identity_nofollow.c issues every such call, and the follow
-    calls beside them, and the native run of the same program, on the same files, is the
-    expectation line for line: on a link the test makes, given to a `host` record of a copy, which
-    the launcher resolves at startup like an identity file (8.1 rule 5), and on the host's own
-    identity files, which this user cannot write.
+    An identity file that is a host symlink is the host's own link. A no-follow call on it is the
+    host's own call on that link, and the kernel answers for the link:
+
+    - EPERM for a user attribute, EOPNOTSUPP for its mode;
+    - a watch on the link;
+    - a hard link to the link;
+    - a delete of the link that leaves its target.
+
+    test/progs/identity_nofollow.c issues every such call and the follow calls beside them. The
+    native run of the same program on the same files is the expectation, line for line. The files
+    are a link the test makes, given to a `host` record of a copy, which the launcher resolves at
+    startup like an identity file (8.1 rule 5), and the host's own identity files, which this user
+    cannot write.
     """
     pid = os.getpid()
     ex2 = os.path.join(ctx.work, "idlink.exclave")
@@ -260,8 +269,8 @@ def identity_link_nofollow(ctx: Ctx) -> str | None:
     got = out.splitlines()
     bad = [f"{o!r}, the kernel says {n!r}" for n, o in zip(native, got, strict=True) if n != o]
     expect(not bad, "a host record's link: " + "; ".join(bad))
-    # the host's identity files: the ones the host has and this user cannot change, since the
-    # native run changes what it may
+    # the identity files the host has and this user cannot change, since the native run changes
+    # what it may
     files = [f for f in tree.IDENTITY_FILES if os.path.lexists(f) and not os.access(f, os.W_OK)]
     if os.geteuid() == 0 or not files:
         return "the host's identity files not compared: this user could change them"
@@ -280,9 +289,9 @@ def identity_link_nofollow(ctx: Ctx) -> str | None:
 def ownership_fails_closed(ctx: Ctx) -> None:
     """8.1: a top-level directory the launcher cannot list is the exclave's, not a placeholder.
 
-    A spawn with no descriptor to spare fails loudly instead of running on the host, and one with a
-    single descriptor to spare runs the exclave's libc or fails as loudly: a start reads one file at
-    a time, and a top-level directory when a path first reaches it.
+    A spawn with no descriptor to spare fails loudly instead of running on the host. One with a
+    single descriptor to spare runs the exclave's libc or fails as loudly, since a start reads one
+    file at a time, and a top-level directory when a path first reaches it.
     """
     ex2 = os.path.join(ctx.work, "perm.exclave")
     copy_exclave(ctx.exclave, ex2)
@@ -306,7 +315,7 @@ def ownership_fails_closed(ctx: Ctx) -> None:
     libc_real = ".real/" + (os.path.basename(ctx.libc) if ctx.libc is not None else ctx.ldso_name)
     for spare in ("0", "1"):
         rc, out, err = inside(ctx, press, [spare, cat, "/proc/self/maps"])
-        # the exec's own open, or the launcher's; musl's posix_spawn wants a pipe first
+        # the exec's own open fails, or the launcher's, and musl's posix_spawn wants a pipe first
         loud = rc != 0 and (
             "Too many open files" in err or (ctx.musl and "No file descriptors" in err)
         )
@@ -328,7 +337,7 @@ def root_listing_is_the_tree(ctx: Ctx) -> None:
     """8.3: the root directory itself is the tree's.
 
     ls / lists the tree's entries, and cd into a placeholder works whether or not the host has the
-    name; a new top-level name is the host's (8.1.2), so creating one is the host's refusal,
+    name. A new top-level name is the host's (8.1.2), so creating one meets the host's refusal,
     Permission denied, not the exclave's read-only one.
     """
     rc, out, err = run([wrapper(ctx, "ls"), "-A", "/"], cwd=ctx.work, env=ctx.env)
@@ -427,8 +436,8 @@ def log_names_and_escapes(ctx: Ctx) -> None:
     """6.2, 13 item 34: a failed resolution logs the path as given.
 
     A path with a newline, a backslash or another control byte is escaped in the log, so no name
-    can end a line or move a terminal's cursor, and the tool undoes the escapes, so prune keeps the
-    file the workload opened; prune refuses a log that names no program.
+    can end a line or move a terminal's cursor. The tool undoes the escapes, so prune keeps the
+    file the workload opened, and prune refuses a log that names no program.
     """
     log = os.path.join(ctx.work, "names.log")
     if os.path.exists(log):
@@ -502,8 +511,8 @@ def log_names_and_escapes(ctx: Ctx) -> None:
 def ownership_from_tree(ctx: Ctx) -> None:
     """8.1: the ownership set is read from the tree, by each start for itself.
 
-    A file added under a placeholder therefore makes the directory the exclave's with nothing to
-    refresh; an empty placeholder stays the host's.
+    A file added under a placeholder makes the directory the exclave's with nothing to refresh. An
+    empty placeholder stays the host's.
     """
     ex2 = os.path.join(ctx.work, "own.exclave")
     copy_exclave(ctx.exclave, ex2)
@@ -546,11 +555,11 @@ def ownership_from_tree(ctx: Ctx) -> None:
 
 
 def reach_exclave(ctx: Ctx, name: str, own: int, empty: int) -> tuple[str, list[str], list[str]]:
-    """A copy with new top-level directories: own that hold a file, and empty placeholders.
+    """Copy the exclave with `own` new top-level directories holding a file and `empty` empty ones.
 
-    Returns the copy, a path to each directory's file and the placeholders' paths, which no host
-    has, so that a path answers ok where the exclave owns the directory and ENOENT where the host
-    does; and the copy's tree holds test/progs/top_reach.c built, at /usr/bin/top_reach.
+    Returns the copy, a path to each directory's file and the placeholders' paths. No host has
+    these names, so a path answers ok where the exclave owns the directory and ENOENT where the host
+    does. The copy's tree holds test/progs/top_reach.c built, at /usr/bin/top_reach.
     """
     ex2 = os.path.join(ctx.work, name)
     copy_exclave(ctx.exclave, ex2)
@@ -573,12 +582,13 @@ def reach_exclave(ctx: Ctx, name: str, own: int, empty: int) -> tuple[str, list[
 def top_level_read_on_reach(ctx: Ctx) -> str | None:
     """8.1 rule 1, 16.6 item 11: a top-level directory is read when a path first reaches it.
 
-    Whose it is does not depend on who asks first. In a copy with four new directories that hold a
-    file and four that are empty, two threads for each, released together in a process that has
+    Whose it is does not depend on who asks first. A copy has four new directories that hold a
+    file and four that are empty. Two threads for each, released together in a process that has
     reached none, and a vfork child asking before its parent, all get the tree's answer, round
-    after round; a directory whose one entry has a name longer than the read's buffer is the
-    exclave's; and so do the 80 of a copy with more directories than the 32 whose reading waits.
-    Under strace a start of true opens none of the nine, and no top-level directory twice.
+    after round. A directory whose one entry has a name longer than the read's buffer is the
+    exclave's. The 80 of a copy with more directories than the 32 whose reading waits get the
+    tree's answer too. Under strace a start of true opens none of the nine, and no top-level
+    directory twice.
     """
     ex2, own, empty = reach_exclave(ctx, "reach.exclave", 4, 4)
     root2 = os.path.join(ex2, "tree")
@@ -654,14 +664,19 @@ def top_level_read_on_reach(ctx: Ctx) -> str | None:
 def top_level_unread_without_descriptor(ctx: Ctx) -> str | None:
     """13 item 64: the first path into a top-level directory needs a descriptor for its read.
 
-    The kernel's answers, which the namespace oracle asserts of the kernel, but for the stated
-    ones: at a full soft limit the read borrows under the hard one and the limit is as it was;
-    with none to be had under the hard limit a path's call answers EMFILE, again at the next, and
-    a call on a descriptor whose file lies under such a directory takes it as the exclave's,
-    read-only; a path into a directory read before answers as ever, and with a descriptor freed
-    all do. The program runs from the tree with the root as its working directory, in a copy whose
-    manifest owns nothing, so that the start reaches neither the two placeholders nor the
-    directory the work lies under.
+    The answers are the kernel's, which the namespace oracle asserts of the kernel, but for the
+    stated ones:
+
+    - at a full soft limit the read borrows under the hard one, and the limit is as it was;
+    - with none to be had under the hard limit, a path's call answers EMFILE, and again at the
+      next;
+    - a call on a descriptor whose file lies under such a directory takes it as the exclave's,
+      read-only;
+    - a path into a directory read before answers as ever, and with a descriptor freed all do.
+
+    The program runs from the tree with the root as its working directory, in a copy whose
+    manifest owns nothing. The start then reaches neither the two placeholders nor the directory
+    the work lies under.
     """
     ex2, _own, empty = reach_exclave(ctx, "reach-limit.exclave", 0, 2)
     # the suite's own record for the work directory's top-level name (suite.py) would own it unread
@@ -670,8 +685,8 @@ def top_level_unread_without_descriptor(ctx: Ctx) -> str | None:
     host = os.path.join(ctx.work, f"reach-in-{os.getpid()}")
     with open(host, "w", encoding="utf-8") as f:
         f.write("x\n")
-    # the work directory's top-level name: unread at the program's start where the tree ships it
-    # as a placeholder, which /home is; anything else is the kernel's own answer for the file
+    # the work directory's top-level name is unread at the program's start where the tree ships
+    # it as a placeholder, as it ships /home. Elsewhere the file's answers are the kernel's own.
     top = os.path.join(ex2, "tree", host.split("/")[1])
     unread = "/" + host.split("/")[1] not in VOLATILE and os.path.isdir(top) and not os.listdir(top)
     with open(host, "rb") as stdin:
@@ -699,13 +714,18 @@ def top_level_unread_without_descriptor(ctx: Ctx) -> str | None:
 def host_and_own_records(ctx: Ctx) -> str | None:
     """8.1: host and own records at run time, in the decision order.
 
-    On a copy whose manifest holds both kinds, run from / so that the working directory gives the
-    host nothing: a host record on a directory gives the host its subtree, read and refused as the
-    host's own directory is; a host record wins over the tree's top-level directory of the same
-    length; a volatile directory stays the host's whatever an own record says; own on an identity
-    file gives the name back to the tree; a host record whose path the host lacks is dropped and
-    the exclave answers, read-only; and a host record on a file stands for that file. Each answer
-    is taken from the host or from the tree.
+    The copy's manifest holds both kinds, and the test runs from / so that the working directory
+    gives the host nothing:
+
+    - a host record on a directory gives the host its subtree, read and refused as the host's own
+      directory is;
+    - a host record wins over the tree's top-level directory of the same length;
+    - a volatile directory stays the host's whatever an own record says;
+    - own on an identity file gives the name back to the tree;
+    - a host record whose path the host lacks is dropped, and the exclave answers, read-only;
+    - a host record on a file stands for that file.
+
+    Each answer is taken from the host or from the tree.
     """
     pid = os.getpid()
     ex2 = os.path.join(ctx.work, "records.exclave")
@@ -786,13 +806,19 @@ def host_and_own_records(ctx: Ctx) -> str | None:
 def directory_service_state(ctx: Ctx) -> None:
     """8.1.5, 13 item 17: SSSD's /var/lib/sss is the host's by default, and own gives it back.
 
-    SSSD's lookup module finds the daemon by its socket and memory cache under /var/lib/sss, which
-    the tree's /var would otherwise hide, so a user the host knows from LDAP was unknown inside.
-    Made in a user namespace with a tmpfs on /var/lib holding a marker where the socket would be:
-    the directory is seen inside; an own record makes it the tree's again; a host link there to a
-    directory, by a relative or an absolute text, is followed to the host's directory; and a tree
-    with a /var but no /var/lib reaches it all the same, its way made of directories as an identity
-    file's is. Skipped without user namespaces.
+    SSSD's lookup module finds the daemon by its socket and memory cache under /var/lib/sss. The
+    tree's /var would otherwise hide them, and a user the host knows from LDAP would be unknown
+    inside. The test mounts a tmpfs on /var/lib in a user namespace, with a marker where the socket
+    would be:
+
+    - the directory is seen inside;
+    - an own record makes it the tree's again;
+    - a host link there to a directory, by a relative or an absolute text, is followed to the
+      host's directory;
+    - a tree with a /var but no /var/lib reaches it all the same, its way made of directories as
+      an identity file's is.
+
+    Skipped without user namespaces.
     """
     if not tree.user_namespaces():
         skip("no user namespaces")
@@ -877,18 +903,27 @@ def tree_stat_case(root: str, tag: str, v: str) -> dict[str, str]:
 def trust_directory_host(ctx: Ctx) -> None:
     """8.4, 13 item 55: the host's trust directory inside, its links followed on the host.
 
-    test/progs/trustdir.c lists /etc/ssl/certs, follows a subject-hash link and the .pem link it
-    names to the host's certificate, opens it through Debian's /usr/lib/ssl/certs, climbs out by ..,
-    tries openat2's resolve flags from the directory and from the root, works from inside it and
-    writes there. Natively the kernel answers each case on the host; inside, every answer is the
-    same but where a read-only bind of the directory at its name answers otherwise, as the kernel
-    would under bwrap: a .. at the directory climbs into the exclave, so ../openssl.cnf is the
-    tree's /etc/ssl/openssl.cnf, and RESOLVE_NO_XDEV refuses the crossing into it; an identity file
-    there that the host lacks, the bundle or Java's keystore, is the tree's (8.1 rule 5); and the
-    path through Debian's /usr/lib/ssl/certs is compared only where the tree's leads there, and
-    openat2's cases only where the kernel has the call (test/kernel.py). Skipped
-    where the host has no hash link there, and for a user who can write the directory, root among
-    them, since the cases that write would change the host.
+    test/progs/trustdir.c, on /etc/ssl/certs:
+
+    - lists the directory;
+    - follows a subject-hash link and the .pem link it names to the host's certificate;
+    - opens the hash link again through Debian's /usr/lib/ssl/certs;
+    - climbs out by ..;
+    - tries openat2's resolve flags from the directory and from the root;
+    - works from inside the directory and writes there.
+
+    Natively the kernel answers each case on the host. Inside, every answer is the same but where a
+    read-only bind of the directory at its name answers otherwise, as the kernel would under bwrap:
+
+    - a .. at the directory climbs into the exclave, so ../openssl.cnf is the tree's
+      /etc/ssl/openssl.cnf, and RESOLVE_NO_XDEV refuses the crossing into it;
+    - an identity file there that the host lacks, the bundle or Java's keystore, is the tree's
+      (8.1 rule 5).
+
+    The path through Debian's /usr/lib/ssl/certs is compared only where the tree's leads there,
+    and openat2's cases only where the kernel has the call (test/kernel.py). Skipped where the host
+    has no hash link there, and for a user who can write the directory, root among them, since the
+    cases that write would change the host.
     """
     found = tree.host_trust_link()
     if not found:
@@ -951,19 +986,26 @@ def trust_directory_host(ctx: Ctx) -> None:
 def trust_directory_rules(ctx: Ctx) -> str | None:
     """8.1 rule 5, 8.4: the identity directory's rules, on a trust directory made in a namespace.
 
-    In a user namespace with tmpfs on /etc/ssl/certs and /usr/local/share/ca-certificates, as
-    directory_service_state makes SSSD's: a hash link to a .pem link to an authority under
-    /usr/local, which the tree lacks, reads the host's; a link to a directory there is passed by
-    name; realpath resolves the link's text in the exclave, the limitation of 13 item 55, where
-    realpath is coreutils'; a create there is the host's own; the bundle the host lacks is the
-    exclave's copy, not listed; Java's keystore the host lacks is the tree's; own on the directory
-    gives it back, and own on a name in it gives that name back; a walk under RESOLVE_NO_XDEV
-    relative to a host record nested in an exclave directory crosses nothing to its name and leaves
-    its mount by ..; and where the host's directory is a link into another directory, the names
-    below it, the exclave's copy among them, answer the same, readlink answers the host's text, the
-    directory it reaches is the host's at its own name, and a .. at the name climbs from there.
-    openat2's cases are judged where the kernel has the call (test/kernel.py). Skipped
-    without user namespaces.
+    A user namespace has tmpfs on /etc/ssl/certs and /usr/local/share/ca-certificates, as
+    directory_service_state makes SSSD's. In it:
+
+    - a hash link to a .pem link to an authority under /usr/local, which the tree lacks, reads the
+      host's;
+    - a link to a directory there is passed by name;
+    - realpath resolves the link's text in the exclave, the limitation of 13 item 55, where
+      realpath is coreutils';
+    - a create there is the host's own;
+    - the bundle the host lacks is the exclave's copy, not listed;
+    - Java's keystore the host lacks is the tree's;
+    - own on the directory gives it back, and own on a name in it gives that name back;
+    - a walk under RESOLVE_NO_XDEV relative to a host record nested in an exclave directory
+      crosses nothing to its name and leaves its mount by ..;
+    - where the host's directory is a link into another directory, the names below it, the
+      exclave's copy among them, answer the same. readlink answers the host's text, the directory
+      it reaches is the host's at its own name, and a .. at the name climbs from there.
+
+    openat2's cases are judged where the kernel has the call (test/kernel.py). Skipped without user
+    namespaces.
     """
     if not tree.user_namespaces():
         skip("no user namespaces")
@@ -1012,9 +1054,9 @@ def trust_directory_rules(ctx: Ctx) -> str | None:
     sh = sh_of(marks)
     c = "/etc/ssl/certs"
     # the realpath case asserts coreutils' walk of the link's text, which fails at the authority's
-    # directory the tree lacks; busybox's realpath, given a link whose target is missing, joins
+    # directory the tree lacks. busybox's realpath, given a link whose target is missing, joins
     # the link's relative text to the working directory instead, natively as inside (Alpine's,
-    # measured under bwrap), so on such a tree the case says nothing of the exclave
+    # measured under bwrap). On such a tree the case says nothing of the exclave.
     busybox_realpath = os.path.basename(ctx.payload("realpath")) == "busybox"
     cases: list[tuple[str, str, str, str]] = [
         ("a hash link to the host's /usr/local", sh, f"cat {c}/abcd0000.0", f"local-{pid}"),
@@ -1060,11 +1102,11 @@ def trust_directory_rules(ctx: Ctx) -> str | None:
     for i, (_what, shell, cmd, _want) in enumerate(cases):
         line = f"{shell} -c '{cmd}'" if shell else cmd
         script += f"echo '== {i}'; {line} 2>&1 || echo rc=$?; "
-    # a host whose directory is a link at its name into another directory, as Red Hat's are: the
-    # same names below it, a .. there climbs from the directory the link reaches, however it is
-    # spelt, and a scoped walk follows the link itself; first by an absolute text, as RHEL 9's is,
-    # into a directory of /tmp, a tmpfs of the namespace's own, then by a relative one, as CentOS
-    # 7's is
+    # a host whose directory is a link at its name into another directory, as Red Hat's are. The
+    # same names answer below it, a .. there climbs from the directory the link reaches, however
+    # it is spelt, and a scoped walk follows the link itself. The link is first an absolute text,
+    # as RHEL 9's is, into a directory of /tmp, a tmpfs of the namespace's own, then a relative
+    # one, as CentOS 7's is.
     t = f"/tmp/exclave-trust-{pid}"
     scoped = os.path.join(marks, ".exclave", "launcher") + " " + os.path.join(ctx.progs, "trustdir")
     scoped += " --scoped"
@@ -1155,17 +1197,20 @@ def trust_directory_rules(ctx: Ctx) -> str | None:
 def trust_directory_tree_link(ctx: Ctx) -> None:
     """8.1 rule 5, 8.4, 10.1: a tree whose trust directory is a link, as Fedora's is.
 
-    A copy of the exclave with tree/etc/ssl/certs an absolute link to /etc/pki/tls/certs, as Fedora
-    42 ships it, wrapped again: wrap places Java's keystore copy in the directory the link reaches,
-    as the tree resolves it, never through the link on the host; and inside, on a host that has the
-    trust directory and lacks the keystore, the keystore and the names own records keep there, a
-    file and a directory, are the tree's, followed through the tree's link and not the host's
-    /etc/pki, and a working directory in the kept directory is named by the tree's plain name where
-    that name is the tree's, by the own record's where the host has it, and .. from it climbs in
-    the tree. Skipped
-    where the host lacks /etc/ssl/certs or has the keystore. A chain of relative links places and
-    finds the copy at its end; a link into a volatile directory gives it no place, which wrap says
-    and the launcher answers with ENOTDIR.
+    A copy of the exclave has tree/etc/ssl/certs as an absolute link to /etc/pki/tls/certs, as
+    Fedora 42 ships it, and is wrapped again. wrap places Java's keystore copy in the directory the
+    link reaches, as the tree resolves it, never through the link on the host. Inside, on a host
+    that has the trust directory and lacks the keystore:
+
+    - the keystore and the names own records keep there, a file and a directory, are the tree's,
+      followed through the tree's link and not the host's /etc/pki;
+    - a working directory in the kept directory is named by the tree's plain name where that name
+      is the tree's, and by the own record's where the host has it;
+    - .. from it climbs in the tree.
+
+    Skipped where the host lacks /etc/ssl/certs or has the keystore. A chain of relative links
+    places and finds the copy at its end. A link into a volatile directory gives it no place, which
+    wrap says and the launcher answers with ENOTDIR.
     """
     if not os.path.isdir("/etc/ssl/certs") or os.path.exists("/etc/ssl/certs/java/cacerts"):
         skip("the host lacks /etc/ssl/certs or has Java's keystore there")
@@ -1237,8 +1282,8 @@ def trust_directory_tree_link(ctx: Ctx) -> None:
         f.write(f"tree-rel-{pid}\n")
     rc, out, err = inside_sh(root, f"cat {c}/java/cacerts")
     expect(rc == 0 and out.strip() == f"tree-rel-{pid}", f"a relative chain: {out!r} {err!r}")
-    # a link into a volatile directory, the host's whatever the tree holds: no place for the copy,
-    # which wrap says and the launcher answers with an error
+    # a link into a volatile directory, the host's whatever the tree holds, leaves no place for the
+    # copy. wrap says so, and the launcher answers with an error.
     root, out = shaped("run", {c: "/run/exclave-trust"})
     expect(
         f"identity file {c}/java/cacerts not placed: its directory resolves under a volatile"

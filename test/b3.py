@@ -1,8 +1,8 @@
 """BLAKE3-256, from its specification, for the tests' own statement of the hashes file (6.4).
 
 The standard library has no BLAKE3, and the tests run on it alone, here and in the matrix's VMs,
-so the hash a test states is computed here: plainly and slowly, a megabyte in seconds, for the
-small trees and files a test makes. Unkeyed, with the 32-byte output the format uses.
+so the hash a test states is computed here. It runs plainly and slowly, a megabyte in seconds, for
+the small trees and files a test makes. Unkeyed, with the 32-byte output the format uses.
 """
 
 import struct

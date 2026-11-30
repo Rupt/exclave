@@ -6,18 +6,24 @@
     scripts/profile-spawn --analyse [--out DIR] [--spawns N]
 
 The reference machine withholds kernel addresses from an unprivileged user (kernel.kptr_restrict),
-so the profile runs in one x86-64 VM of the matrix (test/matrix.py's rows and boot), by default
-ubuntu-26.10, whose kernel is the nearest of the rows to the reference machine's. The VM gets the
-matrix's payload, installs linux-tools for its kernel, sets kernel.kptr_restrict=0 and
-kernel.perf_event_paranoid=-1 as root and relinks the exclave with the payload's launcher; then this
-file runs there with --guest. The spawn loop is test/bench.py's, SPAWN_C, a posix_spawn of
-/usr/bin/true and its waitpid, with --spawns spawns a run. Each of --rounds rounds runs it natively
-and through the launcher, the order swapped every round so both sides see the same pace (16.9):
-plain for the time and the page faults, under `perf stat` for the counts, and under `perf record
--g` with a fixed period. `strace -f -c` counts each side's syscalls once. The reports come back to
---out (build/profile): the per-symbol self and inclusive tables of each side, their difference per
-spawn, the counts, and the conditions. The VM is stopped and its overlay removed at the end, on an
-error, on SIGTERM or SIGINT, and when the file stop appears in --work.
+so the profile runs in one x86-64 VM of the matrix (test/matrix.py's rows and boot). By default it
+is ubuntu-26.10, whose kernel is the nearest of the rows to the reference machine's. The VM gets
+the matrix's payload and installs linux-tools for its kernel. It sets kernel.kptr_restrict=0 and
+kernel.perf_event_paranoid=-1 as root, and relinks the exclave with the payload's launcher. Then
+this file runs there with --guest.
+
+The spawn loop is test/bench.py's, SPAWN_C, a posix_spawn of /usr/bin/true and its waitpid, with
+--spawns spawns a run. Each of --rounds rounds runs it natively and through the launcher, the
+order swapped every round so both sides see the same pace (16.9):
+
+- plain, for the time and the page faults;
+- under `perf stat`, for the counts;
+- under `perf record -g`, with a fixed period.
+
+`strace -f -c` counts each side's syscalls once. The reports come back to --out (build/profile):
+the per-symbol self and inclusive tables of each side, their difference per spawn, the counts,
+and the conditions. The VM is stopped and its overlay removed at the end, on an error, on SIGTERM
+or SIGINT, and when the file stop appears in --work.
 
 --local runs the guest's part on this machine, on a copy of the exclave relinked with
 build/launcher, and analyses it the same way: a test of the pipeline, without kernel symbols where

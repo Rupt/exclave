@@ -1,8 +1,8 @@
 """Package files for the tests: minimal .deb, .apk and .rpm files made from lists of members.
 
-A member is (path, kind, value, mode): kind "dir" (value None), "file" (its bytes), "sym" or "hard"
-(the target), or "chr" and "fifo" (value None). Every member has the modification time MTIME. A
-builder can carry payload bytes given whole instead, for a damaged package.
+A member is (path, kind, value, mode). The kind is "dir" (value None), "file" (its bytes), "sym" or
+"hard" (the target), or "chr" and "fifo" (value None). Every member has the modification time
+MTIME. A builder can carry payload bytes given whole instead, for a damaged package.
 """
 
 import gzip
@@ -35,7 +35,10 @@ TYPES = {
 def tar_bytes(
     members: Sequence[Member], *, fmt: int = tarfile.PAX_FORMAT, trailer: bool = True
 ) -> bytes:
-    """A tar archive of the members; without trailer, no end-of-archive blocks, as apk's control."""
+    """Return a tar archive of the members.
+
+    Without trailer it has no end-of-archive blocks, as apk's control stream has none.
+    """
     bio = io.BytesIO()
     with tarfile.open(fileobj=bio, mode="w:", format=fmt) as t:
         for n, kind, val, mode in members:
@@ -78,10 +81,10 @@ def make_deb(
     data: bytes | None = None,
     control_files: Sequence[tuple[str, str]] = (),
 ) -> None:
-    """A minimal .deb: ar(debian-binary, control.tar.gz, data.tar.SUFFIX).
+    """Write a minimal .deb: ar(debian-binary, control.tar.gz, data.tar.SUFFIX).
 
-    data: the data member's bytes as given, instead of the members compressed. control_files: more
-    members of control.tar by name and text, a postinst or a triggers file.
+    data is the data member's bytes as given, instead of the members compressed. control_files are
+    more members of control.tar by name and text, a postinst or a triggers file.
     """
     control = (
         f"Package: {name}\nVersion: 1\nArchitecture: {DEB_ARCH}\nMaintainer: t\n"
@@ -111,10 +114,10 @@ def make_apk(
     *,
     data: bytes | None = None,
 ) -> None:
-    """A minimal unsigned .apk.
+    """Write a minimal unsigned .apk.
 
-    Two gzip members, the control stream (.PKGINFO) and the data stream, the way apk-tools lays them
-    out; data: the data stream's bytes as given, instead of the members compressed.
+    It is two gzip members, the control stream (.PKGINFO) and the data stream, the way apk-tools
+    lays them out. data is the data stream's bytes as given, instead of the members compressed.
     """
     info = (
         f"pkgname = {name}\npkgver = 1.0-r0\narch = {MACHINE}\nsize = 1\n{pkginfo_extra}"
@@ -128,7 +131,7 @@ def make_apk(
 def cpio(entries: Sequence[Member]) -> bytes:
     """A newc cpio archive of the members, its trailer and padding to 512 bytes.
 
-    A hard link is an entry of its target's inode with no data: the target, written first here,
+    A hard link is an entry of its target's inode with no data. The target, written first here,
     carries the content, and each link counts in both entries' link count.
     """
     out = b""
@@ -175,14 +178,19 @@ def make_rpm(
     sign: Callable[[bytes], bytes] | None = None,
     sign_payload: bool = False,
 ) -> None:
-    """A minimal binary rpm.
+    """Write a minimal binary rpm.
 
-    Lead, a signature header, a header with the tags the reader uses, a gzip newc cpio payload.
-    members as for make_deb; requires and provides are (name, flags, version) triples; payload, the
-    gzip bytes to carry instead, for a damaged package. With sign, an OpenPGP signature of the bytes
-    given, the package is signed as rpm signs it: a header signature over the header section, with
-    the payload's SHA-256 in the header (RPMTAG_PAYLOADDIGEST), or with sign_payload a signature
-    over header and payload together, as rpm before 4.14 did, and no digest.
+    It holds a lead, a signature header, a header with the tags the reader uses and a gzip newc
+    cpio payload.
+
+    - members are as for make_deb.
+    - requires and provides are (name, flags, version) triples.
+    - payload is the gzip bytes to carry instead, for a damaged package.
+    - sign makes an OpenPGP signature of the bytes given. With it, the package is signed as rpm
+      signs it: a header signature over the header section, with the payload's SHA-256 in the
+      header (RPMTAG_PAYLOADDIGEST).
+    - With sign_payload, the signature is over header and payload together, as rpm before 4.14
+      made it, and there is no digest.
     """
 
     def header(entries: Sequence[tuple[int, int, Sequence[int | str] | bytes]]) -> bytes:

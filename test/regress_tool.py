@@ -1,4 +1,4 @@
-"""The tool's unpack and wrap: a group of the regression suite (DESIGN.md 17 item 4).
+"""Regression tests of the tool's unpack and wrap (DESIGN.md 17 item 4).
 
 Run by test/run.py, on the fixtures test/suite.py makes.
 """
@@ -44,10 +44,11 @@ def tool_version(ctx: Ctx) -> None:
 def exclave_readme(ctx: Ctx) -> None:
     """6.1: every exclave explains itself to whoever finds it.
 
-    Wrap and relink write README at the top where the exclave has none and leave the maker's own,
-    or a shortcut by that name, alone, and unpack, the step before the tool, writes none; the files
-    it names are there; the launcher run bare names it, and a launcher outside any exclave says so.
-    The launcher carries the licence's text, and the README names its copyright line.
+    Wrap and relink write README at the top where the exclave has none. They leave the maker's
+    own, or a shortcut by that name, alone, and unpack, the step before wrap, writes none. The
+    files the README names are there. The launcher run bare names the README, and a launcher
+    outside any exclave says so. The launcher carries the licence's text, and the README names its
+    copyright line.
     """
     d = os.path.join(ctx.work, "readme-apks")
     os.makedirs(d, exist_ok=True)
@@ -137,13 +138,15 @@ def exclave_readme(ctx: Ctx) -> None:
 def unpack_and_wrap(ctx: Ctx) -> str | None:
     """10.1 as files: unpack, wrap, unwrap and check on package files.
 
-    Unpack takes package files and nothing else, records every input by hash, reports what the set's
-    own control files say it lacks, strips the volatile directories, refuses two versions of one
-    package, and adds no launcher, manifest or placeholder; wrap adds them, wraps the tree and
-    records the manifest, launcher and tree hashes, each the BLAKE3-256 of what it names, and
-    relink records its launcher's; unwrap, check and a second wrap keep the hashes file; a
-    tree assembled by hand becomes an exclave by wrap alone; the tree hash is 6.4's on odd names,
-    modes and link texts, and refuses a directory it cannot read, as it does a file.
+    Unpack takes package files and nothing else. It records every input by hash, reports what the
+    set's own control files say it lacks, strips the volatile directories, refuses two versions of
+    one package, and adds no launcher, manifest or placeholder.
+
+    Wrap adds them, wraps the tree and records the manifest, launcher and tree hashes, each the
+    BLAKE3-256 of what it names. Relink records its launcher's. Unwrap, check and a second wrap
+    keep the hashes file. A tree assembled by hand becomes an exclave by wrap alone. The tree hash
+    is 6.4's on odd names, modes and link texts, and refuses a directory it cannot read, as it
+    does a file.
     """
     d = os.path.join(ctx.work, "updebs")
     os.makedirs(d, exist_ok=True)
@@ -272,9 +275,11 @@ def unpack_and_wrap(ctx: Ctx) -> str | None:
         rc != 0 and "one version of a package" in e,
         f"two files of one package must be refused: {o} {e}",
     )
-    # 6.4's tree hash at its edges, against the statement of it in tree.py: an executable bit for
-    # the group alone, names with a newline and a byte that is not UTF-8, a link's text that is not
-    # UTF-8, and names whose order is the bytes', a/b after a-b and a\x01, not a directory's walk
+    # 6.4's tree hash at its edges, against the statement of it in tree.py:
+    # - an executable bit for the group alone;
+    # - names with a newline and a byte that is not UTF-8;
+    # - a link's text that is not UTF-8;
+    # - names whose order is the bytes', a/b after a-b and a\x01, not a directory's walk.
     odd = os.path.join(ctx.work, "odd-names.exclave")
     os.makedirs(os.path.join(odd, ".exclave"))
     oroot = os.path.join(odd, "tree")
@@ -441,12 +446,18 @@ def tree_by_hand(ctx: Ctx) -> str | None:
 def wrap_refusals(ctx: Ctx) -> None:
     """Wrap refuses, and wraps nothing when it refuses.
 
-    It refuses a stale wrapper of another launcher, a file its user cannot execute, an original
-    without a wrapper, an ELF whose loader the tree lacks, a manifest or a tree beyond the
-    launcher's tables, which the launcher refuses too, and a link naming the exclave's own location,
-    with the link that fixes it; executables in a data directory are left alone. A shortcut must
-    name a file of the tree relatively: check refuses one that is absolute, dangling, outside the
-    exclave or reaching the host through a link of the tree.
+    It refuses:
+
+    - a stale wrapper of another launcher;
+    - a file its user cannot execute;
+    - an original without a wrapper;
+    - an ELF whose loader the tree lacks;
+    - a manifest or a tree beyond the launcher's tables, which the launcher refuses too;
+    - a link naming the exclave's own location, with the link that fixes it.
+
+    Executables in a data directory are left alone. A shortcut must name a file of the tree
+    relatively. check refuses one that is absolute, dangling, outside the exclave or reaching the
+    host through a link of the tree.
     """
 
     def hand(
@@ -595,9 +606,9 @@ def wrap_refusals(ctx: Ctx) -> None:
         rc != 0 and "more than 256 top-level entries" in err,
         f"300 top-level entries must be refused by the launcher: {err[-300:]!r}",
     )
-    # a placeholder takes no slot, though a directory's reading waits for a path (8.1 rule 1): a
+    # a placeholder takes no slot, though a directory's reading waits for a path (8.1 rule 1). A
     # tree filled to its 256th owned entry starts, its placeholders beside them, and one more
-    # entry is refused
+    # entry is refused.
     ex4 = os.path.join(ctx.work, "top256.exclave")
     copy_exclave(ctx.exclave, ex4)
     root4 = os.path.join(ex4, "tree")
@@ -695,14 +706,20 @@ def wrap_refusals(ctx: Ctx) -> None:
 def ld_so_cache_as_ldconfig_writes_it(ctx: Ctx) -> str | None:
     """10.1: unpack writes ld.so.cache as the tree's own ldconfig would, running nothing of it.
 
-    Two unwrapped copies of the exclave, altered alike: a dangling `.so.` link, a library under a
-    new name whose soname link then moves to it, a directory a `ld.so.conf.d` file adds, a
-    `glibc-hwcaps` subdirectory, libraries in `lib`, `lib64` and `libx32`, a linker script and a
-    truncated file. The tree's ldconfig runs on one, inside the exclave as a program of the tree,
-    and unpack's writer on the other; the caches and the directories' links must agree. The
-    loader's directories the writer reads from the loader file must be those `--list-diagnostics`
-    prints. And the command reads such a cache: a hand-made tree whose libc only the cache names
-    wraps, and with the cache cut short its check finds no libc.
+    Two unwrapped copies of the exclave are altered alike:
+
+    - a dangling `.so.` link;
+    - a library under a new name whose soname link then moves to it;
+    - a directory a `ld.so.conf.d` file adds;
+    - a `glibc-hwcaps` subdirectory;
+    - libraries in `lib`, `lib64` and `libx32`;
+    - a linker script and a truncated file.
+
+    The tree's ldconfig runs on one, inside the exclave as a program of the tree, and unpack's
+    writer on the other. The caches and the directories' links must agree. The loader's
+    directories the writer reads from the loader file must be those `--list-diagnostics` prints.
+    The command reads such a cache too: a hand-made tree whose libc only the cache names wraps,
+    and with the cache cut short its check finds no libc.
     """
     if ctx.musl or ctx.libc is None:
         skip("musl reads no ld.so.cache")
@@ -751,9 +768,9 @@ def ld_so_cache_as_ldconfig_writes_it(ctx: Ctx) -> str | None:
             os.path.join(root, "etc", "ld.so.conf.d", "zz-test.conf"), "w", encoding="utf-8"
         ) as f:
             f.write("# a test\n/opt/testlib  \n/missing/dir\n")
-    # unpack's writer on the second copy: the links it made and removed, then the ldconfig it
-    # read, which a glibc tree carries (the pruned fixture keeps it, since this run opens it), the
-    # loader and the loader's directories
+    # unpack's writer on the second copy. It prints the links it made and removed, then the
+    # ldconfig it read, which a glibc tree carries (the pruned fixture keeps it, since this run
+    # opens it), the loader and the loader's directories.
     rc, out, err = run([*UNPACK, "ldconfig", b])
     expect(rc == 0, f"the writer wrote no cache: {out}{err}")
     said = dict(
@@ -763,8 +780,8 @@ def ld_so_cache_as_ldconfig_writes_it(ctx: Ctx) -> str | None:
     )
     ldconfig, table = said["ldconfig"], said["loader directories"].split()
     logs = [line for line in out.splitlines() if line.startswith(("synthesised ", "removed "))]
-    # the tree's ldconfig on the first copy; a relative include, Red Hat's, is spelt from /etc,
-    # since -r refuses it
+    # the tree's ldconfig on the first copy. A relative include, Red Hat's, is spelt from /etc,
+    # since -r refuses it.
     conf, cf = os.path.join(a, "etc", "ld.so.conf"), "/etc/ld.so.conf"
     if os.path.exists(conf):
         text = read_text(conf)
@@ -800,8 +817,8 @@ def ld_so_cache_as_ldconfig_writes_it(ctx: Ctx) -> str | None:
     printed = re.findall(r'^path\.system_dirs\[0x[0-9a-f]+\]="([^"]*)"', out, flags=re.MULTILINE)
     if printed:  # glibc 2.33 and later print them
         expect(table == printed, f"the loader's table {table!r} is not what it prints {printed!r}")
-    # the tool reads the same table: a hand-made tree with libc in the table's first directory
-    # alone, the loader where PT_INTERP names it and no cache, is wrapped and passes the check
+    # the tool reads the same table. A hand-made tree with libc in the table's first directory
+    # alone, the loader where PT_INTERP names it and no cache, wraps and passes the check.
     expect(bool(table), "no table in the loader")
     hand = os.path.join(ctx.work, f"first-dir-{os.getpid()}.exclave")
     shutil.rmtree(hand, ignore_errors=True)
@@ -819,9 +836,9 @@ def ld_so_cache_as_ldconfig_writes_it(ctx: Ctx) -> str | None:
         f"libc in the table's first directory {table[0]} must be found: {out[-500:]}{err}",
     )
     shutil.rmtree(hand, ignore_errors=True)
-    # and the tool reads the cache: libc only in /opt/testlib, which /etc/ld.so.conf names, is found
-    # through the cache unpack's writer makes there; with the cache cut inside its first entry, 60
-    # bytes, it lists nothing, and no search finds libc
+    # and the tool reads the cache. libc only in /opt/testlib, which /etc/ld.so.conf names, is
+    # found through the cache unpack's writer makes there. With the cache cut inside its first
+    # entry, 60 bytes, it lists nothing, and no search finds libc.
     hand = os.path.join(ctx.work, f"cache-only-{os.getpid()}.exclave")
     shutil.rmtree(hand, ignore_errors=True)
     root = os.path.join(hand, "tree")
@@ -859,13 +876,18 @@ def ld_so_cache_as_ldconfig_writes_it(ctx: Ctx) -> str | None:
 def wrap_takes_a_launcher(ctx: Ctx) -> str | None:
     """10.1, 10.5: wrap takes a launcher and checks the tree as that launcher's machine.
 
-    A hand-made tree holding a static program of the other machine, that machine's launcher
-    built here, and one of this machine is wrapped with the other machine's launcher: the other
-    machine's program is checked and wrapped, this machine's is a foreign object, warned about and
-    not checked; the hashes file records the launcher given; a second wrap with the same launcher
-    passes, one with another launcher is refused naming relink, and check passes. exclave caches,
-    which runs the tree's generators, refuses it before the wrap, after it, on this machine, and
-    once it is unwrapped again.
+    A hand-made tree holds a static program of the other machine, that machine's launcher built
+    here, and one of this machine. It is wrapped with the other machine's launcher:
+
+    - the other machine's program is checked and wrapped;
+    - this machine's is a foreign object, warned about and not checked;
+    - the hashes file records the launcher given;
+    - a second wrap with the same launcher passes, and one with another launcher is refused,
+      naming relink;
+    - check passes.
+
+    exclave caches, which runs the tree's generators, refuses the exclave before the wrap, after
+    it, on this machine, and once it is unwrapped again.
     """
     other = os.path.join(REPO, "build", "launcher-aarch64")
     if (

@@ -3,14 +3,19 @@
     test/fetch_test.py [--work DIR] [-k NAME|SUBSTRING]
 
 Each test makes a repository of one package under its work directory, signed with keys made here
-(an OpenPGP key from gpg, an RSA key from openssl), and runs build/exclave-fetch on it through a file://
-URL, as scripts/exclave-fetch runs it. The signed repository must yield its
-package; the same repository signed by another key, with its signed text altered, with the
-package altered, or without its signature, must be refused in one line with nothing fetched, and
-so must one whose signed text is intact but a digest below it, of an index or of a package, does
-not match.
-Needs gpg and openssl to make the keys and signatures, and says so and exits 0 without them. Prints
-one line per test; the exit status is the number of failures, at most 255.
+(an OpenPGP key from gpg, an RSA key from openssl). It runs build/exclave-fetch on it through a
+file:// URL, as scripts/exclave-fetch runs it.
+
+The signed repository must yield its package. These must be refused in one line with nothing
+fetched:
+
+- the same repository signed by another key, with its signed text altered, with the package
+  altered, or without its signature;
+- one whose signed text is intact but a digest below it, of an index or of a package, does not
+  match.
+
+Needs gpg and openssl to make the keys and signatures, and says so and exits 0 without them.
+Prints one line per test. The exit status is the number of failures, at most 255.
 """
 
 import argparse
@@ -47,8 +52,8 @@ def run(cmd: Sequence[str], inp: bytes = b"", env: dict[str, str] | None = None)
 
 
 # ---------------------------------------------------------------- keys
-# every key made, so that main can stop the gpg-agent gpg starts for each home: one left behind
-# outlives the test, holding an inotify instance, and 27 of them exhausted a user's 128
+# every key made, so that main can stop the gpg-agent gpg starts for each home. One left behind
+# outlives the test, holding an inotify instance, and 27 of them exhausted a user's 128.
 KEYS: list[PgpKey] = []
 
 
@@ -120,9 +125,13 @@ def write(path: str, data: bytes) -> None:
 def deb_mirror(d: str, sign: Callable[[bytes], bytes] | None, *, tamper: str = "") -> str:
     """A Debian-style archive of one package, its InRelease signed by sign, or unsigned.
 
-    tamper: what is altered after the digest that covers it was written: "signed" the InRelease
-    text, "index" the Packages.gz the Release file lists, "deb" a byte of the package the index
-    lists; "size" gives the index a size one byte off, signed with the rest.
+    tamper names what is altered after the digest that covers it was written:
+
+    - "signed", the InRelease text;
+    - "index", the Packages.gz the Release file lists;
+    - "deb", a byte of the package the index lists.
+
+    "size" gives the index a size one byte off, signed with the rest.
     """
     pkg = os.path.join(d, "pool", f"x_1_{DEB_ARCH}.deb")
     os.makedirs(os.path.dirname(pkg), exist_ok=True)
@@ -204,7 +213,7 @@ def rpm_mirror(
     """A yum-style repository of one package, signed as rpm signs, its repomd.xml signed or not.
 
     flip alters a byte of the package before the index is written, so that only its signature can
-    tell; tamper alters "rpm" a byte of it after, or "primary" the index after repomd.xml lists it.
+    tell. tamper "rpm" alters a byte of it after, and "primary" the index after repomd.xml lists it.
     """
     pkg = os.path.join(d, "Packages", f"x-1.0-1.{MACHINE}.rpm")
     os.makedirs(os.path.dirname(pkg), exist_ok=True)
@@ -292,10 +301,13 @@ def first_gzip_member(data: bytes) -> bytes:
 def apk_mirror(d: str, key: RsaKey, signer: str, *, kind: str = "RSA", tamper: str = "") -> str:
     """An Alpine repository of one package, its index signed by key under the name signer.
 
-    tamper: "signed" alters the index after signing; "control" gives the index the checksum of
-    another package's control section, "data" gives .PKGINFO the datahash of other data, and
-    "planted" puts a file beside the signature in the package's signature section, which no
-    digest covers, with the index's size and checksum true of the package as planted.
+    tamper is one of:
+
+    - "signed", which alters the index after signing;
+    - "control", which gives the index the checksum of another package's control section;
+    - "data", which gives .PKGINFO the datahash of other data;
+    - "planted", which puts a file beside the signature in the package's signature section, which
+      no digest covers, with the index's size and checksum true of the package as planted.
     """
     rel = os.path.join("v3.21", "main", MACHINE)
     pkg = os.path.join(d, rel, "x-1.0-r0.apk")
@@ -396,13 +408,16 @@ def accepted(name: str, result: tuple[int, str, list[str]], file: str, note: str
 def debs_check_inrelease(work: str) -> None:
     """10: fetch-debs takes a suite only from an InRelease the keyring signed.
 
-    Signed: fetched, with a binary keyring or one in ASCII armour, and when the file carries two
-    signatures, as the archives' do, with a keyring holding either key. Signed by another key,
-    altered after signing, or with a Release file alone: refused, nothing fetched. Given no
-    keyring the fetcher checks against the archive keyring it carries, which did not sign this
-    mirror: refused.
-    Below the signature, an index the Release file does not list, a package its index does not
-    list, by its SHA256 or its size: refused.
+    A signed suite is fetched with a binary keyring or one in ASCII armour. When the file carries
+    two signatures, as the archives' do, a keyring holding either key fetches it.
+
+    Refused, with nothing fetched:
+
+    - a suite signed by another key, altered after signing, or with a Release file alone;
+    - a suite given no keyring, since the fetcher checks against the archive keyring it carries,
+      which did not sign this mirror;
+    - below the signature, an index the Release file does not list, or a package its index does
+      not list, by its SHA256 or its size.
     """
     right, wrong, second = PgpKey(work, "right"), PgpKey(work, "wrong"), PgpKey(work, "second")
     keyring = right.export(work, "right.gpg")
@@ -446,7 +461,7 @@ def debs_cache_by_digest(work: str) -> None:
     """10: the cache keeps a file the signed index names under its digest, whatever its URL.
 
     The same archive at another URL is a hit for the index and the package, and the InRelease
-    file alone is fetched; a package damaged in the cache is fetched again, not refused.
+    file alone is fetched. A package damaged in the cache is fetched again, not refused.
     """
     right = PgpKey(work, "right")
     keyring = right.export(work, "right.gpg")
@@ -544,7 +559,7 @@ def debs_interrupted_downloading(work: str) -> None:
     """10.1: the same, with the signal arriving while a package downloads after the index verified.
 
     The mirror serves its signed index and stalls on the package, so the download workers are
-    running when SIGTERM arrives: they stop, the fetch cleans up, and the signal ends it.
+    running when SIGTERM arrives. They stop, the fetch cleans up, and the signal ends it.
     """
     right = PgpKey(work, "right")
     keyring = right.export(work, "right.gpg")
@@ -612,10 +627,17 @@ def debs_interrupted_downloading(work: str) -> None:
 def rpms_check_packages_and_repomd(work: str) -> None:
     """10: fetch-rpms takes a package only when its own signature verifies, and repomd.xml's too.
 
-    A header signature with the payload's digest, or a signature over header and payload: fetched.
-    Unsigned, signed by another key, or altered after signing: refused. repomd.xml.asc signed by
-    another key: refused; absent: fetched, and the log says the index is the mirror's. Below the
-    signatures, an index repomd.xml does not list, or a package its index does not: refused.
+    Fetched:
+
+    - a package with a header signature and the payload's digest, or with a signature over header
+      and payload;
+    - a repository without repomd.xml.asc, and the log says the index is the mirror's.
+
+    Refused:
+
+    - a package unsigned, signed by another key, or altered after signing;
+    - repomd.xml.asc signed by another key;
+    - below the signatures, an index repomd.xml does not list, or a package its index does not.
     """
     right, wrong = PgpKey(work, "right"), PgpKey(work, "wrong")
     keyring = right.export(work, "RPM-GPG-KEY-right", armor=True)
@@ -659,13 +681,17 @@ def rpms_check_packages_and_repomd(work: str) -> None:
 def apks_check_index(work: str) -> None:
     """10: fetch-apks takes an index only when the key its signature names verifies it.
 
-    Signed by the key given, SHA-1 as Alpine signs or SHA-256: fetched. Signed under a name no
-    --key has, by another key under the same name, or altered after signing: refused. Given no
-    key the fetcher checks against Alpine's, which it carries and which did not sign this
-    mirror: refused. Below the
-    signature, a package whose control section the index's checksum does not name, whose data
-    its .PKGINFO's datahash does not, or whose signature section holds a file beside the
-    signature, which no digest covers: refused.
+    An index signed by the key given, SHA-1 as Alpine signs or SHA-256, is fetched.
+
+    Refused:
+
+    - an index signed under a name no --key has, by another key under the same name, or altered
+      after signing;
+    - an index given no key, since the fetcher checks against Alpine's, which it carries and which
+      did not sign this mirror;
+    - below the signature, a package whose control section the index's checksum does not name,
+      whose data its .PKGINFO's datahash does not, or whose signature section holds a file beside
+      the signature, which no digest covers.
     """
     right, wrong = RsaKey(work, "right.rsa.pub"), RsaKey(work, "wrong.rsa.pub")
     apk = "x-1.0-r0.apk"
@@ -697,10 +723,10 @@ def apks_check_index(work: str) -> None:
 def usage_and_help(work: str) -> None:
     """10.1: exclave-fetch says how it is called, and each fetcher what it needs and assumes.
 
-    Without arguments the usage is an error, on standard error; asked for with --help it is an
+    Without arguments the usage is an error, on standard error. Asked for with --help it is an
     answer, on standard output. A fetcher's --help gives its line with what is required, the
-    suites and archive it takes unasked, and each option with its default; an option it does
-    not have is one line and a usage error.
+    suites and archive it takes unasked, and each option with its default. An option it does not
+    have is one line and a usage error.
     """
     del work
 

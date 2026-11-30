@@ -3,12 +3,15 @@
     test/unpack_test.py [--work DIR] [-k NAME|SUBSTRING]
 
 Each test makes the .deb, .apk and .rpm files it needs (test/packages.py) and runs build/exclave
-unpack on them as scripts/exclave unpack does. A set unpack refuses must be refused in one
-line, `unpack: ` and the reason, with no traceback and nothing left at the output; and whatever
-it does, nothing outside the output may change: each test's work directory holds host/, with a
-file the packages aim at through `..`, symlinks and hard links. The tests take no exclave; the
-readers' own tests, which wrap what they unpack, run build/exclave. Prints one line per test; the
-exit status is the number of failures, at most 255.
+unpack on them as scripts/exclave unpack does.
+
+- A set unpack refuses must be refused in one line, `unpack: ` and the reason, with no traceback
+  and nothing left at the output.
+- Whatever unpack does, nothing outside the output may change. Each test's work directory holds
+  host/, with a file the packages aim at through `..`, symlinks and hard links.
+
+The tests take no exclave. The readers' own tests, which wrap what they unpack, run build/exclave.
+Prints one line per test. The exit status is the number of failures, at most 255.
 """
 
 import argparse
@@ -37,7 +40,6 @@ if TYPE_CHECKING:
 UNPACK = tree.UNPACK
 TOOL = tree.TOOL
 FORMATS = ("deb", "apk", "rpm")
-# the host's volatile directories (8.1), as unpack strips them
 
 
 @dataclasses.dataclass(frozen=True)
@@ -58,7 +60,7 @@ def package(
     data: bytes | None = None,
     control_files: Sequence[tuple[str, str]] = (),
 ) -> str:
-    """Write the package name in the format fmt, with a Replaces field; return its path.
+    """Write the package name in the format fmt, with any Replaces field, and return its path.
 
     data: the payload as given: a .deb's data member, an .apk's data stream, an .rpm's payload.
     control_files: a .deb's further control members, a postinst or a triggers file, by name.
@@ -99,7 +101,7 @@ def host_state(ctx: Ctx) -> list[tuple[str, int, int, int, bytes]]:
 
 
 def unpack(ctx: Ctx, name: str, pkgs: Sequence[str]) -> tuple[int, str, str, str]:
-    """Unpack into WORK/NAME.exclave; host/ must be as it was, whatever the answer."""
+    """Unpack into WORK/NAME.exclave, after which host/ must be as it was, whatever the answer."""
     before = host_state(ctx)
     out = os.path.join(ctx.work, name + ".exclave")
     rc, o, e = run([*UNPACK, out, *pkgs])
@@ -112,7 +114,7 @@ def unpack(ctx: Ctx, name: str, pkgs: Sequence[str]) -> tuple[int, str, str, str
 
 
 def refused(ctx: Ctx, name: str, pkgs: Sequence[str], why: str) -> None:
-    """The set must be refused, naming why, the reason measured, with nothing left at the output."""
+    """The set must be refused with a reason that names why, and nothing left at the output."""
     rc, o, e, out = unpack(ctx, name, pkgs)
     expect(rc == 1 and why in e, f"{name}: wanted a refusal naming {why!r}: rc={rc} {o}{e}")
     expect(not os.path.lexists(out), f"{name}: the refusal left {out} behind")
@@ -143,10 +145,14 @@ UNREAD = "the work directory is under a volatile prefix: where an absolute link 
 def rpm_unpack(ctx: Ctx) -> None:
     """10.1: unpack reads .rpm files by the file.
 
-    Lead, headers, cpio payload; Requires and Provides with rpm's flags, so-called provides, file
-    dependencies asked of the tree, rpmlib features and rich dependencies skipped; the merged-usr
-    links; alternatives --install lines in %post synthesised, their links relative (13 item 37);
-    one format per exclave.
+    The test covers:
+
+    - the lead, the headers and the cpio payload;
+    - Requires and Provides with rpm's flags, so-called provides and file dependencies asked of
+      the tree, with rpmlib features and rich dependencies skipped;
+    - the merged-usr links;
+    - alternatives --install lines in %post synthesised, their links relative (13 item 37);
+    - one format per exclave.
     """
     d = os.path.join(ctx.work, "rpms")
     os.makedirs(d, exist_ok=True)
@@ -243,8 +249,8 @@ def rpm_unpack(ctx: Ctx) -> None:
         [tuple(p[:3]) for p in pkgs] == [("libfoo", "1.0-1", MACHINE), ("tool", "1.0-1", MACHINE)],
         f"pkg records: {pkgs!r}",
     )
-    # a shortcut to the alternatives link: the host resolves it through the tree's relative links
-    # to the wrapper, so wrap, which refuses a shortcut leaving the tree (6.1), accepts it
+    # a shortcut to the alternatives link. The host resolves it through the tree's relative links
+    # to the wrapper, so wrap, which refuses a shortcut leaving the tree (6.1), accepts it.
     os.symlink("tree/usr/bin/tool", os.path.join(out, "tool"))
     rc, o, e = run([*TOOL, "wrap", out])
     expect(
@@ -267,9 +273,13 @@ def rpm_unpack(ctx: Ctx) -> None:
 def apk_unpack(ctx: Ctx) -> None:
     """10.1: unpack reads .apk files by the file, with .PKGINFO's depend and provides.
 
-    Names and file dependencies are asked of the tree; Alpine's directories are its own, not merged
-    /usr; busybox's applet links are synthesised from /etc/busybox-paths.d as relative links; apk's
-    database records each package, its licence by name among its fields; one format per exclave.
+    The test covers:
+
+    - names and file dependencies asked of the tree;
+    - Alpine's directories as its own, not merged /usr;
+    - busybox's applet links synthesised from /etc/busybox-paths.d as relative links;
+    - apk's database, which records each package, its licence by name among its fields;
+    - one format per exclave.
     """
     d = os.path.join(ctx.work, "apks")
     os.makedirs(d, exist_ok=True)
@@ -404,7 +414,7 @@ def merged_usr_spellings_conflict(ctx: Ctx) -> None:
 def busybox_links_stay_in_the_tree(ctx: Ctx) -> None:
     """10.1: a path in /etc/busybox-paths.d is a member's path, which stays in the tree.
 
-    `..` is refused, and a symlink the set ships, such as one to /tmp, resolves in the tree: the
+    `..` is refused, and a symlink the set ships, such as one to /tmp, resolves in the tree, so the
     applet link never lands on the host.
     """
     d = os.path.join(ctx.work, "busybox-escape")
@@ -449,8 +459,8 @@ def escapes_stay_in_the_tree(ctx: Ctx) -> str | None:
     """10.1: no member reaches outside the tree, in any format.
 
     `..` in a member's name or a hard link's, and the reserved name .real, are refused. A symlink
-    the set ships resolves with the tree as its root, as dpkg's would in the root it installs into:
-    one that climbs out leads back in, and an absolute one starts at the tree's root. A hard link
+    the set ships resolves with the tree as its root, as dpkg's would in the root it installs into.
+    One that climbs out leads back in, and an absolute one starts at the tree's root. A hard link
     to a file through an absolute link to the host names a file the tree does not hold, and is
     refused. A name with a leading slash lands in the tree.
     """
@@ -505,11 +515,10 @@ def synthesis_rules_and_notes(ctx: Ctx) -> None:
     """10.1: the rules are a table, named in the log as they apply; --set picks the alternative.
 
     A loop over literal words is unrolled, as ImageMagick's postinst needs, around a loop it cannot
-    unroll; a postinst that builds its update-alternatives lines from other variables is noted,
-    since its alternatives are not made, and a trigger interest the tree lacks a cache for is
-    noted by name.
-    A JDK's tools are linked from its .jinfo file, the highest priority's winning.
-    Every link is relative, so that a name run from outside reaches the tree (13 item 37).
+    unroll. A postinst that builds its update-alternatives lines from other variables is noted,
+    since its alternatives are not made. A trigger interest the tree lacks a cache for is noted by
+    name. A JDK's tools are linked from its .jinfo file, the highest priority's winning. Every link
+    is relative, so that a name run from outside reaches the tree (13 item 37).
     """
     alt = package(
         ctx,
@@ -645,8 +654,8 @@ def synthesis_rules_and_notes(ctx: Ctx) -> None:
 def jks_entries(path: str) -> list[tuple[str, int, bytes]] | None:
     """A JKS keystore's trusted entries, alias, date and certificate, or None where it is not one.
 
-    The format Java's JKS keystore reads: a magic, version 2, the entries, then SHA-1 over the
-    password "changeit" in UTF-16, "Mighty Aphrodite" and the bytes before it.
+    Java's JKS format is a magic, version 2 and the entries, then a SHA-1 over the password
+    "changeit" in UTF-16, "Mighty Aphrodite" and the bytes before it.
     """
     with open(path, "rb") as f:
         data = f.read()
@@ -708,17 +717,26 @@ def certificates(work: str, names: Sequence[str]) -> dict[str, bytes] | None:
 def ca_certificates_and_java(ctx: Ctx) -> str | None:
     """10.1: the CA bundle and ca-certificates-java's keystore, of one set of certificates.
 
-    Without /etc/ca-certificates.conf every certificate under /usr/share/ca-certificates is
-    enabled, as on a first install, in the order of the paths' bytes; with it, those it enables,
-    in its order; then those under /usr/local/share/ca-certificates, a loop of links among them
-    walked once. The bundle is their files concatenated as update-ca-certificates concatenates
-    them, a newline added to one that lacks its last, a file without a certificate among them.
-    Each certificate is a trusted entry of the keystore under "debian:" and the name
-    update-ca-certificates links it under, lowercased, in modified UTF-8 (a name beyond the BMP
-    as surrogates), as the package's own program writes them; a file in DER is read as Java
-    reads it; a file without a PEM certificate, or with a block that is not one, is passed over
-    with a note; and of two with one alias the later wins, with a note. Needs openssl to make
-    the certificates, and says so without it.
+    The certificates enabled are:
+
+    - without /etc/ca-certificates.conf, every one under /usr/share/ca-certificates, as on a first
+      install, in the order of the paths' bytes;
+    - with it, those it enables, in its order;
+    - then those under /usr/local/share/ca-certificates, a loop of links among them walked once.
+
+    The bundle is their files concatenated as update-ca-certificates concatenates them, a file
+    without a certificate among them. A newline is added to one that lacks its last.
+
+    Each certificate is a trusted entry of the keystore, as the package's own program writes them.
+    Its alias is "debian:" and the name update-ca-certificates links it under, lowercased, in
+    modified UTF-8 (a name beyond the BMP as surrogates).
+
+    - A file in DER is read as Java reads it.
+    - A file without a PEM certificate, or with a block that is not one, is passed over with a
+      note.
+    - Of two with one alias the later wins, with a note.
+
+    Needs openssl to make the certificates, and says so without it.
     """
 
     def pem(der: bytes) -> bytes:
@@ -837,11 +855,11 @@ def shells_from_debianutils(ctx: Ctx) -> None:
 def ucf_and_php_modules(ctx: Ctx) -> None:
     """10.1: configuration files a postinst installs with ucf, and PHP's modules enabled.
 
-    As PHP's packages do, a loop over literal words and variables assigned literal words name each
-    ucf source and destination; as R's does, a file made by mktemp is filled from a template by cat;
-    a destination a package ships stays as it is; a source the tree lacks and one built from a
-    command's output are noted. Each module in mods-available is linked into every SAPI's conf.d
-    under its priority, 20 without a priority line.
+    A loop over literal words and variables assigned literal words name each ucf source and
+    destination, as PHP's packages do. A file made by mktemp is filled from a template by cat, as
+    R's does. A destination a package ships stays as it is. A source the tree lacks and one built
+    from a command's output are noted. Each module in mods-available is linked into every SAPI's
+    conf.d under its priority, 20 without a priority line.
     """
     phpc = (
         '#!/bin/sh\nset -e\nif [ "$1" = configure ]; then\n  inidir=/etc/php/9.9/mods-available\n'
@@ -916,10 +934,10 @@ def ucf_and_php_modules(ctx: Ctx) -> None:
 def dpkg_database(ctx: Ctx) -> None:
     """10.1: dpkg's database of installed packages, as dpkg writes it once they are configured.
 
-    Each package's control file with `Status: install ok installed` after its Package field, in
-    the order of the packages' names, so that dpkg-query answers and a script that asks whether a
-    package is configured, as TeX's update-language does, acts. A database a package ships stays;
-    a control file with a Status of its own is refused.
+    It holds each package's control file with `Status: install ok installed` after its Package
+    field, in the order of the packages' names. dpkg-query then answers, and a script that asks
+    whether a package is configured, as TeX's update-language does, acts. A database a package
+    ships stays. A control file with a Status of its own is refused.
     """
     zz = package(ctx, "deb", "zz", [("usr/share/zz", "file", b"z", 0o644)])
     aa = package(ctx, "deb", "aa", [("usr/share/aa", "file", b"a", 0o644)], replaces="zz")
@@ -952,7 +970,7 @@ def dpkg_database(ctx: Ctx) -> None:
 def unrolled_loops_are_bounded(ctx: Ctx) -> None:
     """10.1: a postinst whose loops over literal words would unroll past the bound is refused.
 
-    Eight nested loops of ten words in a few hundred bytes would make a hundred million copies;
+    Eight nested loops of ten words in a few hundred bytes would make a hundred million copies.
     unpack refuses the set, naming the package, rather than running out of memory.
     """
     head = "".join(f"for v{i} in 0 1 2 3 4 5 6 7 8 9; do\n" for i in range(8))
@@ -1005,8 +1023,8 @@ def synthesis_stays_in_the_tree(ctx: Ctx) -> str | None:
 def declared_sizes_are_bounded(ctx: Ctx) -> None:
     """10.1: a member whose size would leave the output's filesystem short of room is refused.
 
-    Before a byte of it is written, by the size its header declares, so that a payload that
-    decompresses without end is refused rather than filling the disk.
+    The refusal comes before a byte of it is written, by the size its header declares, so that a
+    payload that decompresses without end is refused rather than filling the disk.
     """
     huge = tarfile.TarInfo("usr/huge")
     huge.size = 1 << 50
@@ -1021,9 +1039,9 @@ def declared_sizes_are_bounded(ctx: Ctx) -> None:
 def modes_and_types(ctx: Ctx) -> None:
     """10.1: modes from the archive, setuid and setgid dropped, every file readable by its owner.
 
-    A directory stays traversable and writable by its owner; a hard link is to the member it names,
-    a symlink included, and an empty file's hard link to it; device files and pipes are skipped
-    with a note; times are the archive's.
+    A directory stays traversable and writable by its owner. A hard link is to the member it
+    names, a symlink included, and an empty file's hard link to it. Device files and pipes are
+    skipped with a note. Times are the archive's.
     """
     common: list[Member] = [
         ("usr", "dir", None, 0o755),
@@ -1088,7 +1106,7 @@ def unreadable_diversions(ctx: Ctx) -> None:
     """10.1 step 2: a renaming diversion a package makes for itself of a path the rule cannot read.
 
     vim-runtime's preinst diverts vim-tiny's copies of its help files through a shell function's
-    argument. Alone it has nothing to move and is admitted with a note naming it; with a package
+    argument. Alone it has nothing to move and is admitted with a note naming it. With a package
     that ships one of its files, the diversion would move that file, and the set is refused.
     """
     preinst = (
@@ -1118,11 +1136,11 @@ def literal_diversions(ctx: Ctx) -> None:
     """10.1 step 2: a renaming diversion a package makes for itself of a literal path.
 
     postgresql-common's preinst diverts libpq-dev's /usr/bin/pg_config to pg_config.libpq-dev and
-    ships its own. Alone the package's file stays at the path; with another package that ships
+    ships its own. Alone, the package's file stays at the path. With another package that ships
     the path, under its /lib or /usr/lib spelling too, that package's file lands under the
-    diverted name whichever comes first, as dpkg would leave it, and its hard link to the path
-    links to the diverted file. A diversion for another package,
-    or with --local, which diverts the package's own file too, is refused.
+    diverted name whichever comes first, as dpkg would leave it. Its hard link to the path links
+    to the diverted file. A diversion for another package, or with --local, which diverts the
+    package's own file too, is refused.
     """
 
     def diverting(name: str, line: str) -> str:
@@ -1230,7 +1248,7 @@ def conflicts_and_replaces(ctx: Ctx) -> None:
 
 
 def payload_forms(members: Sequence[Member]) -> list[tuple[str, str, bytes]]:
-    """(format, .deb suffix, the payload whole) for each compression the readers take."""
+    """Return (format, .deb suffix, whole payload) for each compression the readers take."""
     tar = tar_bytes(members)
     return [
         ("deb", ".gz", compress(tar, ".gz")),
@@ -1300,7 +1318,7 @@ def damaged_payloads(ctx: Ctx) -> None:
 def first_failure_in_order(ctx: Ctx) -> None:
     """10.1: of two damaged packages, the refusal names the one given first, as a serial pass would.
 
-    The payloads are read on several goroutines before anything is written; the first, a large
+    The payloads are read on several goroutines before anything is written. The first, a large
     payload cut near its end, is found damaged long after the second, whose payload is not
     compressed at all.
     """
@@ -1324,11 +1342,13 @@ def first_failure_in_order(ctx: Ctx) -> None:
 def tar_structure(ctx: Ctx) -> None:
     """10.1: what tar spells long or large is read; an archive with anything after it is refused.
 
-    GNU long names, PAX paths and link paths and base-256 times are read as tar defines them. A
-    member whose data runs past the end is refused, and so is any byte but NUL after the archive's
-    last member: a corrupt header or a part of one, behind which more members could hide, and a
-    header cut short after a GNU long-link header, which ends the archive where the last whole
-    member did.
+    GNU long names, PAX paths and link paths, and base-256 times are read as tar defines them. A
+    member whose data runs past the end is refused. So is any byte but NUL after the archive's last
+    member:
+
+    - a corrupt header or a part of one, behind which more members could hide;
+    - a header cut short after a GNU long-link header, which ends the archive where the last whole
+      member did.
     """
     long = "usr/share/" + "/".join(["d" * 40] * 4) + "/file"
     target = "/" + "t" * 150
@@ -1367,8 +1387,8 @@ def tar_structure(ctx: Ctx) -> None:
 def cpio_structure(ctx: Ctx) -> None:
     """10.1: an rpm payload must end with cpio's trailer, every entry whole, and nothing after it.
 
-    The trailer is the end cpio defines, so an archive without it was cut short; an entry whose data
-    runs past the end is cut short; and any byte but NUL after the trailer is refused.
+    The trailer is the end cpio defines, so an archive without it was cut short. An entry whose
+    data runs past the end is cut short. Any byte but NUL after the trailer is refused.
     """
     members: list[Member] = [("usr", "dir", None, 0o755), ("usr/f", "file", b"x" * 1000, 0o644)]
     whole = cpio(members)

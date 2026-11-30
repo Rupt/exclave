@@ -3,7 +3,7 @@
     test/figures.py            print each figure
     test/figures.py --check    compare them with the documents; exit non-zero when one differs
 
-A figure in a document is measured, never guessed (CLAUDE.md), and the ones here come from the tree
+A figure in a document is measured, never guessed (CLAUDE.md). The ones here come from the tree
 without running anything: the sizes of the launcher's tables, which are the design's own constants,
 and the resolution oracle's default number of paths. Counts and sizes that move as the tree grows
 are not quoted at all. A spelling that no document uses any more fails too, since a pattern that
@@ -74,9 +74,9 @@ def figures() -> dict[str, int]:
     }
 
 
-# Where each figure is quoted: (figure, regex with one group holding the number, in digits with the
-# thousands spaced or as a word). Each is matched without regard to case, and a space in one stands
-# for any white space, so a figure split over two lines is found.
+# Where each figure is quoted, as (figure, regex). The regex's one group holds the number, in digits
+# with the thousands spaced or as a word. Each is matched without regard to case, and a space in one
+# stands for any white space, so a figure split over two lines is found.
 QUOTED = (
     ("resolve paths", r"(\d+(?: \d{3})*) paths over (?:a random maze|\w+ random mazes)"),
     ("identity files", WORD + r" (?:host identity|identity|host) files"),

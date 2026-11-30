@@ -6,14 +6,15 @@ wherever that glibc's version is old enough.
     scripts/sysroot --exclave GCC_EXCLAVE --rpms DIR --out FILE [--work DIR]
                     [--prefix /opt/sysroot-el7]
 
-Makes a copy of the gcc exclave, unwraps it, unpacks the rpm files (a glibc, its headers, kernel
-headers, libgcc) into a tree of their own with unpack, copies that tree into the copy at the
-prefix, records the prefix as `data` in the manifest and wraps the copy: nothing under the prefix is
-wrapped, checked or executed. Then compiles a hello with `--sysroot=PREFIX -B PREFIX/usr/lib64/`
-inside, with every compiler the exclave has, gcc or clang, checks that it binds no glibc symbol
-version newer than the sysroot's, runs it inside and on the host, and writes the first to FILE;
-the kernel matrix packs that file and runs it natively in every VM, CentOS 7 at glibc 2.17
-included.
+Makes a copy of the gcc exclave and unwraps it. unpack makes the rpm files (a glibc, its headers,
+kernel headers, libgcc) a tree of their own, which is copied into the copy at the prefix. The
+prefix is recorded as `data` in the manifest and the copy wrapped, so nothing under the prefix is
+wrapped, checked or executed.
+
+Then, with every compiler the exclave has, gcc or clang, it compiles a hello inside with
+`--sysroot=PREFIX -B PREFIX/usr/lib64/`. It checks that the hello binds no glibc symbol version
+newer than the sysroot's, runs it inside and on the host, and writes the first to FILE. The kernel
+matrix packs that file and runs it natively in every VM, CentOS 7 at glibc 2.17 included.
 """
 
 import argparse
@@ -78,8 +79,8 @@ def main() -> int:
     if rc:
         sys.exit("wrap: " + out + err)
     print([line for line in out.splitlines() if line.startswith("static check")][-1])
-    # every compiler the exclave has: gcc's and clang's drivers take the same sysroot flags, and
-    # clang finds crtbegin.o in the exclave's own libgcc development files
+    # every compiler the exclave has. gcc's and clang's drivers take the same sysroot flags, and
+    # clang finds crtbegin.o in the exclave's own libgcc development files.
     compilers = [
         n
         for n in ("x86_64-linux-gnu-gcc-13", "gcc", "clang-18", "clang")

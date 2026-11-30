@@ -6,9 +6,11 @@ The exclave must hold python3. Debian ships no bytecode, and inside an exclave P
 `__pycache__` next to the sources (8.2), so every import compiles its module. `exclave caches`
 runs the tree's own compileall inside the exclave and copies its output into the tree. The
 alternative that needs no command, `PYTHONPYCACHEPREFIX` on a host directory at run time, is
-measured too. Prints the import time of a few standard modules in each state, best of five; exit 0
-when the bytecode is in the tree afterwards and Python imports from it. The modules are ones
-even python3-minimal ships, so that scripts/inputs's caches.exclave serves.
+measured too.
+
+Prints the import time of a few standard modules in each state, best of five. Exits 0 when the
+bytecode is in the tree afterwards and Python imports from it. The modules are ones even
+python3-minimal ships, so that scripts/inputs's caches.exclave serves.
 """
 
 import argparse

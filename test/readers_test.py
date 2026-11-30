@@ -4,11 +4,13 @@
 
 The ELF reader, the ld.so.cache reader and the log reader take the files of a tree and the
 EXCLAVE_LOG files given, so each case is a small tree made here by hand, its ELF files and cache
-written byte by byte, and `exclave check` run on it with build/exclave. The answer must be the
-reader's own, by its message, with a check's status, 0 or 1; a Go panic would exit 2 with its
-trace. Each tree beside the case holds a loader the
-program names and the library it needs, so that a reader that answered nothing would leave a
-message missing. Prints one line per test; the exit status is the number of failures.
+written byte by byte. `exclave check` runs on it with build/exclave.
+
+The answer must be the reader's own, by its message, with a check's status, 0 or 1. A Go panic
+would exit 2 with its trace. Each tree beside the case holds a loader the program names and the
+library it needs, so that a reader that answered nothing would leave a message missing.
+
+Prints one line per test. The exit status is the number of failures.
 """
 
 import argparse
@@ -56,9 +58,10 @@ def elf(
 ) -> bytes:
     """A 64-bit little-endian ET_DYN for the tree's machine, as the arguments break it.
 
-    One PT_LOAD maps the whole file from address 0, then PT_INTERP and PT_DYNAMIC. strtab_at and
-    strsz override DT_STRTAB and DT_STRSZ, needed_at every DT_NEEDED's offset; interp_cut puts
-    the interpreter last in the file without its NUL, its PT_INTERP running past the end.
+    One PT_LOAD maps the whole file from address 0, and PT_INTERP and PT_DYNAMIC follow it.
+    strtab_at and strsz override DT_STRTAB and DT_STRSZ, and needed_at every DT_NEEDED's offset.
+    interp_cut puts the interpreter last in the file without its NUL, its PT_INTERP running past
+    the end.
     """
     strtab, offsets = b"\0", []
     for n in needed:
@@ -110,7 +113,8 @@ def elf(
 def cache(entries: list[tuple[str, str]], *, nlibs: int | None = None, past: bool = False) -> bytes:
     """An ld.so.cache in glibc's glibc-ld.so.cache1.1 format, offsets from its header.
 
-    nlibs overrides the count of entries; past moves every key's offset a megabyte past the end.
+    nlibs overrides the count of entries, and past moves every key's offset a megabyte past the
+    end.
     """
     first = 48 + 24 * len(entries)
     strings, rows = b"", b""
@@ -153,9 +157,9 @@ def exclave(ctx: Ctx, name: str) -> tuple[str, str]:
 
 
 def check(ctx: Ctx, ex: str, *logs: str) -> tuple[int, list[str], list[str]]:
-    """Run the command's check; its status, error lines and warning lines, each without its prefix.
+    """Run the command's check and return its status, error lines and warning lines.
 
-    A status but 0 or 1, or a panic's trace, fails the test.
+    Each line is without its prefix. A status other than 0 or 1, or a panic's trace, fails the test.
     """
     rc, out, err = run([ctx.tool, "check", ex, *logs])
     expect(rc in {0, 1} and "panic" not in err, f"check exited {rc}: {err[-1500:]}")
@@ -167,8 +171,11 @@ def check(ctx: Ctx, ex: str, *logs: str) -> tuple[int, list[str], list[str]]:
 def elf_headers(ctx: Ctx) -> None:
     """10.3: an ELF file whose headers lie is an error by name.
 
-    A header cut short; program headers placed past the end of the file, or of size 0, so that
-    they run past it; a DT_STRTAB outside every PT_LOAD.
+    The lies are:
+
+    - a header cut short;
+    - program headers placed past the end of the file, or of size 0, so that they run past it;
+    - a DT_STRTAB outside every PT_LOAD.
     """
     past = "its program headers run past the end of the file"
     for name, data, why in (
@@ -195,7 +202,7 @@ def elf_strings(ctx: Ctx) -> None:
     """10.3: a DT_NEEDED past DT_STRSZ, and a PT_INTERP that runs past the end without its NUL.
 
     The string table is read to DT_STRSZ and no further, so the name is empty and resolves
-    nowhere, an error for a program; the interpreter is the bytes up to the end of the file, which
+    nowhere, an error for a program. The interpreter is the bytes up to the end of the file, which
     name the tree's loader.
     """
     ex, root = exclave(ctx, "needed")
@@ -216,8 +223,8 @@ def elf_strings(ctx: Ctx) -> None:
 def cache_reader(ctx: Ctx) -> None:
     """10.3: the tree's ld.so.cache is read, and a cache that lies about itself has no entries.
 
-    A program needs libfoo.so.1, which only the cache names: found through a well-formed cache,
-    and through none with 0xffffffff entries or with its strings past the end of the file.
+    A program needs libfoo.so.1, which only the cache names. It is found through a well-formed
+    cache, and through none with 0xffffffff entries or with its strings past the end of the file.
     """
     prog = elf(interp=b"/lib/ld.so", needed=("libfoo.so.1",))
     entries = [("libfoo.so.1", "/opt/lib/libfoo.so.1")]
@@ -241,8 +248,8 @@ def cache_reader(ctx: Ctx) -> None:
 def log_reader(ctx: Ctx) -> None:
     """10.3, 6.2: the log's lines as the launcher writes them, and bytes it never writes.
 
-    A NUL ends its line; a path's escapes are undone; a result past a long's range is still a
-    number; a lone backslash ends the file with no final LF. Each library opened at a path the
+    A NUL ends its line. A path's escapes are undone. A result past a long's range is still a
+    number. A lone backslash ends the file with no final LF. Each library opened at a path the
     host owns is an error by its path.
     """
     ex, root = exclave(ctx, "logged")
@@ -267,8 +274,8 @@ def log_reader(ctx: Ctx) -> None:
 def log_version(ctx: Ctx) -> None:
     """6.2: a log whose launcher lines name a later format's version is refused by name.
 
-    check reads it for the dynamic check and prune for what to keep; both refuse it rather than
-    misread lines a later launcher may spell otherwise, and read formats 1 and 2 alike.
+    check reads it for the dynamic check, and prune for what to keep. Both refuse it rather than
+    misread lines a later launcher may spell otherwise, and both read formats 1 and 2 alike.
     """
     ex, root = exclave(ctx, "versioned")
     put(root, "/usr/bin/x", elf(interp=b"/lib/ld.so"))

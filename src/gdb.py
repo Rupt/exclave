@@ -1,12 +1,18 @@
 """Tell gdb about the program an exclave's launcher runs (DESIGN.md 7.6, 13.1).
 
-The launcher carries this script in its .debug_gdb_scripts section, and gdb loads it when the
-launcher is the executable, provided the exclave is in gdb's auto-load safe-path. gdb sees only the
-launcher; the script tells it about the program the launcher loaded and the libraries that
-program's loader mapped, so that no command is needed by hand. It reads what the launcher exports:
-exclave_original_base, _entry and _path; exclave_interp_base and _path; and exclave_debug_hook, a
-function called once before the jump into the program. At a launcher's exec it reads the kernel's
-copy of the process's environment for the name the program was exec'd by (7.6).
+The launcher carries this script in its .debug_gdb_scripts section. gdb loads it when the launcher
+is the executable, provided the exclave is in gdb's auto-load safe-path. gdb sees only the
+launcher. The script tells it about the program the launcher loaded and the libraries that
+program's loader mapped, so that no command is needed by hand.
+
+It reads what the launcher exports:
+
+- exclave_original_base, _entry and _path;
+- exclave_interp_base and _path;
+- exclave_debug_hook, a function called once before the jump into the program.
+
+At a launcher's exec it reads the kernel's copy of the process's environment for the name the
+program was exec'd by (7.6).
 """
 
 from __future__ import annotations
@@ -211,8 +217,8 @@ class _Hook(gdb.Breakpoint):
 def _given() -> None:
     """At a launcher's exec, the name the program was exec'd by, where gdb was given the program.
 
-    The kernel's copy of the process's environment holds the launcher's variables (7.4.5): the
-    second exec gdb's start meets carries EXCLAVE_TRACED=2 (7.6), and EXCLAVE_EXECFN is the name the
+    The kernel's copy of the process's environment holds the launcher's variables (7.4.5). The
+    second exec gdb's start meets carries EXCLAVE_TRACED=2 (7.6). EXCLAVE_EXECFN is the name the
     program was exec'd by, as gdb spelt it, never a link resolved, so that a program that reads its
     argv[0] runs again under it. A later exec in the same run gives gdb that program's name, as
     gdb's own following of an exec does.
