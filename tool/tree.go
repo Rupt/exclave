@@ -19,6 +19,7 @@ import (
 	"lukechampine.com/blake3"
 
 	"exclave/tool/format"
+	"exclave/unpack/ldcache"
 )
 
 // requireExclave refuses ex before anything is read or written unless it holds tree/, and
@@ -110,7 +111,7 @@ func hashFile(j *hashJob, buf []byte) {
 		h.Write(buf[:n])
 	}
 	var d [32]byte
-	j.hex, j.elf = hex.EncodeToString(h.Sum(d[:0])), k == 4 && string(head[:]) == "\x7fELF"
+	j.hex, j.elf = hex.EncodeToString(h.Sum(d[:0])), k == 4 && string(head[:]) == ldcache.ELFMagic
 }
 
 // retryEINTR is a system call made again when a signal interrupted it, as the os package does.

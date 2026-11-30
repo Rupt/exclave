@@ -247,9 +247,6 @@ func ownedTop(ex string) []string {
 // of it here does; an identity file this host lacks inside one it has is the exclave's.
 var identityDirs = []string{"/etc/ssl/certs", "/etc/pki/tls/certs", "/var/lib/sss"}
 
-// The trust directories among them, where check names what a tree ships that the host's hides.
-var trustDirs = identityDirs[:2]
-
 func ownershipOf(ex string) *ownership {
 	m := manifestOf(ex)
 	o := &ownership{own: valuesOf(m, "own"), host: valuesOf(m, "host")}

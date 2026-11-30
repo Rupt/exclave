@@ -23,12 +23,18 @@ type logLine struct {
 // run's log with a newer one.
 const logVersion = 2
 
+// The log's line kinds the commands read (6.2): a launcher's own line, and an open.
+const (
+	logLauncher = "launcher"
+	logOpen     = "open"
+)
+
 // readLogs reads the log at p, refusing it when a launcher line names a format this command does
 // not read.
 func readLogs(p string) []logLine {
 	lines := parseLog(readFile(p))
 	for _, x := range lines {
-		if x.what == "launcher" && (x.result < 1 || x.result > logVersion) {
+		if x.what == logLauncher && (x.result < 1 || x.result > logVersion) {
 			fail("%s: a launcher of log format %d wrote it; this command reads formats 1 to %d (docs/DESIGN.md 6.2)",
 				p, x.result, logVersion)
 		}

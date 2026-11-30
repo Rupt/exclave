@@ -22,15 +22,20 @@ import (
 type machine struct {
 	eMachine       int
 	uname, triplet string   // uname -m, which glibc's loader substitutes for $PLATFORM; the multiarch triplet
+	glibcLoader    string   // glibc's loader, as a program's ELF interpreter names it
 	hwcaps         []string // the glibc-hwcaps subdirectories searched first, best first
 	cpus           []string // the levels a manifest's cpu may name: the ones this machine's launcher knows (7.7)
 }
 
+// muslLoader is musl's loader for the machine, which a musl tree's programs name.
+func (m machine) muslLoader() string { return "/lib/ld-musl-" + m.uname + ".so.1" }
+
 var machines = []machine{
-	{ldcache.EMX8664, "x86_64", "x86_64-linux-gnu",
+	{ldcache.EMX8664, "x86_64", "x86_64-linux-gnu", "/lib64/ld-linux-x86-64.so.2",
 		[]string{"glibc-hwcaps/x86-64-v4", "glibc-hwcaps/x86-64-v3", "glibc-hwcaps/x86-64-v2"},
 		[]string{"x86-64", "x86-64-v2", "x86-64-v3", "x86-64-v4"}},
-	{ldcache.EMAarch64, "aarch64", "aarch64-linux-gnu", nil, []string{"aarch64", "armv8-a", "armv8.1-a", "armv8.2-a"}},
+	{ldcache.EMAarch64, "aarch64", "aarch64-linux-gnu", "/lib/ld-linux-aarch64.so.1", nil,
+		[]string{"aarch64", "armv8-a", "armv8.1-a", "armv8.2-a"}},
 }
 
 // launcherMachine is the exclave's launcher's machine; the command's own build until one is read.

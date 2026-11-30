@@ -51,6 +51,7 @@ type Log func(line string)
 // The cache's format as glibc writes it, which the command's checks read too: its path, the
 // magic its header begins with, and the sizes of the header and of an entry.
 const (
+	ELFMagic   = "\x7fELF" // the bytes every ELF file begins with
 	Path       = "/etc/ld.so.cache"
 	Magic      = "glibc-ld.so.cache1.1"
 	HeaderSize = 48
@@ -283,7 +284,7 @@ func SharedObject(data []byte, family int) (obj Object, ok bool) {
 
 func sharedObject(data []byte, family int) (Object, bool) {
 	var o Object
-	if len(data) < 64 || string(data[:4]) != "\x7fELF" || data[5] != 1 {
+	if len(data) < 64 || string(data[:4]) != ELFMagic || data[5] != 1 {
 		return o, false
 	}
 	cls := data[4]
@@ -430,7 +431,7 @@ func TrustedDirs(loader []byte) []string {
 // headers.
 func rodata(elf []byte) (out [][]byte) {
 	whole := [][]byte{elf}
-	if len(elf) < 5 || string(elf[:4]) != "\x7fELF" || (elf[4] != 1 && elf[4] != 2) {
+	if len(elf) < 5 || string(elf[:4]) != ELFMagic || (elf[4] != 1 && elf[4] != 2) {
 		return whole
 	}
 	ok := true
@@ -566,7 +567,7 @@ func (l *Ldconfig) findLoader() string {
 				continue
 			}
 			machine, _ := u16(data, 18)
-			if len(data) > 64 && string(data[:4]) == "\x7fELF" && machine == l.family && len(TrustedDirs(data)) > 0 {
+			if len(data) > 64 && string(data[:4]) == ELFMagic && machine == l.family && len(TrustedDirs(data)) > 0 {
 				return d + "/" + name
 			}
 		}
@@ -1039,7 +1040,7 @@ func newStringTable(strs map[string]bool) *stringTable {
 func FindLdconfig(r *root.Root) string {
 	for _, cand := range ldconfigNames {
 		if r.IsFile(cand) {
-			if head, err := r.ReadBytesN(cand, 4); err == nil && string(head) == "\x7fELF" {
+			if head, err := r.ReadBytesN(cand, 4); err == nil && string(head) == ELFMagic {
 				return cand
 			}
 		}

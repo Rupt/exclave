@@ -24,6 +24,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"exclave/tool/format"
+	"exclave/unpack/ldcache"
 )
 
 // objectKey is an object and the RPATHs it inherited, as one key.
@@ -114,7 +115,7 @@ func (s *scan) file(vpath string, st *unix.Stat_t, real string) {
 		head := make([]byte, 4)
 		k, _ := f.Read(head)
 		f.Close()
-		elf = k == 4 && string(head) == "\x7fELF"
+		elf = k == 4 && string(head) == ldcache.ELFMagic
 	}
 	if !elf {
 		return
@@ -283,7 +284,7 @@ func (w *walkCtx) object(vpath string, e *elfFile, rpaths, chain []string) {
 // and a name an own record already keeps draws nothing.
 func trustWarnings(root string, owns []string, rep *report) {
 	var seen []string
-	for _, d := range trustDirs {
+	for _, d := range identityDirs[:2] { // the two trust directories, which identityDirs lists first
 		r := treeResolve(root, d, true, nil)
 		if r == "" || slices.Contains(seen, r) || !isDir(treeReal(root, r)) {
 			continue
@@ -332,7 +333,7 @@ func staticCheck(ex string, own *ownership, data []string, l *listing) *report {
 			"the tree must own /etc")
 	case !hasCache:
 		// musl has no cache; glibc without one searches its defaults only
-		r := treeResolve(root, "/lib/ld-musl-"+launcherMachine.uname+".so.1", true, nil)
+		r := treeResolve(root, launcherMachine.muslLoader(), true, nil)
 		if !(r != "" && isPayloadFile(root, r)) {
 			rep.warnf("no /etc/ld.so.cache: only the loader's default directories are searched at run time")
 		}
@@ -455,17 +456,17 @@ func dynamicCheck(ex string, logs []string, own *ownership) *report {
 		for _, x := range lines {
 			const given = "cwd given to the host "
 			// 8.1 rule 4 as the launcher applied it; the plain cwd line is a diagnostic and gives nothing
-			if x.what == "launcher" && strings.HasPrefix(x.path, given) {
+			if x.what == logLauncher && strings.HasPrefix(x.path, given) {
 				if x.path[len(given):] != "/" {
 					cwds = append(cwds, x.path[len(given):])
 				}
-			} else if x.what == "launcher" && strings.HasPrefix(x.path, "cwd ") &&
+			} else if x.what == logLauncher && strings.HasPrefix(x.path, "cwd ") &&
 				!strings.HasPrefix(x.path, "cwd given") && volatilePath(x.path[4:]) {
 				// a working directory under a volatile prefix is the host's already (8.1 rule 3), so the launcher
 				// logs no given line for it; it is the workload's own all the same
 				cwds = append(cwds, x.path[4:])
 			}
-			if x.what == "open" && x.result >= 0 && libraryName(x.path) && !slices.Contains(libs, x.path) {
+			if x.what == logOpen && x.result >= 0 && libraryName(x.path) && !slices.Contains(libs, x.path) {
 				libs = append(libs, x.path)
 			}
 		}
@@ -519,8 +520,8 @@ func dynamicCheck(ex string, logs []string, own *ownership) *report {
 	}
 	sort.Strings(mods)
 	// a musl tree: musl's loader and not glibc's, since a glibc tree may ship musl beside it
-	musl := treeResolve(root, "/lib/ld-musl-"+launcherMachine.uname+".so.1", true, nil) != "" &&
-		treeResolve(root, glibcLoaders[launcherMachine.uname], true, nil) == ""
+	musl := treeResolve(root, launcherMachine.muslLoader(), true, nil) != "" &&
+		treeResolve(root, launcherMachine.glibcLoader, true, nil) == ""
 	var lack, lackUsers []string
 	for _, m := range mods {
 		has := false
@@ -556,9 +557,6 @@ func dynamicCheck(ex string, logs []string, own *ownership) *report {
 	}
 	return rep
 }
-
-// glibcLoaders are glibc's loaders by machine, as their ELF interpreters name them.
-var glibcLoaders = map[string]string{"x86_64": "/lib64/ld-linux-x86-64.so.2", "aarch64": "/lib/ld-linux-aarch64.so.1"}
 
 // nssPackages names, for the NSS modules a host's nsswitch.conf commonly names, the packages that
 // ship them; each module's client finds its daemon under /run, or SSSD's under /var/lib/sss,
@@ -773,11 +771,7 @@ func cmdCheck(args []string) int {
 		}
 	})
 	if _, err := os.Stat(hashes); err == nil {
-		rs, err := format.Parse(readFile(hashes), format.Hashes)
-		if err != nil {
-			failGrammar(err)
-		}
-		if recorded := find(rs, "tree"); recorded != nil {
+		if recorded := find(loadHashes(hashes), "tree"); recorded != nil {
 			if actual := ls.treeHash(root); recorded.F[0].V != actual {
 				problems = append(problems, fmt.Sprintf("the tree differs from the hashes file: recorded %s, now %s",
 					recorded.F[0].V, actual))

@@ -165,7 +165,7 @@ func cmdPrune(args []string) int {
 	programs := 0
 	for _, l := range args[1:] {
 		for _, x := range readLogs(l) {
-			if x.what == "launcher" || !strings.HasPrefix(x.path, "/") || x.result < 0 || hostOwned(x.path, own) {
+			if x.what == logLauncher || !strings.HasPrefix(x.path, "/") || x.result < 0 || hostOwned(x.path, own) {
 				continue
 			}
 			var links []string
@@ -177,7 +177,7 @@ func cmdPrune(args []string) int {
 				continue
 			}
 			if st, err := os.Stat(treeReal(root, final)); err == nil && st.IsDir() {
-				if x.what == "open" { // a directory opened may be listed
+				if x.what == logOpen { // a directory opened may be listed
 					whole.add(final)
 				}
 			} else {
@@ -266,7 +266,7 @@ func cmdPrune(args []string) int {
 			failErrno(pay, err)
 		}
 		head := make([]byte, 4)
-		if k, _ := f.Read(head); k == 4 && string(head) == "\x7fELF" {
+		if k, _ := f.Read(head); k == 4 && string(head) == ldcache.ELFMagic {
 			elfs = append(elfs, v)
 		}
 		f.Close()

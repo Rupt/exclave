@@ -102,7 +102,7 @@ func elfRead(path string) (e *elfFile, rc int, why string, err error) {
 func elfParse(f io.ReaderAt) (e *elfFile, rc int, why string) {
 	h := readAt(f, 0, 64)
 	switch {
-	case len(h) < 16 || string(h[:4]) != "\x7fELF":
+	case len(h) < 16 || string(h[:4]) != ldcache.ELFMagic:
 		return nil, elfBad, "not ELF64 LE"
 	case h[4] != 2 || h[5] != 1:
 		return nil, elfForeign, "ELF32 or big-endian: a foreign object, not checked (13)"
