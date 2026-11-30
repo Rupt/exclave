@@ -66,8 +66,8 @@ func TestSharedObject(t *testing.T) {
 	if _, ok := SharedObject(elf64(EMAarch64, "x"), EMX8664); ok {
 		t.Error("an aarch64 object is not x86-64's")
 	}
-	// cut before its string table, an object is skipped as ldconfig's check_ptr skips it; cut
-	// inside the table, its soname is what is there, as ldconfig reads it
+	// cut before its string table, an object is skipped as ldconfig's check_ptr skips it. Cut
+	// inside the table, its soname is what is there, as ldconfig reads it.
 	data := elf64(EMX8664, "libx.so.1")
 	for cut := 1; cut < len(data)-len("libx.so.1")-2; cut += 7 {
 		if _, ok := SharedObject(data[:cut], EMX8664); ok {
@@ -89,7 +89,7 @@ func sectioned(shoff uint64, shnum uint16) []byte {
 }
 
 // TestTrustedDirs: a loader whose section offset wraps, or lies past the end, has no table and no
-// panic; one whose read-only data holds the run of directories gives them, as the command's
+// panic. One whose read-only data holds the run of directories gives them, as the command's
 // check and unpack's cache both read them.
 func TestTrustedDirs(t *testing.T) {
 	for _, data := range [][]byte{sectioned(0xFFFFFFFFFFFFFFF8, 1), sectioned(1<<62, 1<<15), sectioned(100, 0xFFFF)} {

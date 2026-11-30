@@ -1,16 +1,22 @@
 // The signatures the fetchers check (DESIGN.md 10, 13 item 32).
 //
-// A Debian or Ubuntu archive signs its `InRelease` file, an rpm repository its `repomd.xml` and
-// each rpm's header, and an Alpine repository its `APKINDEX.tar.gz`: OpenPGP for the first three,
-// checked against the keyrings the caller names, and an RSA signature over the index's bytes for
-// Alpine, checked against the public key the signature names, as apk does. OpenPGP's packets,
-// hashes and public-key arithmetic are go-crypto's, but for the version 3 signatures CentOS 7
-// made, which it does not read: their hash is computed here and checked with the standard
-// library's RSA; the rule is apt's: one good signature by a
-// key of the keyring, and no bad one. A key's expiry and revocation are not consulted, as gpgv
-// does not consult them: the keyring is the whole statement of trust. Nothing here opens a
-// network connection: the keys come from the caller, pinned by hash in scripts/inputs or taken
-// from the machine's own keyrings.
+// The repositories sign these files:
+//
+//   - a Debian or Ubuntu archive its `InRelease` file;
+//   - an rpm repository its `repomd.xml` and each rpm's header;
+//   - an Alpine repository its `APKINDEX.tar.gz`.
+//
+// The Debian and rpm signatures are OpenPGP, checked against a keyring. Alpine's is an RSA signature over the
+// index's bytes, checked against the public key the signature names, as apk does. OpenPGP's
+// packets, hashes and public-key arithmetic are go-crypto's. The exception is the version 3
+// signatures CentOS 7 made, which go-crypto does not read: their hash is computed here and checked
+// with the standard library's RSA.
+//
+// The rule is apt's: one good signature by a key of the keyring, and no bad one. A key's expiry and
+// revocation are not consulted, as gpgv does not consult them: the keyring is the whole statement
+// of trust. Nothing here opens a network connection. The keys are those the caller names, pinned
+// by hash in scripts/inputs or taken from the machine's own keyrings, or else those this program
+// carries (keys.go).
 
 package fetch
 
@@ -45,8 +51,8 @@ func verifyErrorf(format string, a ...any) error {
 	return &verifyError{fmt.Sprintf(format, a...)}
 }
 
-// dearmor returns the OpenPGP packets of an ASCII-armoured file, its blocks concatenated: an
-// RPM-GPG-KEY file or a Debian `.asc` keyring, each block's headers ending at a blank line, its
+// dearmor returns the OpenPGP packets of an ASCII-armoured file, such as an RPM-GPG-KEY file or a
+// Debian `.asc` keyring, its blocks concatenated. Each block's headers end at a blank line, and its
 // base64 body at the CRC24 line or the END line.
 func dearmor(data []byte) ([]byte, error) {
 	var out []byte
@@ -83,7 +89,7 @@ type keyring struct {
 	keys openpgp.EntityList
 }
 
-// add takes the keys of a keyring's bytes, binary or in ASCII armour; name is the keyring's, for a refusal.
+// add takes the keys of a keyring's bytes, binary or in ASCII armour. name is the keyring's, for a refusal.
 func (k *keyring) add(name string, data []byte) error {
 	if bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("-----BEGIN PGP ")) {
 		var err error
@@ -188,7 +194,7 @@ func splitPackets(data []byte) ([]pgpPacket, error) {
 	return out, nil
 }
 
-// OpenPGP's hash algorithms by number (RFC 4880 9.4), without MD5, which gpgv refuses too.
+// pgpHashes are OpenPGP's hash algorithms by number (RFC 4880 9.4), without MD5, which gpgv refuses too.
 var pgpHashes = map[byte]crypto.Hash{
 	2: crypto.SHA1, 8: crypto.SHA256, 9: crypto.SHA384, 10: crypto.SHA512, 11: crypto.SHA224,
 }
@@ -205,10 +211,10 @@ func (k *keyring) signingKeys(id uint64) []openpgp.Key {
 	return out
 }
 
-// verifyV3 checks a version 3 signature packet (RFC 4880 5.2.2), which go-crypto does not read
-// and CentOS 7 made, by the keys of the keyring with its issuer's ID: the hash is over the data,
-// the signature type and the creation time, and the signature RSA's. Returns whether a key of
-// the keyring issued it, and the verdict when one did.
+// verifyV3 checks a version 3 signature packet (RFC 4880 5.2.2), which CentOS 7 made and go-crypto
+// does not read, by the keys of the keyring with its issuer's ID. The hash is over the data, the
+// signature type and the creation time, and the signature is RSA's. It returns whether a key of the
+// keyring issued the signature, and the verdict when one did.
 func (k *keyring) verifyV3(signed, body []byte) (known bool, err error) {
 	if len(body) < 19 || body[1] != 5 {
 		return false, verifyErrorf("a version 3 signature packet of the wrong shape")
@@ -267,7 +273,7 @@ func (k *keyring) verifyV3(signed, body []byte) (known bool, err error) {
 
 // check applies apt's rule to the signature packets over signed: one good signature by a key of
 // the keyring, and no bad one. A signature by a key the keyring lacks is passed over beside a
-// good one; a signature by a key of the keyring that does not verify refuses the file whatever
+// good one. A signature by a key of the keyring that does not verify refuses the file, whatever
 // else it carries.
 func (k *keyring) check(signed, signatures []byte) error {
 	packets, err := splitPackets(signatures)
@@ -383,7 +389,7 @@ func (k *keyring) detached(data, signature []byte) error {
 	return k.check(data, signature)
 }
 
-// the digest each of apk's signature kinds uses, by the name's prefix (apk-tools' .SIGN.RSA*.)
+// apkDigests are the digests apk's signature kinds use, by the name's prefix (apk-tools' .SIGN.RSA*.)
 var apkDigests = map[string]crypto.Hash{"RSA": crypto.SHA1, "RSA256": crypto.SHA256, "RSA512": crypto.SHA512}
 
 // checkRSA checks an RSA signature over data against a PEM public key, raw, which keyFile names.

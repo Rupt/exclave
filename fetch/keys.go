@@ -1,9 +1,14 @@
-// The archive keys exclave-fetch carries (DESIGN.md 10.1), so that a fetch from a distribution's own archive needs no
-// key from the machine it runs on: Ubuntu's and Debian's archive keyrings, the files their ubuntu-keyring and
-// debian-archive-keyring packages ship, and Alpine's signing keys for x86-64 and aarch64, from its alpine-keys
-// package under the names apk gives them. A --keyring or --key given takes their place whole, so that the keys named
-// are the whole statement of trust, as they must be for a repository that is not the distribution's. No rpm key is
-// carried: one signs a single release of a single distribution, and an rpm repository is the caller's to name.
+// The archive keys exclave-fetch carries (DESIGN.md 10.1), so that a fetch from a distribution's own
+// archive needs no key from the machine it runs on:
+//
+//   - Ubuntu's and Debian's archive keyrings, the files their ubuntu-keyring and
+//     debian-archive-keyring packages ship;
+//   - Alpine's signing keys for x86-64 and aarch64, from its alpine-keys package, under the names
+//     apk gives them.
+//
+// A --keyring or --key given takes their place whole, so that the keys named are the whole statement
+// of trust, as they must be for a repository that is not the distribution's. No rpm key is carried:
+// one signs a single release of a single distribution, and an rpm repository is the caller's to name.
 
 package fetch
 

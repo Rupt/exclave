@@ -1,29 +1,30 @@
 // Package ldcache writes glibc's ld.so.cache as the tree's own ldconfig writes it, from the
 // tree's files alone (DESIGN.md 10.1).
 //
-// Written from glibc's elf/ldconfig.c, elf/cache.c, elf/stringtable.c and elf/readelflib.c,
-// which 2.39 and 2.41 share, so that a tree of any architecture gets the cache its own ldconfig
-// would have written, byte for byte, without running it:
+// It follows glibc's elf/ldconfig.c, elf/cache.c, elf/stringtable.c and elf/readelflib.c, which
+// 2.39 and 2.41 share, so a tree of any architecture gets the cache its own ldconfig would have
+// written, byte for byte, without running it:
 //
 //   - The directories: those /etc/ld.so.conf and its includes name, in order, then the built-in
-//     ones. The built-in directories are the loader's trusted directories, read from the loader's
-//     own table (the same table the loader prints with --list-diagnostics); glibc's ldconfig
-//     takes the first two of them, the slibdir and the libdir, and reads a `lib64` among them as
-//     `lib`, `lib64` and `libx32` (`libilp32` on aarch64), while Debian's ldconfig takes every
-//     one as the table spells it, from a copy of the table of its own, which is how it is told
-//     apart: its binary carries the table twice, once in that copy and once in the static C
-//     library it is linked with, where glibc's carries it once. A directory named twice, by
-//     inode, counts once, and each has its glibc-hwcaps subdirectories after it.
+//     ones. A directory named twice, by inode, counts once, and each has its glibc-hwcaps
+//     subdirectories after it.
+//   - The built-in directories are the loader's trusted directories, read from the loader's own
+//     table (the same table the loader prints with --list-diagnostics). glibc's ldconfig takes
+//     the first two of them, the slibdir and the libdir, and reads a `lib64` among them as `lib`,
+//     `lib64` and `libx32` (`libilp32` on aarch64). Debian's ldconfig takes every one as the
+//     table spells it, from a copy of the table of its own.
+//   - That copy tells Debian's ldconfig apart. Its binary carries the table twice, once in the
+//     copy and once in the static C library it is linked with. glibc's carries it once.
 //   - The files: in each directory, the names that look like a shared object (`lib*.so*`,
-//     `ld-*.so*`, `ld.so.*`, `ld64.so.*`), regular files and symlinks, each read as the
+//     `ld-*.so*`, `ld.so.*`, `ld64.so.*`), regular files and symlinks. Each is read as the
 //     readelflib of ldconfig's own machine reads it: its class, machine, type and DT_SONAME, and
 //     on x86 the ISA level its GNU property note needs. A dangling symlink whose name has `.so.`
 //     is removed, as ldconfig removes it.
-//   - One entry per soname per directory, a file preferred to a link and the later name by
-//     ldconfig's own version comparison to the earlier; the soname link is made beside a file
+//   - One entry per soname per directory. A file is preferred to a link, and the later name by
+//     ldconfig's own version comparison to the earlier. The soname link is made beside a file
 //     whose name is not its soname, where ldconfig would make it.
-//   - The entries in ldconfig's order, the string table tail-merged in its order, the generator
-//     string the ldconfig binary carries.
+//   - The entries in ldconfig's order, the string table tail-merged in its order, and the
+//     generator string the ldconfig binary carries.
 //
 // Every path is a virtual path resolved by the Root, so nothing outside the tree is read or
 // changed. Paths and names are byte strings throughout, as the kernel has them.
@@ -47,7 +48,6 @@ import (
 // Log is where the writer says what it made.
 type Log func(line string)
 
-// The machines ldconfig's readelflib tells apart.
 // The cache's format as glibc writes it, which the command's checks read too: its path, the
 // magic its header begins with, and the sizes of the header and of an entry.
 const (
@@ -58,6 +58,7 @@ const (
 	EntrySize  = 24
 )
 
+// The machines ldconfig's readelflib tells apart.
 const (
 	EM386     = 3
 	EMX8664   = 62
@@ -91,7 +92,8 @@ const (
 	hwcapExtension = uint64(1) << 62
 )
 
-// the loaders Debian's ldconfig leaves the soname link of alone (its local-ldconfig-ignore-ld.so)
+// ldSonames are the loaders whose soname link Debian's ldconfig leaves alone
+// (its local-ldconfig-ignore-ld.so).
 var ldSonames = map[string]bool{
 	"ld-kfreebsd-x86-64.so.1":  true,
 	"ld-linux-aarch64.so.1":    true,
@@ -110,7 +112,7 @@ var ldSonames = map[string]bool{
 	"ld64.so.2":            true,
 }
 
-// the names the distributions give a static ldconfig
+// ldconfigNames are the names the distributions give a static ldconfig, in the order tried.
 var ldconfigNames = []string{
 	"/usr/sbin/ldconfig.real", "/sbin/ldconfig.real", "/usr/sbin/ldconfig", "/sbin/ldconfig", "/usr/bin/ldconfig",
 }
@@ -148,9 +150,9 @@ func u16(data []byte, at int) (int, bool) {
 	return int(data[at]) | int(data[at+1])<<8, true
 }
 
-// VersionCmp orders two names as ldconfig's version comparison has it: byte by byte, except that
-// a run of digits counts as one number, and a digit outranks every other byte; a name that ends
-// first comes first (glibc's _dl_cache_libcmp).
+// VersionCmp orders two names as ldconfig's version comparison does (glibc's _dl_cache_libcmp):
+// byte by byte, except that a run of digits counts as one number and a digit outranks every other
+// byte. A name that ends first comes first.
 func VersionCmp(a, b string) int {
 	i, j := 0, 0
 	for i < len(a) && j < len(b) {
@@ -272,9 +274,9 @@ type Object struct {
 	HasSoname bool
 }
 
-// SharedObject reads a file as ldconfig for the machine family does; ok is false where it would
-// skip the file: not an ELF shared object of a class and machine its readelflib takes, or one
-// whose dynamic section it cannot read.
+// SharedObject reads a file as ldconfig for the machine family does. ok is false where ldconfig
+// would skip the file: one that is not an ELF shared object of a class and machine its readelflib
+// takes, or one whose dynamic section it cannot read.
 func SharedObject(data []byte, family int) (obj Object, ok bool) {
 	ok = true
 	defer catch(&ok)
@@ -403,11 +405,12 @@ func sharedObject(data []byte, family int) (Object, bool) {
 	return o, true
 }
 
-// TrustedDirs returns the loader's trusted directories, from its own table of them: the first
-// run of two or more consecutive strings spelt `/.../`, each ending in a slash as glibc's build
-// writes them, in the loader's read-only data: its sections that are allocated, not code and not
-// writable, in file order, each split at its NULs, so that a string is one the section holds and
-// not the tail of the code before it; a loader without section headers is read whole.
+// TrustedDirs returns the loader's trusted directories, from its own table of them. The table is
+// the first run of two or more consecutive strings spelt `/.../`, each ending in a slash as glibc's
+// build writes them, in the loader's read-only data. That data is the loader's sections that are
+// allocated, not code and not writable, in file order. Each is split at its NULs, so that a string
+// is one the section holds and not the tail of the code before it. A loader without section
+// headers is read whole.
 func TrustedDirs(loader []byte) []string {
 	for _, data := range rodata(loader) {
 		var run []string
@@ -440,7 +443,9 @@ func rodata(elf []byte) (out [][]byte) {
 			out = whole
 		}
 	}()
-	defer catch(&ok) // deferred directly, so that its recover sees the panic; the function above then reads ok
+	// deferred directly, so that its recover sees the panic; it runs before the function above, which
+	// then reads ok
+	defer catch(&ok)
 	cls := elf[4]
 	var shoff, shentsize, shnum uint64
 	if cls == 1 {
@@ -529,7 +534,7 @@ func New(r *root.Root, ldconfig string, log Log) (*Ldconfig, error) {
 		}
 	}
 	// Debian's ldconfig carries a copy of the loader's table beside its static C library's and
-	// adds its entries as spelt; glibc's takes slibdir and libdir and expands a lib64
+	// adds its entries as spelt. glibc's takes slibdir and libdir and expands a lib64.
 	run := []byte(strings.Join(l.Table, "\x00") + "\x00")
 	l.debian = len(l.Table) > 0 && bytes.Count(binary, run) >= 2
 	return l, nil
@@ -617,8 +622,8 @@ func (l *Ldconfig) addDir(line string) {
 	}
 }
 
-// addSystemDir adds a built-in directory as glibc's add_system_dir does: lib64 is lib, lib64,
-// libx32.
+// addSystemDir adds a built-in directory as glibc's add_system_dir does: lib64 is read as lib,
+// lib64 and libx32 (libilp32 on aarch64).
 func (l *Ldconfig) addSystemDir(d string) {
 	other := "ilp32"
 	if l.family == EMX8664 {
@@ -636,8 +641,8 @@ func (l *Ldconfig) addSystemDir(d string) {
 	}
 }
 
-// maxIncludes bounds how deep ld.so.conf's includes may nest: a file that includes itself, or a
-// cycle, would otherwise recurse without end, where ldconfig itself runs out of stack.
+// maxIncludes bounds how deep ld.so.conf's includes may nest. A file that includes itself, or a
+// cycle, would otherwise recurse without end. ldconfig itself runs out of stack on one.
 const maxIncludes = 32
 
 func (l *Ldconfig) parseConf(filename string, depth int) error {
@@ -917,8 +922,8 @@ func (l *Ldconfig) Run() ([]byte, error) {
 
 func (l *Ldconfig) cache() []byte {
 	// the entries in cache.c's order: by soname, the later version first, then the higher flags
-	// first, then the glibc-hwcaps entries before the plain one, in their names' order; stable
-	// sorts, the last key first
+	// first, then the glibc-hwcaps entries before the plain one, in their names' order. The sorts
+	// are stable, the last key first.
 	entries := append([]entry(nil), l.entries...)
 	sort.SliceStable(entries, func(i, j int) bool {
 		a, b := entries[i], entries[j]
@@ -974,7 +979,7 @@ func (l *Ldconfig) cache() []byte {
 	header = le.AppendUint32(header, uint32(extOffset))
 	header = append(header, make([]byte, 12)...)
 	gen := []byte(l.generator)
-	// the extension directory is sized for both tags; without hwcaps the generator moves up
+	// the extension directory is sized for both tags. Without hwcaps the generator moves up.
 	hwcapsOffset := extOffset + 8 + 2*16
 	hwcapsSize := 4 * len(hwcaps)
 	genOffset := hwcapsOffset - 16
@@ -1001,8 +1006,8 @@ func (l *Ldconfig) cache() []byte {
 }
 
 // stringTable is the cache's string table: every string once, tail-merged in stringtable.c's
-// order. The strings sorted by their tails, the greater byte first and, of a string and its own
-// tail, the longer first, so that each tail follows the string that holds it.
+// order. The strings are sorted by their tails, the greater byte first and, of a string and its
+// own tail, the longer first, so that each tail follows the string that holds it.
 type stringTable struct {
 	data   []byte
 	offset map[string]int
@@ -1049,7 +1054,7 @@ func FindLdconfig(r *root.Root) string {
 }
 
 // Write writes /etc/ld.so.cache as the tree's ldconfig would, mode 0644, and returns the run
-// that wrote it; nil when it could not.
+// that wrote it, or nil when it could not.
 func Write(r *root.Root, ldconfig string, log Log) (*Ldconfig, error) {
 	if !r.IsDir("/etc") {
 		log("no /etc: ldconfig would write no cache")

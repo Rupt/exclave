@@ -1,24 +1,26 @@
 // Resolve a package closure from a Debian or Ubuntu archive and download its .deb files.
 //
-//	fetch debs --keyring FILE... [--distro ubuntu|debian] [--suite S]... [--arch amd64]
-//	           [--components main,universe] [--mirror URL | --snapshot DATE]
-//	           [--cache DIR] [--no-essential] [--choose VIRTUAL=PKG]... --out DIR PACKAGE...
+//	exclave-fetch debs [--keyring FILE]... [--distro ubuntu|debian] [--suite S]... [--arch amd64]
+//	                   [--components main,universe] [--mirror URL | --snapshot DATE]
+//	                   [--cache DIR] [--no-essential] [--choose VIRTUAL=PKG]... --out DIR PACKAGE...
 //
-// The fetcher reads the Packages index of each suite and component, and follows Depends and
+// The fetcher reads the Packages index of each suite and component. It follows Depends and
 // Pre-Depends from the requested packages, adding the Essential set unless --no-essential is
 // given. Of a dependency's alternatives, one already selected is used, and otherwise the first
 // one the index can meet. A virtual package is met by a provider already selected, and otherwise
 // by the provider of highest Priority. --choose names the package to use for a virtual package or
 // an alternative instead.
 //
-// Each suite's InRelease file is checked against the keyrings given (the archive's signing keys,
-// such as /usr/share/keyrings/ubuntu-archive-keyring.gpg, or a key file in ASCII armour), each
-// Packages index against the Release file it carries, and each package against the SHA256 its
-// index records, so the chain from the keyring to every file is checked and the mirror is
-// trusted for nothing but availability. Package files and indexes are cached under the SHA256
-// the signed files give them, whatever mirror served them, and fetched again only when that
-// changes; the InRelease file is fetched on every run unless the mirror is a snapshot, which never
-// changes.
+// Each suite's InRelease file is checked against the keyrings given, or without one against the
+// distribution's archive keyring, which this program carries (keys.go). A keyring given is the
+// archive's signing keys, such as /usr/share/keyrings/ubuntu-archive-keyring.gpg, or a key file in
+// ASCII armour. Each Packages index is checked against the digest the Release file lists for it,
+// and each package against the SHA256 its index records. The chain from the keyring to every file
+// is checked, and the mirror is trusted for nothing but availability.
+//
+// Package files and indexes are cached under the SHA256 the signed files give them, whatever
+// mirror served them, and fetched again only when that changes. The InRelease file is fetched on
+// every run unless the mirror is a snapshot, which never changes.
 
 package fetch
 
@@ -40,7 +42,7 @@ import (
 )
 
 // debDistro is what a fetch from a Debian-family distribution starts from: its archive, its
-// snapshot service and the suites fetched without --suite; its keyring is carried (keys.go).
+// snapshot service and the suites fetched without --suite. Its keyring is carried (keys.go).
 type debDistro struct {
 	mirror, snapshot string
 	suites           []string
@@ -118,8 +120,8 @@ func (r *debRepo) release(suite string) (map[string][2]string, bool, error) {
 	if len(stanzas) > 0 {
 		fields = stanzas[0]
 	}
-	// the file must be the suite's, and current: a mirror could otherwise serve another suite's
-	// signed file, or a past one, at the suite's URL
+	// the file must be the suite's, and current. A mirror could otherwise serve another suite's
+	// signed file, or a past one, at the suite's URL.
 	if fields["Suite"] != suite && fields["Codename"] != suite {
 		return nil, false, r.cache.reject(u, fmt.Sprintf("%s/InRelease: it is %s's, not %s's",
 			suite, strings.TrimSpace(fields["Suite"]+" "+fields["Codename"]), suite))
@@ -153,8 +155,8 @@ func (r *debRepo) loadIndex() error {
 			return err
 		}
 		for _, comp := range r.components {
-			// gzip before xz, which the archives also serve: the same index, larger to fetch
-			// but decompressed in a fraction of the time, which is most of a warm fetch's
+			// gzip before xz, which the archives also serve. It is the same index, larger to fetch
+			// but decompressed in a fraction of the time, and decompression is most of a warm fetch's.
 			base := fmt.Sprintf("%s/binary-%s", comp, r.arch)
 			rel := base + "/Packages.gz"
 			if _, ok := digests[rel]; !ok {
@@ -270,7 +272,7 @@ type queued struct {
 }
 
 // resolve returns the closure of Depends and Pre-Depends over wanted, by package name, with the
-// Essential set added when essential is true; choose names the package to use for a virtual
+// Essential set added when essential is true. choose names the package to use for a virtual
 // package or an alternative. A requested package or a dependency that cannot be met is an error.
 func (r *debRepo) resolve(wanted []string, essential bool, choose map[string]string) (map[string]stanza, error) {
 	selected := map[string]stanza{}

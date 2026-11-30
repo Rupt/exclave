@@ -9,11 +9,11 @@ import (
 )
 
 // Tar is a tar archive read as its stream decompresses, its members handed out in the archive's
-// order. keep chooses the members a caller sees; every header is read, and when the last has
-// been, anything but NUL padding after the archive's end is refused. A header that cannot be
-// read ends the archive where it stands, as tar's own readers stop there, and what it holds is
-// then data after the end. A sparse member is refused, since its bytes in the stream are not its
-// size, and dpkg refuses it too.
+// order. keep chooses the members a caller sees. Every header is read, and once the last has
+// been, anything but NUL padding after the archive's end is refused. A header that cannot be read
+// ends the archive where it stands, as tar's own readers stop there, and what it holds is then
+// data after the end. A sparse member is refused, since its bytes in the stream are not its size,
+// and dpkg refuses it too.
 type Tar struct {
 	label  string
 	keep   func(*Member) bool
@@ -25,8 +25,8 @@ type Tar struct {
 	done   bool
 }
 
-// holding notes, while on, whether any byte read through it was not NUL: what a header read
-// took, for a header that turns out to end the archive.
+// holding notes, while on, whether any byte read through it was not NUL. Those bytes are what a
+// header read took, for a header that turns out to end the archive.
 type holding struct {
 	r     io.Reader
 	on    bool
@@ -46,7 +46,7 @@ func (h *holding) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// NewTar opens stream, decompressed, as a tar archive; a decompressor's error names label. file,
+// NewTar opens stream, decompressed, as a tar archive. A decompressor's error names label. file,
 // which may be nil, is closed after the stream.
 func NewTar(stream io.ReadCloser, file io.Closer, label string, keep func(*Member) bool) *Tar {
 	count := &Counting{R: &Labelled{R: stream, Label: label}}
@@ -125,7 +125,7 @@ func (t *Tar) wrap(err error) error {
 	return &Error{Msg: t.label + ": " + err.Error()}
 }
 
-// Open returns the current member's contents; a stream that ends inside them is an error.
+// Open returns the current member's contents. A stream that ends inside them is an error.
 func (t *Tar) Open() io.Reader {
 	return &Labelled{R: t.tr, Label: t.label}
 }

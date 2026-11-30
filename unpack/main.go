@@ -59,10 +59,10 @@ func ldconfigCommand(path string, log logger) error {
 
 // unpack makes the unwrapped exclave out from package files (10.1).
 //
-// The packages are extracted, what their maintainer scripts would have made is synthesised, the
-// volatile directories are stripped, each package file's hash is recorded, and unmet
-// dependencies are logged. On any failure, out is removed. It refuses when out exists, or the
-// packages mix formats, architectures or versions of one package.
+// It extracts the packages, synthesises what their maintainer scripts would have made, strips the
+// volatile directories, records each package file's hash and logs unmet dependencies. On any
+// failure, out is removed. It refuses when out exists, or when the packages mix formats,
+// architectures or versions of one package.
 func unpack(out string, paths []string, log logger) error {
 	if _, err := os.Lstat(out); err == nil {
 		return refuse("refusing: %s exists; an unpack makes a new directory from the whole set of package "+
@@ -178,7 +178,7 @@ func pylist(items []string) string {
 }
 
 // Main runs the unpack command, `exclave unpack`, with the build's version and the arguments after
-// the command's name; returns its exit status.
+// the command's name, and returns its exit status.
 func Main(version string, args []string) int {
 	const usage = "usage: exclave unpack OUT PACKAGE [PACKAGE ...]\n       exclave unpack ldconfig TREE\n"
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {

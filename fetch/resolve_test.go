@@ -8,8 +8,8 @@ import (
 	"exclave/unpack/reader"
 )
 
-// The resolvers' rules (DESIGN.md 10.1), each on an index filled here as loadIndex fills one: what a
-// closure holds, which version, alternative or provider is taken, and what is refused and how.
+// The resolvers' rules (DESIGN.md 10.1), each tested on an index filled here as loadIndex fills one:
+// what a closure holds, which version, alternative or provider is taken, and what is refused and how.
 
 // closure spells a resolver's answer: each package as name=version, in the order of the names.
 func closure[P any](selected map[string]P, version func(P) string) string {

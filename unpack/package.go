@@ -15,7 +15,7 @@ import (
 
 // Package is a package file to unpack, with what its reader gave of its control data, read
 // once: the fields, and the maintainer scripts and other control files by name. Format is the
-// run's, "deb", "apk" or "rpm", and Reader that format's (10.1).
+// run's, "deb", "apk" or "rpm", and Reader is that format's (10.1).
 type Package struct {
 	Name    string
 	Path    string

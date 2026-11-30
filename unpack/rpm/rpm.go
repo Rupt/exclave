@@ -1,16 +1,17 @@
 // Package rpm reads RPM packages (DESIGN.md 10.1).
 //
 // An .rpm is a 96-byte lead, a signature header, a header and a compressed cpio payload. The
-// header is an index of tagged entries, from which the reader takes the name, version,
-// architecture, dependencies, install scripts and the payload's compressor. The payload is cpio
-// in the "newc" or "crc" form, compressed with gzip, xz, bzip2 or zstd. `Obsoletes` is presented
-// as `Replaces`.
+// header is an index of tagged entries. The reader takes from it the name, version, architecture,
+// dependencies, install scripts and the payload's compressor. The payload is cpio in the "newc" or
+// "crc" form, compressed with gzip, xz, lzma, bzip2 or zstd. `Obsoletes` is presented as
+// `Replaces`.
 //
-// The synthesis rules are Debian's, read in rpm's spelling (DESIGN.md 10.1). These are the places
-// an rpm set needs more:
+// The synthesis rules are Debian's, read in rpm's spelling (DESIGN.md 10.1). An rpm set needs more
+// in these places:
 //
-//   - cpio records hard links as entries of one inode with the content on the last; the reader
-//     gives the content to the first and links the rest, as tar would.
+//   - cpio records a hard link as several entries of one inode, the content on the last. The
+//     reader hands out the entry with the content as the file and the others as links to it, as
+//     tar would.
 //   - Versions are ordered as rpmvercmp orders them: epoch first, then version and release
 //     segment by segment.
 //   - Dependencies come as rpm spells them: package names, the provides a library's package
@@ -21,22 +22,22 @@
 //   - An `alternatives --install` line replaces a file or link already standing at the link path,
 //     as both implementations do. Fedora's binutils needs this: it ships gold at /usr/bin/ld and
 //     removes it in %post before installing ld.bfd as the alternative.
-//   - Fedora, RHEL and CentOS 7 have merged /usr, so the merged-/usr links are made. A symlink
-//     that one package ships at a path under which other packages ship files is made before
-//     anything is extracted, whatever the order of the packages, so those files land where the
-//     link points.
-//   - Fedora 42's `filesystem` package merges sbin into bin in its %posttrans, written in Lua:
-//     when every entry of /usr/sbin is a link `../bin/<name>`, the directory becomes a link to
+//   - Fedora, RHEL and CentOS 7 have merged /usr, so the merged-/usr links are made. One package
+//     may ship a symlink at a path under which other packages ship files. That link is made before
+//     anything is extracted, whatever the order of the packages, so those files land where it
+//     points.
+//   - Fedora 42's `filesystem` package merges sbin into bin in its %posttrans, written in Lua.
+//     When every entry of /usr/sbin is a link `../bin/<name>`, the directory becomes a link to
 //     bin. Unpack does the same when that script is present.
-//   - Red Hat's ld.so.conf says `include ld.so.conf.d/*.conf`, relative to /etc, which the cache
-//     writer reads as ldconfig does without -r (package ldcache).
+//   - Red Hat's ld.so.conf says `include ld.so.conf.d/*.conf`, relative to /etc. The cache writer
+//     reads it as ldconfig does without -r (package ldcache).
 //   - Files shipped unreadable, such as Fedora's /etc/gshadow at mode 0, are made readable by
-//     their owner, since a tree its owner cannot read can be neither hashed nor copied. A tree
-//     that comes from outside with such a file is refused by `wrap`, naming the file (10.3).
+//     their owner, since a tree its owner cannot read can be neither hashed nor copied. `wrap`
+//     refuses a tree that comes from outside with such a file, naming the file (10.3).
 //   - Fedora's ca-certificates ships a p11-kit trust source and links every consumer path to the
 //     bundle that update-ca-trust extracts in %post. Unpack extracts it the same way, one PEM for
-//     each anchor marked trusted and not distrusted, so that the Red Hat identity file of
-//     DESIGN.md 8.4 has a copy to fall back to.
+//     each anchor marked trusted and not distrusted. The Red Hat identity file of DESIGN.md 8.4
+//     then has a copy to fall back to.
 package rpm
 
 import (
@@ -59,7 +60,7 @@ type Format struct{}
 // Reader is the format as unpack and the fetchers use it.
 var Reader reader.Reader = Format{}
 
-// MergedUsr is true: Fedora and RHEL 7 and later merge /bin, /sbin and /lib into /usr; their
+// MergedUsr is true: Fedora and RHEL 7 and later merge /bin, /sbin and /lib into /usr. Their
 // filesystem package ships /bin -> usr/bin and /lib64 -> usr/lib64.
 func (Format) MergedUsr() bool { return true }
 
@@ -88,8 +89,8 @@ const (
 	TagPayloadCompressor = 1125
 	TagPosttrans         = 1152
 
-	// the signed header's payload digest and its algorithm, and the signature header's tags: a
-	// signature over the header alone (RSA, DSA) and over header and payload (PGP, GPG)
+	// the signed header's payload digest and its algorithm, then the signature header's tags: a
+	// signature over the header alone (RSA, DSA) and one over header and payload (PGP, GPG)
 	TagPayloadDigest     = 5092
 	TagPayloadDigestAlgo = 5093
 	SigTagDSA            = 267
@@ -153,8 +154,8 @@ func readHeader(r io.Reader) (Header, []byte, error) {
 	}
 	index, data := raw[16:16+16*int(nindex)], raw[16+16*int(nindex):]
 	out := Header{}
-	// the entries' values together cannot exceed the data they are read from, so entries that
-	// overlap it many times over, which decode to far more than the file holds, are refused
+	// the entries' values together cannot exceed the data they are read from. Entries that overlap
+	// it many times over, which decode to far more than the file holds, are refused.
 	budget := len(data)
 	for i := 0; i < int(nindex); i++ {
 		e := index[16*i : 16*i+16]
@@ -270,17 +271,18 @@ func sections(p string) (Header, int64, string, error) {
 	return s.Header, s.Payload, comp, nil
 }
 
-// the payload compressors, by the name the header gives
+// compressors are the payload compressors, by the name the header gives.
 var compressors = map[string]string{
 	"gzip": reader.Gzip, "xz": reader.Xz, "lzma": reader.Lzma, "bzip2": reader.Bzip2, "zstd": reader.Zstd,
 }
 
-// payload is the cpio archive, its entries handed out as they decompress, in its order.
+// payload is the cpio archive, its entries handed out in order as they decompress.
 //
-// The archive ends at its trailer, which must be there, every entry whole before it and nothing
-// but NUL padding after it (10.1). cpio records a hard link as several entries of one inode, the
-// content on the last of them; the entry with the content is handed out as the file, and the
-// others, held back until it comes, as links to it, as tar would have them.
+// The archive ends at its trailer, which must be there, with every entry whole before it and
+// nothing but NUL padding after it (10.1). cpio records a hard link as several entries of one
+// inode, the content on the last of them. The entry with the content is handed out as the file and
+// the others as links to it, as tar would have them. The entries before it are held back until it
+// comes. When none of an inode's entries carries content, the first becomes an empty file.
 type payload struct {
 	label   string
 	stream  io.Closer
@@ -413,7 +415,7 @@ func (p *payload) Next() (*reader.Member, error) {
 		return nil, io.EOF
 	}
 	if p.cur != nil {
-		// past what the caller left unread of the data, and its padding to four bytes
+		// skip what the caller left unread of the data, and its padding to four bytes
 		name := p.cur.name
 		p.cur = nil
 		if p.r.Pos > p.end {
@@ -593,7 +595,7 @@ func deps(h Header, names, versions, flags uint32) []string {
 // Control returns the package's control fields and its install scripts by name.
 //
 // The header's tags are given Debian's field names: NAME is Package, REQUIRENAME is Depends, and
-// so on; noarch is spelt all, and the version is epoch:version-release.
+// so on. noarch is spelt all, and the version is epoch:version-release.
 func (Format) Control(p string) (map[string]string, map[string]string, error) {
 	h, _, _, err := sections(p)
 	if err != nil {

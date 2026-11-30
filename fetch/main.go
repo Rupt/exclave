@@ -1,15 +1,15 @@
-// Package fetch is exclave-fetch, the program: a package closure resolved from a distribution's repository, every
-// file checked against the repository's signatures, and downloaded (DESIGN.md 10.1):
+// Package fetch is exclave-fetch, the program (DESIGN.md 10.1). It resolves a package closure from a
+// distribution's repository, checks every file against the repository's signatures, and downloads the files:
 //
 //	exclave-fetch debs ...    a Debian or Ubuntu closure, from an archive's Packages indexes
 //	exclave-fetch apks ...    an Alpine closure, from a branch's APKINDEX files
 //	exclave-fetch rpms ...    an rpm closure, from yum or dnf repositories' primary indexes
 //	exclave-fetch version     the build, as exclave version prints the command's
 //
-// Each takes the arguments its --help lists. It is
-// the one program of exclave that opens a network connection: `exclave unpack OUT DIR/*` takes
-// whatever directory of package files this program, a package manager, a mirror or a person has
-// made. A refusal is one line, "exclave-fetch KIND: " and the reason.
+// Each takes the arguments its --help lists. It is the one program of exclave that opens a network
+// connection. `exclave unpack OUT DIR/*` takes whatever directory of package files this program, a
+// package manager, a mirror or a person has made. A refusal is one line, "exclave-fetch KIND: " and
+// the reason.
 package fetch
 
 import (
@@ -36,10 +36,10 @@ type multi []string
 func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(s string) error { *m = append(*m, s); return nil }
 
-// parseArgs parses the flags of fs from args, in any order with the positional arguments,
-// which it returns; an argument the flags cannot take is a usage error, which the caller
-// prints, once. --help prints the fetcher's usage on standard output: its line, what it does
-// and needs, and every option with its default.
+// parseArgs parses the flags of fs from args, in any order with the positional arguments, which it
+// returns. An argument the flags cannot take is a usage error, which the caller prints once. --help
+// prints the fetcher's usage on standard output: its line, what it does and needs, and every option
+// with its default.
 func parseArgs(fs *flag.FlagSet, synopsis, does string, args []string) ([]string, error) {
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
@@ -84,8 +84,8 @@ func splitChoices(choose []string) (map[string]string, error) {
 	return out, nil
 }
 
-// Main runs exclave-fetch with the build's version and the arguments after its name; returns its
-// exit status.
+// Main runs exclave-fetch with the build's version and the arguments after its name, and returns
+// its exit status.
 func Main(v string, args []string) int {
 	version = v
 	usage := "usage: exclave-fetch debs " + debsSynopsis + "\n" +

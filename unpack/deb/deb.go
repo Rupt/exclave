@@ -1,8 +1,8 @@
 // Package deb reads Debian packages (DESIGN.md 10.1), and the index format the fetchers read.
 //
-// A .deb is an `ar` archive holding `control.tar.*` and `data.tar.*`. Both are read here, xz,
-// gzip, bzip2 and zstd through the streams of package reader. Versions are ordered as dpkg orders
-// them.
+// A .deb is an `ar` archive holding `control.tar.*` and `data.tar.*`. Both are read here, through
+// the streams of package reader: xz, lzma, gzip, bzip2, zstd or uncompressed. Versions are ordered
+// as dpkg orders them.
 package deb
 
 import (
@@ -41,8 +41,8 @@ type ArMember struct {
 	Size   int64
 }
 
-// ArMembers lists the members of the ar archive at path: a member that runs past the file's
-// end, or a header cut short, is refused.
+// ArMembers lists the members of the ar archive at path. A member that runs past the file's end,
+// or a header cut short, is refused.
 func ArMembers(p string) ([]ArMember, error) {
 	f, err := os.Open(p)
 	if err != nil {
@@ -111,7 +111,7 @@ func findMember(p, member string) (ArMember, error) {
 	return ArMember{}, reader.Errorf("%s: no member %s", p, member)
 }
 
-// Decompress decompresses data by the compression its file name's suffix names: an unknown suffix
+// Decompress decompresses data by the compression its file name's suffix names. An unknown suffix
 // or corrupt data is an error.
 func Decompress(name string, data []byte) ([]byte, error) {
 	suffix := path.Ext(name)
@@ -164,7 +164,7 @@ func (Format) OpenData(p string) (reader.Archive, error) {
 	return openTar(p, "data.tar", nil)
 }
 
-// the maintainer scripts and files a control archive carries that unpack reads
+// scriptNames are the maintainer scripts and files a control archive carries that unpack reads.
 var scriptNames = map[string]bool{
 	"preinst": true, "postinst": true, "prerm": true, "postrm": true, "config": true, "triggers": true,
 }
@@ -260,8 +260,8 @@ var depRe = regexp.MustCompile(
 
 // ParseDeps parses a Depends-style field into groups of alternatives. For example,
 // `a (>= 1) | b, c:any` gives [[{a >= 1} {b}] [{c}]]. The architecture qualifier, architecture
-// lists and build profiles are dropped; a bare `<` or `>`, the obsolete spelling, means `<=` or
-// `>=` as dpkg reads it; an item that is not a dependency is an error.
+// lists and build profiles are dropped. A bare `<` or `>`, the obsolete spelling, means `<=` or
+// `>=`, as dpkg reads it. An item that is not a dependency is an error.
 func ParseDeps(field string) ([][]reader.Dep, error) {
 	var out [][]reader.Dep
 	if field == "" {

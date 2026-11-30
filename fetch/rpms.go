@@ -1,28 +1,31 @@
 // Resolve a package closure from yum/dnf repositories and download its .rpm files.
 //
-//	fetch rpms --keyring FILE... --repo URL [--repo URL]... [--arch x86_64]
-//	           [--cache DIR] [--choose VIRTUAL=PKG]... [--no-base] --out DIR PACKAGE...
+//	exclave-fetch rpms --keyring FILE... --repo URL [--repo URL]... [--arch x86_64]
+//	                   [--cache DIR] [--choose VIRTUAL=PKG]... [--no-base] --out DIR PACKAGE...
 //
 // Each --repo is a repository root holding repodata/repomd.xml, such as Fedora's
 // Everything/x86_64/os, Rocky's BaseOS and AppStream, or CentOS 7's os on vault.centos.org. The
-// fetcher reads each repository's primary.xml, keeps the packages built for --arch or noarch, and
-// follows Requires from the requested packages, adding the base set (setup, filesystem,
-// basesystem, bash) unless --no-base is given. A dependency may be a package name, a versioned
-// constraint, a capability such as `libc.so.6(GLIBC_2.2.5)(64bit)`, or a file, which is met
-// through the files primary.xml lists. Rich dependencies and rpmlib() features are skipped. A
-// name no package has is met by the package --choose names for it, else a provider already
-// selected, else a provider named like the dependency, else the first provider by name.
+// fetcher reads each repository's primary.xml and keeps the packages built for --arch or noarch.
+// It follows Requires from the requested packages, adding the base set (setup, filesystem,
+// basesystem, bash) unless --no-base is given.
+//
+// A dependency may be a package name, a versioned constraint, a capability such as
+// `libc.so.6(GLIBC_2.2.5)(64bit)`, or a file, which is met through the files primary.xml lists.
+// Rich dependencies and rpmlib() features are skipped. The package --choose names for a
+// dependency meets it. Otherwise a name no package has is met by a provider already selected, else
+// a provider named like the dependency, else the first provider by name.
 //
 // Every rpm's own signature is checked against the keyrings given (the distribution's
-// RPM-GPG-KEY file, or a binary keyring) as rpm checks it: the header signature over the header
-// section, and the payload against the digest the header records, or, for a package signed
-// before rpm 4.14 recorded one, a signature over header and payload together. A repository that
-// signs its metadata, repomd.xml.asc beside repomd.xml, as CentOS does and Fedora does not, has
-// that signature checked too, which holds the index itself to the key; without it the index is
-// the mirror's, and the fetcher says so. The primary index is checked against the checksum in
-// repomd.xml, and each package against the SHA-256 its index records. Package files and the
-// primary index are cached under those digests, whatever mirror served them; repomd.xml is
-// fetched on every run.
+// RPM-GPG-KEY file, or a binary keyring) as rpm checks it. The header signature covers the header
+// section, and the payload is checked against the digest the header records. A package signed
+// before rpm 4.14 recorded that digest has a signature over header and payload together instead.
+//
+// A repository that signs its metadata, with repomd.xml.asc beside repomd.xml, has that signature
+// checked too, which holds the index itself to the key. CentOS signs its metadata and Fedora does
+// not. Without the signature the index is the mirror's, and the fetcher says so. The primary index
+// is checked against the checksum in repomd.xml, and each package against the SHA-256 its index
+// records. Package files and the primary index are cached under those digests, whatever mirror
+// served them. repomd.xml is fetched on every run.
 
 package fetch
 
@@ -71,7 +74,8 @@ type rpmProvider struct {
 	provided string
 }
 
-// the XML of a primary index and of repomd.xml, as encoding/xml reads them
+// xmlEntry, xmlPackage and xmlRepomd are the XML of a primary index and of repomd.xml, as
+// encoding/xml reads them.
 type xmlEntry struct {
 	Name  string `xml:"name,attr"`
 	Flags string `xml:"flags,attr"`
@@ -193,8 +197,8 @@ func newHash(kind string) hash.Hash {
 	return nil
 }
 
-// primary fetches a repository's primary index, checks it against repomd.xml and returns it
-// decompressing, read as a stream.
+// primary fetches a repository's primary index, checks it against repomd.xml and returns it as a
+// decompressing stream.
 func (r *rpmRepo) primary(u string) (io.ReadCloser, error) {
 	data, err := r.repomd(u)
 	if err != nil {
@@ -335,8 +339,8 @@ func (r *rpmRepo) loadIndex() error {
 	return nil
 }
 
-// newer says whether a package of this name and version would be indexed: the highest version of
-// each name is, across the repositories, and of two alike the first.
+// newer says whether a package of this name and version would be indexed. The index keeps the
+// highest version of each name across the repositories, and of two alike the first.
 func (r *rpmRepo) newer(name, version string) bool {
 	have, ok := r.index[name]
 	return !ok || rpm.Vercmp(have.version, version) < 0
@@ -404,11 +408,11 @@ func (r *rpmRepo) pick(name, op, ver string, selected map[string]*rpmPackage, ch
 	return candidates[0]
 }
 
-// resolve returns the closure of Requires over wanted, by package name, and notes for the user:
-// a file dependency no indexed package ships is noted rather than refused, since primary.xml
-// lists only some of each package's files. The base set is added when base is true; choose
-// names the package to use for a capability. A requested package or a dependency that cannot be
-// met is an error.
+// resolve returns the closure of Requires over wanted, by package name, and notes for the user. A
+// file dependency no indexed package ships is noted rather than refused, since primary.xml lists
+// only some of each package's files. The base set is added when base is true. choose names the
+// package to use for a capability. A requested package or a dependency that cannot be met is an
+// error.
 func (r *rpmRepo) resolve(wanted []string, base bool, choose map[string]string) (
 	map[string]*rpmPackage, []string, error,
 ) {
@@ -506,7 +510,7 @@ func (r *rpmRepo) download(pkg *rpmPackage) (fetched, error) {
 }
 
 // verifyPackage checks a package's signatures as rpm does. A header signature (RPMSIGTAG_RSA or
-// _DSA) covers the header section, whose RPMTAG_PAYLOADDIGEST covers the payload; a signature
+// _DSA) covers the header section, whose RPMTAG_PAYLOADDIGEST covers the payload. A signature
 // over header and payload together (RPMSIGTAG_PGP or _GPG), which rpm made before 4.14 recorded
 // a digest, covers both. Every signature the package carries must verify, and one of the two
 // must cover the payload.

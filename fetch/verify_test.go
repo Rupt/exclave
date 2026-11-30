@@ -205,8 +205,8 @@ func tarOf(t *testing.T, name string, kind byte) []byte {
 	return b.Bytes()[:b.Len()-1024]
 }
 
-// The keys the program carries are read as a key given is: each keyring holds keys, and each of
-// Alpine's is an RSA public key under the name its file has.
+// TestCarriedKeys: the keys the program carries are read as a key given is. Each keyring holds
+// keys, and each of Alpine's is an RSA public key under the name its file has.
 func TestCarriedKeys(t *testing.T) {
 	for _, distro := range []string{"ubuntu", "debian"} {
 		k, err := carriedKeyring(distro)

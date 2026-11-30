@@ -2,12 +2,14 @@
 // (DESIGN.md 10.1).
 //
 // A package installs into a root, and its symlinks mean what they mean there: an absolute target
-// starts at the root, and `..` stops at it. dpkg resolves them in the system it installs into;
+// starts at the root, and `..` stops at it. dpkg resolves them in the system it installs into.
 // unpack resolves them in the tree, so no member, link or synthesised file reaches past it,
-// whatever the packages ship. A virtual path is walked one component at a time from a descriptor
-// of the tree: each directory opened with O_PATH and O_NOFOLLOW relative to the one before, each
-// symlink read and its target walked in turn, at most 40 of them as the kernel allows. Every read
-// and write then happens relative to a directory descriptor, on a name that is no longer a path.
+// whatever the packages ship.
+//
+// A virtual path is walked one component at a time from a descriptor of the tree. Each directory
+// is opened with O_PATH and O_NOFOLLOW relative to the one before. Each symlink is read and its
+// target walked in turn, at most 40 of them as the kernel allows. Every read and write then
+// happens relative to a directory descriptor, on a name that is no longer a path.
 package root
 
 import (
@@ -40,7 +42,7 @@ func errorf(format string, a ...any) error {
 	return &Error{Msg: fmt.Sprintf(format, a...)}
 }
 
-// ErrMissing is a path, or a directory on the way to one, that does not exist; an error that
+// ErrMissing is a path, or a directory on the way to one, that does not exist. An error that
 // carries it names the path.
 var ErrMissing = errors.New("no such path in the tree")
 
@@ -50,7 +52,7 @@ func missing(vpath string) error {
 
 const dirFlags = unix.O_PATH | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
 
-// the descriptors of directories walked recently that a Root keeps open
+// kept is how many descriptors of directories walked recently a Root keeps open.
 const kept = 64
 
 func parts(path string) []string {
@@ -68,7 +70,7 @@ type Root struct {
 	Path string
 	fd   int
 	// descriptors of directories walked recently, by their components from the root, oldest
-	// first; any removal or replacement forgets them all
+	// first. Any removal or replacement forgets them all.
 	dirs  map[string]int
 	order []string
 }
@@ -147,10 +149,10 @@ func errno(err error) string {
 
 // walk returns the directory holding vpath's last component, from the root, and its name.
 //
-// Every directory on the way is resolved in the tree; with follow, the last component is too,
+// Every directory on the way is resolved in the tree. With follow, the last component is too,
 // when it is a symlink. With create, a directory missing on the way is made. ErrMissing is a
-// directory on the way that does not exist when create is false; an Error one that is not a
-// directory, or links that go round more than MaxLinks times.
+// directory on the way that does not exist when create is false. An Error is a component on the
+// way that is not a directory, or links that go round more than maxLinks times.
 func (r *Root) walk(vpath string, follow, create bool) ([]string, string, error) {
 	todo := parts(vpath)
 	var comps []string
@@ -288,7 +290,7 @@ func (r *Root) IsFile(vpath string) bool {
 	return ok && st.Mode&unix.S_IFMT == unix.S_IFREG
 }
 
-// Readlink returns the target of the symlink at vpath.
+// Readlink returns the target of the symlink at vpath as the link holds it, unresolved.
 func (r *Root) Readlink(vpath string) (string, error) {
 	dfd, name, err := r.at(vpath, false, false)
 	if err != nil {
@@ -406,7 +408,7 @@ func subpart(data []byte) int {
 	return n
 }
 
-// Listdir returns the names in the directory at vpath, sorted; none when it is no directory.
+// Listdir returns the names in the directory at vpath, sorted, or none when it is no directory.
 // The empty path, which no virtual path names, is the tree's root.
 func (r *Root) Listdir(vpath string) []string {
 	var fd int
@@ -646,7 +648,7 @@ func (r *Root) WriteBytes(vpath string, data []byte, mode uint32) error {
 }
 
 // Realpath is vpath with every link on the way resolved in the tree, as dpkg-realpath --root
-// gives it, for a path that does not resolve to the tree's root itself; "/" is "/". A directory
+// gives it, for a path that does not resolve to the tree's root itself. "/" is "/". A directory
 // missing on the way is ErrMissing, and the last component need not exist.
 func (r *Root) Realpath(vpath string) (string, error) {
 	if len(parts(vpath)) == 0 {

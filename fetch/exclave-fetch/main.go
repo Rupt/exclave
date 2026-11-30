@@ -1,7 +1,7 @@
-// exclave-fetch: a package closure resolved from a distribution's repository, every file checked
-// against the repository's signatures, and downloaded (DESIGN.md 10.1). It is a program of its own,
-// apart from the exclave command, so that the command, which makes, checks and ships exclaves,
-// holds no network code at all; the package fetch is its work.
+// exclave-fetch resolves a package closure from a distribution's repository, checks every file
+// against the repository's signatures, and downloads the files (DESIGN.md 10.1). It is a program of
+// its own, apart from the exclave command, so that the command, which makes, checks and ships
+// exclaves, holds no network code at all. Package fetch does the work.
 package main
 
 import (

@@ -1,7 +1,7 @@
 // Resolve a package closure from an Alpine repository and download its .apk files.
 //
-//	fetch apks --branch NAME [--key FILE...] [--repos main,community] [--arch x86_64]
-//	           [--mirror URL] [--cache DIR] [--no-base] --out DIR PACKAGE...
+//	exclave-fetch apks --branch NAME [--key FILE...] [--repos main,community] [--arch x86_64]
+//	                   [--mirror URL] [--cache DIR] [--no-base] --out DIR PACKAGE...
 //
 // The fetcher reads each repository's APKINDEX and follows the `D:` dependencies from the
 // requested packages, adding the base set (alpine-baselayout, busybox) unless --no-base is given.
@@ -10,14 +10,17 @@
 // repositories list a package, the first repository given wins.
 //
 // Each APKINDEX is checked against the key its signature names, as apk checks it against
-// /etc/apk/keys: a --key is a PEM public key whose file name is the key's, such as
-// alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub from https://alpinelinux.org/keys/, and the
+// /etc/apk/keys. The keys are Alpine's, which this program carries, unless --key gives others. A
+// --key is a PEM public key whose file name is the key's, such as
+// alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub from https://alpinelinux.org/keys/. The
 // signature is RSA over the index's bytes (SHA-1 for the signatures Alpine makes, which the
-// design records). Each package is then checked against the checksum its index records (the
-// SHA-1 apk-tools uses), and its data against the datahash in its .PKGINFO, so the chain from
-// the key to every file is checked and the mirror is trusted for nothing but availability.
-// Package files are cached under the SHA-1 of their control sections, whatever mirror served
-// them; APKINDEX is fetched on every run.
+// design records).
+//
+// Each package is then checked against the checksum its index records (the SHA-1 apk-tools
+// uses), and its data against the datahash in its .PKGINFO. The chain from the key to every file
+// is checked, and the mirror is trusted for nothing but availability. Package files are cached
+// under the SHA-1 of their control sections, whatever mirror served them. APKINDEX is fetched on
+// every run.
 
 package fetch
 
@@ -98,7 +101,7 @@ func signaturesOnly(plain []byte) bool {
 
 // signedIndex returns the index archive's bytes after its signature, once that verifies. The
 // archive's first gzip member holds the signature, .SIGN.RSA*.KEYNAME, over every byte that
-// follows it; the key is the one of that name among those given.
+// follows it. The key is the one of that name among the repository's keys, given or carried.
 func (r *apkRepo) signedIndex(u string) ([]byte, error) {
 	data, err := r.cache.get(u)
 	if err != nil {
@@ -221,8 +224,8 @@ func (r *apkRepo) loadIndex() error {
 }
 
 // add indexes one stanza under its name and under each name it provides, with the version it
-// provides where it gives one; false for a stanza without a name or a version, and for a package
-// an earlier repository listed, which is the one used.
+// provides where it gives one. It returns false for a stanza without a name or a version, and for
+// a package an earlier repository listed, which is the one used.
 func (r *apkRepo) add(st stanza) (bool, error) {
 	if _, ok := r.index[st["P"]]; st["P"] == "" || st["V"] == "" || ok {
 		return false, nil
@@ -342,7 +345,7 @@ var datahashRe = regexp.MustCompile(`(?m)^datahash = ([0-9a-f]{64})$`)
 
 // download fetches one package into the cache, checks it the way apk does, and returns its file
 // name and the cache's file. The index's checksum is the SHA-1 of the control section, the gzip
-// member that holds .PKGINFO, and names the package: it is the cache's key. The datahash in
+// member that holds .PKGINFO. It names the package and is the cache's key. The datahash in
 // .PKGINFO is the SHA-256 of the compressed data member, as abuild computes it. The sections
 // before the control section may hold nothing but signatures, since unpack reads every section as
 // one archive: a member planted there would be extracted with no digest over it.

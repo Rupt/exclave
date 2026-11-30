@@ -1,13 +1,16 @@
-// The synthesis rules: what maintainer scripts would have made, as a table (DESIGN.md 10.1).
+// The synthesis rules, a table, make what maintainer scripts would have made (DESIGN.md 10.1).
 //
-// Each rule in rules is named, applies to a tree when its packages ask for it, says what it made
-// through the log, and returns whether it applied; synthesise runs them in order and logs the
-// names of those that did. A new effect of a maintainer script is a new rule here, never an
-// option, and nothing here runs a script. What the rules do not make is reported by notes: each
-// package's trigger interests, the paths whose caches and indexes a maintainer script would have
-// built, are read from the package (dpkg's `triggers` file, apk's `triggers` field) and named
-// against the interests table, and a postinst that calls `update-alternatives` in a form the
-// alternatives rule cannot read is noted too.
+// Each rule in rules has a name and applies to a tree when its packages ask for it. It logs what it
+// made and returns whether it applied. synthesise runs the rules in order and logs the names of
+// those that applied. A new effect of a maintainer script is a new rule here, never an option, and
+// nothing here runs a script.
+//
+// Notes report what the rules do not make:
+//
+//   - each package's trigger interests, the paths whose caches and indexes a maintainer script
+//     would have built, read from the package (dpkg's `triggers` file, apk's `triggers` field)
+//     and named against the interests table;
+//   - a postinst that calls `update-alternatives` in a form the alternatives rule cannot read.
 
 package unpack
 
@@ -65,9 +68,9 @@ func link(r *root.Root, at, target string, log logger, replace bool) (bool, erro
 	return true, nil
 }
 
-// linkRelative makes the link at `at` to `target`, both absolute tree paths, with a relative text, so that a
-// link run from outside the exclave stays in the tree and reaches the wrapper there rather than a host file
-// of the same name (13 item 37); inside, a relative link resolves in virtual space the same way.
+// linkRelative makes the link at `at` to `target`, both absolute tree paths, with a relative text. Run from
+// outside the exclave, such a link stays in the tree and reaches the wrapper there rather than a host file of
+// the same name (13 item 37). Inside, a relative link resolves in virtual space the same way.
 func linkRelative(r *root.Root, at, target string, log logger, replace bool) (bool, error) {
 	text, err := filepath.Rel(filepath.Dir(at), target)
 	if err != nil {
@@ -89,20 +92,20 @@ var (
 	doRe    = regexp.MustCompile(`\b(?:do|done)\b`)
 )
 
-// unrolledMax bounds the text unrollLoops makes, and unrollsMax the loops it unrolls, each of which
-// scans the text again: nested loops multiply, and eight of ten words in a kilobyte of script
-// would unroll to a hundred million copies. The largest real postinst unrolls a few loops to a
-// few kilobytes.
+// unrolledMax bounds the text unrollLoops makes, and unrollsMax the loops it unrolls. Each unrolled
+// loop scans the text again, and nested loops multiply: eight of ten words in a kilobyte of script
+// would unroll to a hundred million copies. The largest real postinst unrolls a few loops to a few
+// kilobytes.
 const (
 	unrolledMax = 1 << 20
 	unrollsMax  = 1024
 )
 
-// unrollLoops repeats the body of every `for VAR in WORDS; do ... done` whose words are literal,
-// once per word with $VAR and ${VAR} replaced by it, outermost first, as the shell would run it;
-// a loop over anything else, a variable, a glob or a command's output, is left as it is.
-// ImageMagick's postinst installs its alternatives in such a loop over its programs' names.
-// ok is false when the text would grow past unrolledMax or take more than unrollsMax loops.
+// unrollLoops repeats the body of every `for VAR in WORDS; do ... done` whose words are literal, once
+// per word, with $VAR and ${VAR} replaced by the word. It goes outermost first, as the shell would run
+// the loops. A loop over anything else (a variable, a glob or a command's output) is left as it is.
+// ImageMagick's postinst installs its alternatives in such a loop over its programs' names. ok is
+// false when the text would grow past unrolledMax or take more than unrollsMax loops.
 func unrollLoops(text string) (_ string, ok bool) {
 	for unrolls := 0; ; unrolls++ {
 		if unrolls > unrollsMax {
@@ -130,7 +133,7 @@ func unrollLoops(text string) (_ string, ok bool) {
 			body := text[m[1]:end]
 			name := text[m[2]:m[3]]
 			ref := regexp.MustCompile(`\$\{` + name + `\}|\$` + name + `\b`)
-			// the size the copies would have, each word in place of every reference, before any is made
+			// the copies' size, each word in place of every reference, counted before any copy is made
 			refs, size := len(ref.FindAllStringIndex(body, -1)), len(text)-(end+len("done")-m[0])
 			for _, w := range words {
 				if size += len(body) + 1 + refs*len(w); size > unrolledMax {
@@ -152,8 +155,8 @@ func unrollLoops(text string) (_ string, ok bool) {
 	}
 }
 
-// postinstText is a package's postinst as the rules read it: continued lines joined, and loops over
-// literal words unrolled; a script that would unroll past unrolledMax is refused.
+// postinstText is a package's postinst as the rules read it, with continued lines joined and loops
+// over literal words unrolled. A script that would unroll past unrolledMax or unrollsMax is refused.
 func postinstText(pkg *Package) (string, error) {
 	scripts := pkg.Scripts
 	text, ok := unrollLoops(strings.ReplaceAll(scripts["postinst"], "\\\n", " "))
@@ -172,7 +175,8 @@ type alternative struct {
 	slaves   [][3]string // (link, name, target)
 }
 
-// less orders alternatives as Python orders the tuples (priority, link, target, slaves).
+// less orders alternatives by (priority, link, target, slaves) element by element, the priority as
+// a number, a slave list that is a prefix of the other first.
 func (a alternative) less(b alternative) bool {
 	if c := reader.CmpNum(a.priority, b.priority); c != 0 {
 		return c < 0
@@ -194,8 +198,8 @@ func (a alternative) less(b alternative) bool {
 }
 
 // alternatives makes every `update-alternatives --install` line in a postinst, with its slaves.
-// The highest priority wins, unless a `--set` names a candidate. A loop over literal words is
-// unrolled first; a line the rule still cannot read, one built from other shell variables, is
+// The highest priority wins, unless a `--set` names a candidate. Loops over literal words are
+// unrolled first. A line the rule still cannot read, one built from other shell variables, is
 // noted, since its alternatives are not made. The links are relative (linkRelative).
 func alternatives(r *root.Root, packages []*Package, log logger) (bool, error) {
 	groups := map[string][]alternative{}
@@ -287,12 +291,12 @@ var (
 	jinfoToolRe = regexp.MustCompile(`(?m)^(?:jre|jdk|hl|jdkhl)\s+(\S+)\s+(/\S+)$`)
 )
 
-// javaJinfo makes Debian's JDKs' alternatives, those a /usr/lib/jvm/.*.jinfo file lists.
+// javaJinfo makes the alternatives of Debian's JDKs, those a /usr/lib/jvm/.*.jinfo file lists.
 //
-// The JDK's postinst makes them in a loop the alternatives rule cannot read; the file it ships
-// for update-java-alternatives names the JDK's priority and, a line each, every tool and its
-// path. Each tool's /usr/bin link goes through /etc/alternatives to the highest priority's path,
-// where nothing stands there already, relative (linkRelative).
+// The JDK's postinst makes them in a loop the alternatives rule cannot read. The file it ships for
+// update-java-alternatives names the JDK's priority and, a line each, every tool and its path. Each
+// tool's /usr/bin link goes through /etc/alternatives to the path of the highest priority, where
+// nothing stands already. The links are relative (linkRelative).
 func javaJinfo(r *root.Root, _ []*Package, log logger) (bool, error) {
 	type best struct{ prio, target string }
 	bests := map[string]best{}
@@ -341,10 +345,10 @@ func javaJinfo(r *root.Root, _ []*Package, log logger) (bool, error) {
 // ---------------------------------------------------------------- the other rules
 
 // busyboxApplets makes Alpine's busybox applet links, those its post-install makes from
-// /etc/busybox-paths.d: one path per line, each a link to /bin/busybox. The links are relative,
-// as the dash rule makes /usr/bin/sh, so that a link run from outside the exclave reaches the
-// wrapper in the tree and not a host file of the same name; inside, a relative link resolves in
-// virtual space the same way. A path is a member's: `..` and .real are refused.
+// /etc/busybox-paths.d: one path per line, each a link to /bin/busybox. The links are relative, as
+// the dash rule makes /usr/bin/sh. Run from outside the exclave, such a link reaches the wrapper in
+// the tree and not a host file of the same name. Inside, a relative link resolves in virtual space
+// the same way. A path is checked as a member's is: `..` and .real are refused.
 func busyboxApplets(r *root.Root, _ []*Package, log logger) (bool, error) {
 	bbd := "/etc/busybox-paths.d"
 	if !(r.IsDir(bbd) && r.IsFile("/bin/busybox")) {
@@ -378,14 +382,15 @@ func busyboxApplets(r *root.Root, _ []*Package, log logger) (bool, error) {
 // the command's prune keeps.
 const APKDatabase = "/lib/apk/db/installed"
 
-// apkDatabase writes apk's database of installed packages, APKDatabase, as apk-tools
-// writes it when it installs them: one record per package from its .PKGINFO, in the order of
-// the packages' names, each keyed by its control section's checksum (C:), and /etc/apk/world,
-// which apk reads with it. It is where an Alpine system records each package's licence, by name,
-// and its origin, the source package, since Alpine ships few licence texts (13 item 47), and where
-// SBOM and vulnerability scanners read an Alpine system's packages. The files a package owns (F:
-// and R:) are not recorded, since prune removes files. A database or a world the packages ship
-// already is left as it is.
+// apkDatabase writes apk's database of installed packages, APKDatabase, as apk-tools writes it when
+// it installs them: one record per package from its .PKGINFO, in the order of the packages' names,
+// each keyed by its control section's checksum (C:). It also writes /etc/apk/world, which apk reads
+// with the database.
+//
+// The database is where an Alpine system records each package's licence by name, and its origin
+// (the source package), since Alpine ships few licence texts (13 item 47). SBOM and vulnerability scanners
+// read an Alpine system's packages there. The files a package owns (F: and R:) are not recorded,
+// since prune removes files. A database or a world the packages ship already is left as it is.
 func apkDatabase(r *root.Root, packages []*Package, log logger) (bool, error) {
 	var apks []*Package
 	for _, p := range packages {
@@ -432,8 +437,8 @@ func apkDatabase(r *root.Root, packages []*Package, log logger) (bool, error) {
 	if err := r.WriteBytes(db, []byte(b.String()), 0o644); err != nil {
 		return false, err
 	}
-	// the packages asked for, which apk reads with its database: every package, since a closure
-	// does not say which of them were asked for
+	// the packages asked for, which apk reads with its database. It names every package, since a
+	// closure does not say which were asked for.
 	if !r.Lexists("/etc/apk/world") {
 		if err := r.Makedirs("etc/apk"); err != nil {
 			return false, err
@@ -448,11 +453,12 @@ func apkDatabase(r *root.Root, packages []*Package, log logger) (bool, error) {
 
 var debFieldRe = regexp.MustCompile(`^([!-9;-~][!-9;-~]*):`)
 
-// statusStanza is a .deb's control file as dpkg's database records the package once configured:
-// the file's fields as they stand, its Status, `install ok installed`, after the Package field.
-// dpkg puts the fields in its own order when it rewrites the database, and dpkg-query reads them
-// in any. A control file that is not one stanza of fields, one that repeats a field, its name's
-// case aside, as dpkg refuses, or one that carries a Status or no Package, is refused.
+// statusStanza is a .deb's control file as dpkg's database records the package once configured: the
+// file's fields as they stand, with the Status `install ok installed` after the Package field. dpkg
+// puts the fields in its own order when it rewrites the database, and dpkg-query reads them in any.
+//
+// statusStanza refuses a control file that is not one stanza of fields, one that repeats a field in
+// any case of its name (as dpkg refuses), and one that carries a Status or no Package.
 func statusStanza(control string) (string, error) {
 	text := strings.TrimRight(strings.ReplaceAll(control, "\r\n", "\n"), "\n")
 	seen := map[string]bool{}
@@ -489,13 +495,15 @@ func statusStanza(control string) (string, error) {
 	return b.String(), nil
 }
 
-// dpkgDatabase writes dpkg's database of installed packages, /var/lib/dpkg/status, as dpkg writes
-// it once it has configured them: each package's control file with its Status (statusStanza), in
-// the order of the packages' names. dpkg-query reads it, and through it the scripts that ask
-// whether a package is configured before they act, as TeX's update-language does, and so do SBOM
-// and vulnerability scanners. The files a package owns and its conffiles' checksums are not
-// recorded, since prune removes files and nothing here is configured twice. A database the
-// packages ship already is left as it is; a control file statusStanza refuses is refused.
+// dpkgDatabase writes dpkg's database of installed packages, /var/lib/dpkg/status, as dpkg writes it
+// once it has configured them: each package's control file with its Status (statusStanza), in the
+// order of the packages' names.
+//
+// dpkg-query reads the database, and through it the scripts that ask whether a package is configured
+// before they act, as TeX's update-language does. SBOM and vulnerability scanners read it too. The
+// files a package owns and its conffiles' checksums are not recorded, since prune removes files and
+// nothing here is configured twice. A database the packages ship already is left as it is. A control
+// file statusStanza refuses is refused.
 func dpkgDatabase(r *root.Root, packages []*Package, log logger) (bool, error) {
 	var debs []*Package
 	for _, p := range packages {
@@ -526,9 +534,9 @@ func dpkgDatabase(r *root.Root, packages []*Package, log logger) (bool, error) {
 	return true, nil
 }
 
-// sbinMerge does what Fedora 42's filesystem does in its %posttrans: it replaces /usr/sbin and
-// /usr/local/sbin by a link to bin when every entry there is a link ../bin/<name>; the script says
-// so in Lua, and this is its effect.
+// sbinMerge does what Fedora 42's filesystem does in its %posttrans. It replaces /usr/sbin and
+// /usr/local/sbin with a link to bin when every entry there is a link ../bin/<name>. The script is
+// Lua, and this rule makes its effect.
 func sbinMerge(r *root.Root, packages []*Package, log logger) (bool, error) {
 	made := false
 	for _, pkg := range packages {
@@ -588,8 +596,8 @@ func dashSh(r *root.Root, packages []*Package, log logger) (bool, error) {
 }
 
 // caCertificates makes Debian's ca-certificates bundle, /etc/ssl/certs/ca-certificates.crt, as
-// update-ca-certificates concatenates it: each enabled certificate (enabledCertificates) in their
-// order, a newline added to one that lacks its last.
+// update-ca-certificates concatenates it: each enabled certificate (enabledCertificates) in order,
+// with a newline added to one that lacks its last.
 func caCertificates(r *root.Root, packages []*Package, log logger) (bool, error) {
 	if !names(packages)["ca-certificates"] {
 		return false, nil
@@ -620,11 +628,13 @@ func caCertificates(r *root.Root, packages []*Package, log logger) (bool, error)
 }
 
 // enabledCertificates are the certificates update-ca-certificates links into /etc/ssl/certs and
-// concatenates into the bundle, by virtual path and in its order: those /etc/ca-certificates.conf
-// enables, in the order it lists them, or, where there is none, every .crt under
-// /usr/share/ca-certificates, which the package's postinst enables on a first install (debconf's
-// default trusts every certificate it offers), in the order of their paths' bytes; then every .crt
-// under /usr/local/share/ca-certificates, in that order too.
+// concatenates into the bundle, by virtual path and in its order:
+//
+//   - those /etc/ca-certificates.conf enables, in the order it lists them;
+//   - where there is no such file, every .crt under /usr/share/ca-certificates, in the order of
+//     their paths' bytes, since the package's postinst enables them all on a first install
+//     (debconf's default trusts every certificate it offers);
+//   - then every .crt under /usr/local/share/ca-certificates, in that order too.
 func enabledCertificates(r *root.Root) ([]string, error) {
 	var certs []string
 	find := func(top string) {
@@ -673,17 +683,20 @@ func enabledCertificates(r *root.Root) ([]string, error) {
 // ca-certificates-java takes for its alias.
 var pemAlias = strings.NewReplacer(" ", "_", "(", "=", ")", "=", ",", "_")
 
-// javaCacerts makes the Java keystore ca-certificates-java's postinst makes on a first install,
-// /etc/ssl/certs/java/cacerts, which a Debian JDK's lib/security/cacerts links to and without
-// which Java trusts no authority: a JKS keystore of each enabled certificate (enabledCertificates)
-// as a trusted entry under the alias "debian:NAME.pem", NAME the certificate's file name as
-// update-ca-certificates spells it, the first certificate of each file (firstCertificate), with
-// the store password the package's default, "changeit". A file without a certificate, or whose
-// name a keystore cannot hold, is passed over with a note, as the package's program passes over
-// one it cannot read, since one entry Java cannot read makes it refuse the keystore; of two files
-// with one alias the later wins, as update-ca-certificates' ln -sf leaves the link. An entry's
-// date is the epoch, so the tree is the same on every run, and the entries are in their aliases'
-// order.
+// javaCacerts makes the Java keystore that ca-certificates-java's postinst makes on a first install,
+// /etc/ssl/certs/java/cacerts. A Debian JDK's lib/security/cacerts links to it, and without it Java
+// trusts no authority.
+//
+// The keystore is JKS, with the package's default store password, "changeit". It holds each enabled
+// certificate (enabledCertificates) as a trusted entry under the alias "debian:NAME.pem", NAME the
+// certificate's file name as update-ca-certificates spells it. An entry is the first certificate of
+// its file (firstCertificate). The entries are in their aliases' order and each is dated the epoch,
+// so the tree is the same on every run.
+//
+// A file without a certificate, or whose name a keystore cannot hold, is passed over with a note, as
+// the package's program passes over one it cannot read, since one entry Java cannot read makes it
+// refuse the keystore. Of two files with one alias the later wins, as update-ca-certificates' ln -sf leaves
+// the link.
 func javaCacerts(r *root.Root, packages []*Package, log logger) (bool, error) {
 	store := "/etc/ssl/certs/java/cacerts"
 	if !names(packages)["ca-certificates-java"] || r.Lexists(store) {
@@ -758,11 +771,11 @@ func javaCacerts(r *root.Root, packages []*Package, log logger) (bool, error) {
 	return true, nil
 }
 
-// firstCertificate is the DER of the first certificate in a file as Java's CertificateFactory
-// reads one, the first PEM block of type CERTIFICATE or, with none, the file itself as DER; nil
-// where that is not an X.509 certificate's structure: a SEQUENCE of a SEQUENCE, a SEQUENCE and a
-// BIT STRING, nothing after it. Only the structure is checked, since Go's parser refuses
-// certificates Java's accepts, and one entry Java cannot read makes it refuse the whole keystore.
+// firstCertificate is the DER of the first certificate in a file, as Java's CertificateFactory reads
+// one: the first PEM block of type CERTIFICATE or, with none, the file itself as DER. It is nil where
+// that is not an X.509 certificate's structure, a SEQUENCE of a SEQUENCE, a SEQUENCE and a BIT STRING,
+// with nothing after the certificate. Only the structure is checked, since Go's parser refuses certificates that
+// Java's accepts, and one entry Java cannot read makes it refuse the whole keystore.
 func firstCertificate(data []byte) []byte {
 	der := data
 	if bytes.Contains(data, []byte("-----BEGIN")) {
@@ -812,10 +825,10 @@ func modifiedUTF8(s string) []byte {
 
 var pemRe = regexp.MustCompile(`(?s)-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----`)
 
-// caTrust makes Fedora's and RHEL's ca-certificates bundle, which update-ca-trust extracts in
-// %post. The consumers' paths are links to /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem,
-// extracted from the p11-kit trust source; the CA anchors trusted there are concatenated the same
-// way. The bundle is an identity file (8.4): the host's where it has one.
+// caTrust makes Fedora's and RHEL's ca-certificates bundle, which update-ca-trust extracts in %post.
+// The consumers' paths are links to /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem, which
+// update-ca-trust extracts from the p11-kit trust source. The rule concatenates the CA anchors
+// trusted there the same way. The bundle is an identity file (8.4): the host's where it has one.
 func caTrust(r *root.Root, _ []*Package, log logger) (bool, error) {
 	extracted := "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
 	var sources []string
@@ -918,9 +931,9 @@ func basePasswd(r *root.Root, packages []*Package, log logger) (bool, error) {
 
 // ldconfigRule writes ld.so.cache as the exclave's own static ldconfig would write it, without
 // running it. Package ldcache reads the tree as ldconfig reads it, so a tree of any architecture
-// gets its cache here, before wrapping, so that the cache never indexes the launcher; Fedora 42
-// has merged sbin into bin. The aux-cache is removed, since it records inodes and mtimes: never
-// reproducible, never needed.
+// gets its cache here. The rule runs before wrapping, so that the cache never indexes the launcher.
+// FindLdconfig looks in /usr/bin too, since Fedora 42 has merged sbin into bin. The aux-cache is
+// removed, since it records inodes and mtimes: it is never reproducible and never needed.
 func ldconfigRule(r *root.Root, packages []*Package, log logger) (bool, error) {
 	ld := ldcache.FindLdconfig(r)
 	if ld == "" {
@@ -947,10 +960,10 @@ func ldconfigRule(r *root.Root, packages []*Package, log logger) (bool, error) {
 }
 
 // shells writes /etc/shells as debianutils' update-shells writes it on a fresh system, from its
-// template and the shells.d files packages ship, which its trigger reads: the template's lines,
-// then each listed shell, and its spelling with the directory resolved in the tree where that
-// differs (/bin/bash and /usr/bin/bash on a merged /usr), that the template does not list. A tree
-// that ships /etc/shells keeps it.
+// template and the shells.d files packages ship, which its trigger reads. It writes the template's
+// lines, then each listed shell the template does not list. A shell is listed also with its
+// directory resolved in the tree, where that differs (/bin/bash and /usr/bin/bash on a merged /usr).
+// A tree that ships /etc/shells keeps it.
 func shells(r *root.Root, _ []*Package, log logger) (bool, error) {
 	const template, dir, target = "/usr/share/debianutils/shells", "/usr/share/debianutils/shells.d", "/etc/shells"
 	if !r.IsFile(template) || r.Lexists(target) {
@@ -1039,8 +1052,8 @@ func expand(word string, vars map[string]string) string {
 
 var keywordRe = regexp.MustCompile(`^\s*(?:(?:then|else|do|\{)\s+)+`)
 
-// commands splits a script into its simple commands as far as the rule reads them: at each line's
-// end and at each semicolon, a then, else, do or brace before a command dropped, so that a
+// commands splits a script into its simple commands, as far as the rule reads them: at each line's
+// end and at each semicolon. A then, else, do or brace before a command is dropped, so that a
 // one-line if is read as its branches. A semicolon in a quoted word splits it too.
 func commands(text string) []string {
 	var out []string
@@ -1055,14 +1068,18 @@ func commands(text string) []string {
 // ucfInstall is one configuration file a postinst installs with ucf: its source and destination.
 type ucfInstall struct{ src, dest string }
 
-// readUcf reads a postinst's `ucf SOURCE DEST` lines as the shell would run them as far as literal
-// words go: variables assigned literal words substituted (loops are unrolled before), and a file
-// filled from a template by `cat TEMPLATE > FILE` or `cp TEMPLATE FILE` taken for the template. A
+// readUcf reads a postinst's `ucf SOURCE DEST` lines as the shell would run them, as far as literal
+// words go. Variables assigned literal words are substituted (loops are unrolled before). A file
+// filled from a template by `cat TEMPLATE > FILE` or `cp TEMPLATE FILE` is taken for the template. A
 // trailing `|| true` or redirection to /dev/null is passed over. Neither an if's nor a case's
 // branches are evaluated: every branch is read, and where two lines name one destination the first
-// wins. notes say what the rule cannot read: a ucf line built from other shell variables or of
-// another form, a second line for one destination, and a template file edited after it was filled,
-// which is installed without the edit.
+// wins.
+//
+// notes say what the rule cannot read:
+//
+//   - a ucf line built from other shell variables, or of another form;
+//   - a second line for one destination;
+//   - a template file edited after it was filled, which is installed without the edit.
 func readUcf(text string) (installs []ucfInstall, notes []string) {
 	vars := map[string]string{}
 	filled := map[string]string{} // a variable naming a file, and the template it was filled from
@@ -1090,8 +1107,8 @@ func readUcf(text string) (installs []ucfInstall, notes []string) {
 			continue
 		}
 		if !ucfCallRe.MatchString(line) {
-			// any other line naming a filled file may edit it, as R's sed of its Renviron does, but for
-			// those that change only its mode or remove it
+			// any other line naming a filled file may edit it, as R's sed of its Renviron does. A line
+			// that only changes its mode or owner, or removes it, does not.
 			if w := strings.Fields(line); len(w) > 0 && (w[0] == "chmod" || w[0] == "chown" || w[0] == "rm") {
 				continue
 			}
@@ -1144,11 +1161,11 @@ func readUcf(text string) (installs []ucfInstall, notes []string) {
 	return installs, notes
 }
 
-// ucfFiles installs the configuration files a postinst installs with `ucf SOURCE DEST`, which
-// copies a template the package ships to a path under /etc that no package ships: R's Renviron,
-// PHP's php.ini and the ini files of its modules, as readUcf reads them, the first line for a
-// destination winning, since no condition is evaluated. A DEST that stands already is left; one
-// whose source the tree lacks is noted, as is what readUcf cannot read.
+// ucfFiles installs the configuration files a postinst installs with `ucf SOURCE DEST`. ucf copies a
+// template the package ships to a path under /etc that no package ships: R's Renviron, PHP's php.ini
+// and the ini files of its modules. The lines are as readUcf reads them, the first for a destination
+// winning, since no condition is evaluated. A DEST that stands already is left. One whose source the
+// tree lacks is noted, as is what readUcf cannot read.
 func ucfFiles(r *root.Root, packages []*Package, log logger) (bool, error) {
 	made := false
 	for _, pkg := range packages {
@@ -1188,10 +1205,11 @@ func ucfFiles(r *root.Root, packages []*Package, log logger) (bool, error) {
 var phpPrioRe = regexp.MustCompile(`(?m)^;\s*priority\s*=\s*([0-9]+)\s*$`)
 
 // phpModules enables Debian's PHP modules as phpenmod does for each package's postinst, which
-// enables every module it installs in every SAPI: for each ini file in /etc/php/VERSION/mods-
-// available, a link PRIORITY-MODULE.ini to it in every /etc/php/VERSION/SAPI/conf.d, the
-// priority from the file's `; priority=` line, 20 without one. Without them PHP loads none of
-// the modules its packages ship as shared objects, ctype, iconv, phar and tokenizer among them.
+// enables every module it installs in every SAPI. For each ini file in
+// /etc/php/VERSION/mods-available, it makes a link PRIORITY-MODULE.ini to it in every
+// /etc/php/VERSION/SAPI/conf.d. The priority comes from the file's `; priority=` line, 20 without
+// one. Without the links PHP loads none of the modules its packages ship as shared objects, ctype,
+// iconv, phar and tokenizer among them.
 func phpModules(r *root.Root, _ []*Package, log logger) (bool, error) {
 	made := false
 	if !r.IsDir("/etc/php") {
@@ -1257,9 +1275,9 @@ var rules = []rule{
 }
 
 // synthesise makes what the packages' maintainer scripts would have made, without running them
-// (10.1). The rules are the table above, run in order, each logging what it made; the names of
-// those that applied are logged last. Runs before wrapping, so that the tree's own ldconfig can
-// run unwrapped. Every path a rule reads or writes resolves with the tree as its root.
+// (10.1). It runs the rules of the table above in order, each logging what it made, then logs the
+// names of those that applied. It runs before wrapping, so that ld.so.cache never indexes the
+// launcher. Every path a rule reads or writes resolves with the tree as its root.
 func synthesise(rootPath string, packages []*Package, log logger) error {
 	r, err := root.Open(rootPath)
 	if err != nil {
@@ -1286,8 +1304,6 @@ func synthesise(rootPath string, packages []*Package, log logger) error {
 
 // ---------------------------------------------------------------- what the rules do not make
 
-// interests are the trigger interests, matched by the longest pattern: what a maintainer script
-// would have built there and the tree lacks; "" for what nothing needs, or what a rule makes.
 // texNote is the note for what TeX's triggers would have built.
 const texNote = "TeX's file index and formats are not generated (mktexlsr, fmtutil); exclave caches makes them"
 
@@ -1298,6 +1314,9 @@ const (
 	pixbufNote = "gdk-pixbuf's loader cache is not generated (loaders.cache); exclave caches makes it"
 )
 
+// interests are the trigger interests, each with what a maintainer script would have built there
+// and the tree lacks. A path takes the note of its longest matching pattern. The note is "" for what
+// nothing needs, or what a rule makes.
 var interests = [][2]string{
 	{"/usr/lib/python3*", "Python bytecode: __pycache__ is not generated, so Python compiles each module on import; " +
 		"exclave caches makes it"},
@@ -1342,8 +1361,8 @@ var interests = [][2]string{
 	{"/usr/lib/*/pkgconfig", ""},
 }
 
-// notes is what the packages' trigger interests say the tree lacks, one line each, and whether
-// exclave caches makes any of it, as its note then says.
+// notes returns a line for each trigger interest the tree lacks, and whether exclave caches makes
+// any of it, as such a line then says.
 func notes(packages []*Package) ([]string, bool, error) {
 	var out []string
 	caches := false

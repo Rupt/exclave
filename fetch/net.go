@@ -24,10 +24,11 @@ import (
 	"time"
 )
 
-// One fetch of a URL, retried where the failure is the network's rather than the server's
-// answer: a connection refused or reset, a timeout, or a 5xx or 429 reply is tried again after a
-// wait that doubles, four tries in all, since a mirror answers the same request a moment later;
-// a 4xx reply is the answer and returned at once. Each retry is logged.
+// tries and firstWait govern how one fetch of a URL is retried where the failure is the network's
+// rather than the server's answer. A connection refused or reset, a timeout, or a 5xx or 429 reply
+// is tried again after a wait that doubles, four tries in all, since a mirror answers the same
+// request a moment later. Any other reply, such as a 4xx, is the answer and is returned at once.
+// Each retry is logged.
 const (
 	tries     = 4
 	firstWait = 2 * time.Second
@@ -80,7 +81,7 @@ func newCache(dir string, timeout time.Duration, trim int) (*cache, error) {
 	return &cache{dir: dir, timeout: timeout, trim: trim, client: &http.Client{Transport: transport}}, nil
 }
 
-// path returns the cache file for url.
+// path returns u's cache file.
 func (c *cache) path(u string) string {
 	name := unsafeRe.ReplaceAllString(u, "_")
 	if c.trim > 0 && len(name) > c.trim {
@@ -89,15 +90,15 @@ func (c *cache) path(u string) string {
 	return filepath.Join(c.dir, name)
 }
 
-// fetch returns the body at u, read whole, with the retries the module describes.
+// fetch returns the body at u, read whole, with the retries described at tries.
 func (c *cache) fetch(u string) ([]byte, error) {
 	var buf bytes.Buffer
 	err := c.fetchInto(u, &buf, func() error { buf.Reset(); return nil })
 	return buf.Bytes(), err
 }
 
-// fetchInto writes the body at u to w as it arrives, with the retries the module describes;
-// reset empties w before each try.
+// fetchInto writes the body at u to w as it arrives, with the retries described at tries. reset
+// empties w before each try.
 func (c *cache) fetchInto(u string, w io.Writer, reset func() error) error {
 	parsed, err := url.Parse(u)
 	if err != nil {
@@ -181,8 +182,8 @@ func sha256hex(data []byte) string {
 }
 
 // get returns a mutable file, one whose content can change at the same URL, such as a signed
-// index: fetched every time unless the mirror is a snapshot, which never changes, and then kept
-// by its URL. A file a signed index names by its digest is getVerified's.
+// index. It is fetched every time, unless the mirror is a snapshot, which never changes. A
+// snapshot's file is kept by its URL. A file a signed index names by its digest is getVerified's.
 func (c *cache) get(u string) ([]byte, error) {
 	path := c.path(u)
 	keep := c.snapshot
@@ -212,8 +213,8 @@ func (c *cache) get(u string) ([]byte, error) {
 
 // A file a signed index names by its digest is kept under the cache as KIND/DIGEST, whatever
 // mirror, snapshot or URL served it, so that another mirror of the same file is a hit. It is
-// streamed to a file as it arrives and hashed, kept only once it is the file the index names, and
-// checked again every time it is used, so a file damaged in the cache is fetched again.
+// streamed to a file as it arrives, then hashed, and kept only once it is the file the index names.
+// It is checked again every time it is used, so a file damaged in the cache is fetched again.
 
 var digestRe = regexp.MustCompile(`^[0-9a-f]{32,128}$`)
 
@@ -237,7 +238,7 @@ const (
 )
 
 // checkFile reports whether the file at p has the digest want under newHash and, unless size is
-// negative, that many bytes; the digest is checked first.
+// negative, that many bytes. The digest is checked first.
 func checkFile(p string, newHash func() hash.Hash, want string, size int64) error {
 	f, err := os.Open(p)
 	if err != nil {
@@ -293,9 +294,8 @@ func (c *cache) getVerified(u, path string, verify func(string) error) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// eachAtOnce runs job(i) for every i below n, a few at a time, and returns each one's error
-// by its i, so that the caller reports the first failure in its own order, as one job after
-// another would.
+// eachAtOnce runs job(i) for every i below n, a few at a time, and returns each one's error by its
+// i. The caller then reports the first failure in its own order, as one job after another would.
 func eachAtOnce(n int, job func(int) error) []error {
 	// enough to overlap a mirror's latency and the hashing, few enough to load neither a mirror nor
 	// the machine
@@ -328,7 +328,7 @@ type fetched struct {
 }
 
 // fill downloads n packages, a few at once, each by download, and places them in out in their
-// order; the first that fails, in that order, is the error.
+// order. The first that fails, in that order, is the error.
 func fill(out string, n int, download func(i int) (fetched, error)) error {
 	if err := os.MkdirAll(out, 0o777); err != nil {
 		return err
@@ -350,8 +350,8 @@ func fill(out string, n int, download func(i int) (fetched, error)) error {
 	return nil
 }
 
-// place puts the cache's file src at dst, a hard link where the filesystem allows it; a copy is
-// checked again by verify, since it is not the file verified.
+// place puts the cache's file src at dst, a hard link where the filesystem allows it. verify checks
+// a copy again, since it is not the file verified.
 func place(src, dst string, verify func(string) error) error {
 	if err := linkOrCopy(src, dst); err != nil {
 		return err
@@ -411,9 +411,9 @@ func linkOrCopy(src, dst string) error {
 }
 
 // cacheIn is the directory a fetcher keeps files in: dir when one is given, else a directory of its
-// own inside out, removed by done, so that a fetch without --cache keeps nothing outside out and its
-// packages are still hard-linked into place. An out the fetch made and left empty, as a refusal
-// leaves it, is removed too. A signal ends the fetch through run, so done runs then as well.
+// own inside out, which done removes. A fetch without --cache then keeps nothing outside out, and
+// its packages are still hard-linked into place. done also removes an out the fetch made and left
+// empty, as a refusal leaves it. A signal ends the fetch through run, so done runs then as well.
 func cacheIn(dir, out string) (string, func(), error) {
 	if dir != "" {
 		return dir, func() {}, nil
@@ -442,15 +442,14 @@ func lexists(path string) bool {
 
 // ---------------------------------------------------------------- ending by a signal
 
-// run is the fetch's context, cancelled by a signal that ends it: downloads in flight stop, no
-// retry waits and no job starts, and the fetch returns through its own cleanup before the signal
-// ends the process (watchSignals).
+// run is the fetch's context, cancelled by a signal that ends it. Downloads in flight stop, no
+// retry waits and no job starts. The fetch returns through its own cleanup before the signal ends
+// the process (watchSignals).
 var run = context.Background()
 
-// watchSignals cancels run on SIGINT, SIGTERM or SIGHUP, but for those the process was started
-// ignoring, which stay ignored. Its result, called once the fetch has returned, ends the process by
-// the signal that came, if one did, with the signal's default action, so that the exit says what
-// ended it.
+// watchSignals cancels run on SIGINT, SIGTERM or SIGHUP, except those the process was started
+// ignoring, which stay ignored. Its result is called once the fetch has returned. If a signal came,
+// the result ends the process by that signal's default action, so that the exit says what ended it.
 func watchSignals() func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	run = ctx

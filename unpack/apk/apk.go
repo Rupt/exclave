@@ -18,7 +18,7 @@
 //     tree (DESIGN.md 13 item 37).
 //   - musl's loader reads no ld.so.cache, so the tool's static check asks for none.
 //   - A package's licence is recorded by name in .PKGINFO, which unpack copies into apk's
-//     database, /lib/apk/db/installed; Alpine ships few licence texts, in some `-doc` packages.
+//     database, /lib/apk/db/installed. Alpine ships few licence texts, in some `-doc` packages.
 package apk
 
 import (
@@ -78,9 +78,9 @@ func open(p string, data bool) (*reader.Tar, error) {
 	return reader.NewTar(stream, f, label, keep), nil
 }
 
-// counting reads a file through a buffer one byte at a time if asked, counting the bytes it has
-// handed out, so that a gzip reader on it, which reads a flate.Reader no further than it needs,
-// leaves the count at the end of the member it read.
+// counting reads a file through a buffer, one byte at a time if asked, and counts the bytes it has
+// handed out. A gzip reader on it reads a flate.Reader no further than it needs, so the count
+// stays at the end of the member it read.
 type counting struct {
 	r *bufio.Reader
 	n int64
@@ -104,8 +104,8 @@ func (c *counting) ReadByte() (byte, error) {
 // small, and the data section's is not kept, only its end found.
 const PlainCap = 4 << 20
 
-// A Section is one gzip member of an apk: where it lies in the file, and its plaintext up to
-// PlainCap, which Whole says it does not pass.
+// Section is one gzip member of an apk: where it lies in the file, and its plaintext up to
+// PlainCap. Whole says the plaintext does not pass PlainCap.
 type Section struct {
 	Start, End int64
 	Plain      []byte
@@ -138,7 +138,8 @@ func section(c *counting) (Section, error) {
 var errShape = reader.Errorf("no control section before the data, or more than three sections")
 
 // head reads an apk's sections up to its control section, the one whose tar names .PKGINFO among
-// its first entries: at most one signature section, then it, whole. The data after it is not read.
+// its first entries: at most one signature section, then the control section, whole. The data
+// after it is not read.
 func head(c *counting) (signature *Section, control Section, err error) {
 	for {
 		s, err := section(c)
@@ -176,8 +177,8 @@ func Sections(r io.Reader) (signature *Section, control, data Section, err error
 }
 
 // ControlChecksum is the package's checksum as apk's index and its database record it: Q1 and the
-// base64 of the SHA-1 of the gzip member that holds .PKGINFO, the control section. The section
-// before it, the signature's, is read to find its end; the data after it is not read.
+// base64 of the SHA-1 of the gzip member that holds .PKGINFO, the control section. The signature
+// section before it is read to find its end. The data after it is not read.
 func ControlChecksum(p string) (string, error) {
 	f, err := os.Open(p)
 	if err != nil {
@@ -204,8 +205,8 @@ func (Format) OpenData(p string) (reader.Archive, error) {
 // Control returns the package's control fields and its install scripts by name.
 //
 // .PKGINFO's keys are given Debian's field names: pkgname is Package, depend is Depends, and so
-// on; noarch is spelt all. The control files are those before the first data member, as apk-tools
-// reads them; the data is read, and checked, by OpenData.
+// on. noarch is spelt all. The control files are those before the first data member, as apk-tools
+// reads them. OpenData reads and checks the data.
 func (Format) Control(p string) (map[string]string, map[string]string, error) {
 	fields, found := map[string]string{}, map[string]string{}
 	raw := map[string][]string{}
@@ -287,7 +288,8 @@ func (Format) Interests(fields, _ map[string]string) []string {
 	return strings.Fields(fields["Triggers"])
 }
 
-// a name is anything up to an operator: cmd:[ and so:libstdc++.so.6 are names
+// tokenRe reads one dependency item. A name is anything up to an operator: cmd:[ and
+// so:libstdc++.so.6 are names.
 var tokenRe = regexp.MustCompile(`^(!?)([^\s<>=~!][^\s<>=~]*?)(?:(<=|>=|><|<|>|=|~)(.+))?$`)
 
 // ParseDeps parses a depend or provides field into groups of one alternative each. For example,
@@ -314,8 +316,9 @@ func (Format) ParseDeps(field string) ([][]reader.Dep, error) { return ParseDeps
 
 // ------------------------------------------------------------ versions, as apk-tools orders them
 
-// A version is digit{.digit}...{letter}{_suffix{number}}...{~hash}{-r number}, read into tokens
-// as apk-tools' version.c reads it (its 3.0), and two versions compare token by token.
+// tokenKind is the kind of a version's token. A version is
+// digit{.digit}...{letter}{_suffix{number}}...{~hash}{-r number}, read into tokens as apk-tools'
+// version.c reads it (its 3.0). Two versions compare token by token.
 type tokenKind int
 
 const (
@@ -479,8 +482,8 @@ func (a token) cmp(b token) int {
 	return strings.Compare(a.value, b.value)
 }
 
-// compare returns -1, 0 or 1 as a sorts before, with or after b, in apk-tools' order; with fuzzy,
-// b that is a prefix of a, token for token, counts as equal.
+// compare returns -1, 0 or 1 as a sorts before, with or after b, in apk-tools' order. With fuzzy,
+// a b that is a prefix of a, token for token, counts as equal.
 func compare(a, b string, fuzzy bool) int {
 	var ta, tb tokens
 	ta.rest, tb.rest = a, b

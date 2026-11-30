@@ -1,6 +1,10 @@
-// The steps that make a tree from package files (DESIGN.md 10.1): extraction, synthesis of what
-// maintainer scripts would have made, the volatile directories stripped, the dependency report,
-// and the hashes file's pkg records.
+// The steps that make a tree from package files (DESIGN.md 10.1):
+//
+//   - extraction;
+//   - synthesis of what maintainer scripts would have made;
+//   - stripping the volatile directories;
+//   - the dependency report;
+//   - the hashes file's pkg records.
 
 package unpack
 
@@ -50,9 +54,10 @@ func refusing(err error) error {
 //
 // Paths resolve with the tree as their root (package root), so a symlink a package ships leads
 // nowhere outside it. A regular file shipped by two packages is an error unless one declares
-// Replaces on the other; the /lib and /usr/lib spellings of a path count as one. A renaming
-// diversion is refused but for those a package makes for itself (extractInto), and so is a file
-// that would leave the output's filesystem short of room. log gets one line per special file skipped.
+// Replaces on the other. The /lib and /usr/lib spellings of a path count as one. A renaming
+// diversion is refused, but for those a package makes for itself (extractInto). A file that would
+// leave the output's filesystem short of room is refused too. log gets one line per special file
+// skipped.
 func extract(rootPath string, packages []*Package, log logger) error {
 	if err := os.MkdirAll(rootPath, 0o777); err != nil {
 		return err
@@ -70,10 +75,10 @@ var (
 	divertPackageRe = regexp.MustCompile(`--package(?:\s+|=)(\S+)`)
 )
 
-// unreadDiversion is whether a dpkg-divert line diverts on behalf of the package name, with
-// --package, a path the rule cannot read, one built from shell variables. Such a diversion moves
-// aside other packages' files at the path for name's own, so where no other package of the set
-// ships a file name ships it has nothing to move, whatever the path.
+// unreadDiversion is whether a dpkg-divert line diverts a path the rule cannot read, one built
+// from shell variables, on behalf of the package name (its --package). Such a diversion moves
+// other packages' files at the path aside for name's own. Where no other package of the set ships
+// a file that name ships, it has nothing to move, whatever the path.
 func unreadDiversion(line, name string) bool {
 	m := divertPackageRe.FindStringSubmatch(line)
 	if m == nil || strings.Trim(m[1], `"'`) != name {
@@ -89,8 +94,8 @@ func unreadDiversion(line, name string) bool {
 type diversion struct{ pkg, to string }
 
 // literalDiversion reads `dpkg-divert --package NAME --rename --divert TO [--add] PATH` with both
-// paths literal and absolute, and returns PATH's /usr-merged spelling relative to the root and
-// TO relative to the root; ok is false for any other form.
+// paths literal and absolute. It returns PATH's /usr-merged spelling and TO, both relative to the
+// root. ok is false for any other form.
 func literalDiversion(line, name string) (key, to string, ok bool) {
 	fields := strings.Fields(line[strings.Index(line, "dpkg-divert"):])[1:]
 	var pkg, path string
@@ -128,20 +133,20 @@ func literalDiversion(line, name string) (key, to string, ok bool) {
 	return usrKey(key), to, true
 }
 
-// extractInto extracts into the open tree; owner, the package that owns each extracted path by
-// its /usr-merged spelling, is how a file shipped twice is told from one replaced.
+// extractInto extracts into the open tree. owner, the package that owns each extracted path by its
+// /usr-merged spelling, tells a file shipped twice from one replaced.
 func extractInto(r *root.Root, packages []*Package, log logger) error {
 	if err := r.Makedirs("usr"); err != nil {
 		return err
 	}
-	// A symlink one package ships at a path other packages ship files under, Fedora 42's
-	// usr/sbin -> bin, is made before anything is extracted, as the merged-usr links are, so that
-	// those files land where the link points whatever the order of the packages; a package's own
-	// files under its own link count too.
+	// A symlink that one package ships at a path under which other packages ship files, as Fedora
+	// 42's usr/sbin -> bin, is made before anything is extracted, as the merged-usr links are.
+	// Those files then land where the link points, whatever the order of the packages. A package's
+	// own files under its own link count too.
 	links := map[string]string{}
 	parents := map[string]bool{}
-	// the files' declared sizes: a set that cannot fit is refused before it is written, the free
-	// space asked once per package and whenever the total has grown by 64 MiB since it was asked
+	// the files' declared sizes: a set that cannot fit is refused before it is written. The free
+	// space is asked once per package and whenever the total has grown by 64 MiB since it was asked.
 	var total, asked int64
 	for i, sc := range scanAll(packages) {
 		pkg := packages[i]
@@ -219,13 +224,16 @@ func extractInto(r *root.Root, packages []*Package, log logger) error {
 	literal := map[string]diversion{} // a path's /usr-merged spelling, diverted by a package for itself
 	var hardlinks []pending
 	// 10.1 step 2: a diversion that renames a file changes where the tree must hold it, and dpkg's
-	// database is not reproduced here. Diversions with --no-rename, and the merged-usr and zutils
-	// transitions every noble closure carries, leave a fresh tree unchanged. One a package makes
-	// for itself of a literal path, as postgresql-common's of libpq-dev's pg_config, puts every
-	// other package's file at the path under the diverted name, whatever the order, as dpkg would;
-	// one of a path the rule cannot read, as vim-runtime's of vim-tiny's help files, is refused
-	// only where another package ships a file it ships too, which extractPackage finds. Every
-	// other renaming diversion is refused. The scripts are read before anything is extracted.
+	// database is not reproduced here. The scripts are read before anything is extracted.
+	//
+	//   - Diversions with --no-rename, and the merged-usr and zutils transitions every noble
+	//     closure carries, leave a fresh tree unchanged.
+	//   - One a package makes for itself of a literal path, as postgresql-common's of libpq-dev's
+	//     pg_config, puts every other package's file at the path under the diverted name, whatever
+	//     the order, as dpkg would.
+	//   - One of a path the rule cannot read, as vim-runtime's of vim-tiny's help files, is refused
+	//     only where another package ships a file it ships too, which extractPackage finds.
+	//   - Every other renaming diversion is refused.
 	for _, pkg := range packages {
 		name, scripts := pkg.Name, pkg.Scripts
 		for _, sname := range []string{"preinst", "postinst"} {
@@ -294,7 +302,7 @@ func extractInto(r *root.Root, packages []*Package, log logger) error {
 	return nil
 }
 
-// A scan is what the first pass reads of one package: each member's path, kind, size and link
+// scan is what the first pass reads of one package: each member's path, kind, size and link
 // target, in the archive's order, up to the first that cannot be read, and why.
 type scan struct {
 	members []scanned
@@ -307,9 +315,9 @@ type scanned struct {
 	size          int64
 }
 
-// scanAll scans every package on several goroutines, each package read whole by one, since
-// nothing is written meanwhile; extractInto takes the scans in the packages' order, so what it
-// makes of them, the first failure too, is what one package read after another would give.
+// scanAll scans every package on several goroutines, each package read whole by one, since nothing
+// is written meanwhile. extractInto takes the scans in the packages' order. What it makes of them,
+// the first failure too, is then what reading one package after another would give.
 func scanAll(packages []*Package) []scan {
 	out := make([]scan, len(packages))
 	var next atomic.Int64
@@ -392,7 +400,7 @@ func extractPackage(r *root.Root, t reader.Archive, name string, replaces map[st
 			if err := r.Makedirs(rel); err != nil {
 				return err
 			}
-			// the tar's mode; a tree must stay traversable by its owner
+			// the member's mode, with the owner's rwx: a tree must stay traversable by its owner
 			if err := r.ChmodDir(rel, uint32(m.Mode&0o777)|0o700); err != nil {
 				return err
 			}
@@ -454,8 +462,8 @@ func extractPackage(r *root.Root, t reader.Archive, name string, replaces map[st
 				f.Close()
 				return err
 			}
-			// setuid and setgid are meaningless under no_new_privs; a tree stays readable by its
-			// owner (Fedora ships /etc/gshadow as 0000)
+			// setuid and setgid are meaningless under no_new_privs. A tree stays readable by its
+			// owner (Fedora ships /etc/gshadow as 0000).
 			if err := f.Chmod(os.FileMode(m.Mode&0o777) | 0o400); err != nil {
 				f.Close()
 				return err
@@ -603,10 +611,10 @@ func dependencyReport(packages []*Package, rd reader.Reader, rootPath string) ([
 
 // ---------------------------------------------------------------- the inputs (step 5, 6.4)
 
-// writeRecords writes OUT/.exclave/hashes with one pkg record per package file, in canonical
-// form (6.4), which is the format package's to write: the name, version and architecture from
-// the file's control data and the file's BLAKE3-256. `exclave wrap` keeps the records and adds
-// its own. A field that is not printable ASCII, which no package format allows, is refused.
+// writeRecords writes OUT/.exclave/hashes with one pkg record per package file, in canonical form
+// (6.4), which the format package writes. A record holds the name, version and architecture from
+// the file's control data and the file's BLAKE3-256. `exclave wrap` keeps the records and adds its
+// own. A field that is not printable ASCII, which no package format allows, is refused.
 func writeRecords(out string, packages []*Package) error {
 	records := []format.Record{format.Header(format.Hashes)}
 	for _, p := range packages {

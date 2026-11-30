@@ -2,8 +2,8 @@
 // (DESIGN.md 10.1).
 //
 // Packages deb, apk and rpm each satisfy Reader, and unpack picks one by the package file's
-// name. A reader presents its format in Debian's terms: control fields named as dpkg names them,
-// and the payload as members handed out in the archive's order as it is decompressed, so that a
+// name. A reader presents its format in Debian's terms. Control fields are named as dpkg names
+// them. The payload is members handed out in the archive's order as it decompresses, so that a
 // payload is never held whole in memory.
 package reader
 
@@ -82,13 +82,13 @@ const ControlText = "control"
 type Reader interface {
 	// MergedUsr says whether the format's distributions merge /bin, /sbin and /lib into /usr.
 	MergedUsr() bool
-	// Control returns the package's control fields and its maintainer scripts by name; a .deb's
+	// Control returns the package's control fields and its maintainer scripts by name. A .deb's
 	// control file's own text is among them under ControlText, which names no maintainer script.
 	Control(path string) (fields, scripts map[string]string, err error)
-	// Interests returns the paths, or named triggers, the package's maintainer scripts are run
-	// for, from what Control gave of it: where a package keeps a cache or an index other
-	// packages' files feed, which unpack does not build (10.1); a format without them returns
-	// none.
+	// Interests returns the paths, or named triggers, that the package's maintainer scripts are
+	// run for, from what Control gave of it. They are where a package keeps a cache or an index
+	// that other packages' files feed, which unpack does not build (10.1). A format without them
+	// returns none.
 	Interests(fields, scripts map[string]string) []string
 	// OpenData returns the package's payload, the files it installs.
 	OpenData(path string) (Archive, error)
@@ -98,7 +98,7 @@ type Reader interface {
 	Satisfies(version, op, want string) bool
 }
 
-// Compressions, by the name rpm gives a payload compressor; a file suffix maps onto them.
+// Compressions, by the name rpm gives a payload compressor. A file suffix maps onto them.
 const (
 	None  = "none"
 	Gzip  = "gzip"
@@ -125,7 +125,7 @@ func (z zstdCloser) Close() error {
 	return nil
 }
 
-// Decompress returns r decompressed by the compression named, read forward; an unknown name is an
+// Decompress returns r decompressed by the compression named, read forward. An unknown name is an
 // error. The stream's own error on data it cannot decode comes back from Read as it is.
 func Decompress(compression string, r io.Reader) (io.ReadCloser, error) {
 	switch compression {
@@ -213,7 +213,7 @@ func (c *Counting) Read(p []byte) (int, error) {
 }
 
 // AfterEnd names what follows an archive's end at offset end in r, which stands there, unless it
-// is nothing but NUL padding: what lies past a tar archive's last header or a cpio trailer could
+// is nothing but NUL padding. What lies past a tar archive's last header or a cpio trailer could
 // hold members another reader would extract, so it is refused (10.1).
 func AfterEnd(r io.Reader, end int64) error {
 	buf := make([]byte, 1<<16)
