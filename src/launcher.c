@@ -158,20 +158,21 @@ static void page_init(void)
     }
 }
 
-typedef struct {
-    uint64_t r_offset, r_info;
-    int64_t r_addend;
-} Rela;
 static void reloc_self(void)
 {
+    typedef struct {
+        uint64_t r_offset, r_info;
+        int64_t r_addend;
+    } Rela;
+    enum { DT_RELA = 7, DT_RELASZ = 8, DT_RELAENT = 9 };
     unsigned long base = (unsigned long)__ehdr_start;
     long *d = (long *)_DYNAMIC;
     Rela *rela = 0;
     unsigned long relasz = 0, relaent = sizeof(Rela);
     for (; d[0]; d += 2) {
-        if (d[0] == 7) rela = (Rela *)(base + (unsigned long)d[1]);   /* DT_RELA */
-        else if (d[0] == 8) relasz = (unsigned long)d[1];             /* DT_RELASZ */
-        else if (d[0] == 9) relaent = (unsigned long)d[1];            /* DT_RELAENT */
+        if (d[0] == DT_RELA) rela = (Rela *)(base + (unsigned long)d[1]);
+        else if (d[0] == DT_RELASZ) relasz = (unsigned long)d[1];
+        else if (d[0] == DT_RELAENT) relaent = (unsigned long)d[1];
     }
     if (!rela) return;
     for (unsigned long i = 0; i < relasz / relaent; i++) {
@@ -225,8 +226,7 @@ static int env_denied(const char *e)
 /* an array of n pointers, mapped: as long as the environment or the arguments, which no limit of the arena's bounds */
 static char **pointers(long n)
 {
-    long m = sys_mmap(0, ((size_t)n * sizeof(char *) + 0xfff) & ~(size_t)0xfff, PROT_READ | PROT_WRITE,
-                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    long m = sys_mmap(0, VEC_BYTES(n), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (map_failed(m)) die("out of memory", 0, ENOMEM);
     return (char **)m;
 }
@@ -283,7 +283,7 @@ static void retrace(const char *exe, char **argv, char **envp)
     if (!tracer_of("/proc/self/status")) return;
     long k = 0;
     while (envp[k]) k++;
-    static char again[] = VAR_TRACED "=2";
+    static char again[] = VAR_TRACED "=" TRACED_SECOND;
     char **env = pointers(k + 1);
     for (long i = 0; i < k; i++) env[i] = own_var(envp[i]) == IS_TRACED ? again : envp[i];
     env[k] = 0;
@@ -292,7 +292,7 @@ static void retrace(const char *exe, char **argv, char **envp)
     sys_execve(exe, argv, env);
     /* the exec failed: the room borrowed again for the launcher's own opens, the vector given back */
     if (had) borrow();
-    sys_munmap(env, ((size_t)(k + 1) * sizeof(char *) + 0xfff) & ~(size_t)0xfff);
+    sys_munmap(env, VEC_BYTES(k + 1));
 }
 
 /* a path kept for the life of the process, in the arena: s, cut as a PATH_MAX buffer would cut it */
@@ -555,7 +555,7 @@ static __attribute__((noreturn)) void run(struct scratch *S, const char *v, cons
     /* the head the loader reads its headers from, of which a #! line is the first BINPRM_BUF_SIZE bytes */
     const char *head;
     long n = loader_head(S, (int)fd, &head);
-    if (n >= 4 && head[0] == 0x7f && head[1] == 'E' && head[2] == 'L' && head[3] == 'F') {
+    if (n >= 4 && elf_magic((const unsigned char *)head)) {
         if (!C.exe_fixed) C.exe = v;
         loader_run(S, v, (int)fd, argc, argv, envp, auxv);
     }
@@ -638,7 +638,7 @@ __attribute__((used)) static void start_c(unsigned long *sp) /* called by _start
      * SHELL -c "exec PROGRAM ARGS"), leaves the second exec to its next, which its handler marks, since the debugger
      * counts the shell's exec among its start's */
     const char *traced = have ? find_env(envp, VAR_TRACED) : 0;
-    if (traced && traced[0] == '1') {
+    if (traced && xstrcmp(traced, TRACED_AGAIN) == 0) {
         if (argc >= 3 && xstrcmp(argv[1], "-c") == 0 && xstarts(argv[2], "exec ")) C.traced_pid = sys_getpid();
         else retrace(exe, argv, envp);
     }

@@ -13,9 +13,7 @@
  */
 #include "common.h"
 
-#define SLOTS CACHE_SLOTS
 #define FIRST_SLOTS 256
-#define STRINGS CACHE_STRINGS
 
 struct slot {
     volatile unsigned long hash;
@@ -38,7 +36,7 @@ struct table {
 };
 static struct slot first_slots[FIRST_SLOTS];
 static const struct table first_table = {first_slots, FIRST_SLOTS - 1};
-static struct table full_table = {0, SLOTS - 1};
+static struct table full_table = {0, CACHE_SLOTS - 1};
 static const struct table *volatile live = &first_table;
 static char *volatile strings; /* set once, before the first entry it holds is published */
 static unsigned int strings_open;
@@ -132,7 +130,7 @@ static int grow(void)
 {
     long err = 0;
     char *r = reserve_base(&err);
-    if (!r || reserve_open(r + RESERVE_TABLE_AT, SLOTS * sizeof(struct slot))) return 0;
+    if (!r || reserve_open(r + RESERVE_TABLE_AT, CACHE_SLOTS * sizeof(struct slot))) return 0;
     struct slot *full_slots = full_table.slot = (struct slot *)(r + RESERVE_TABLE_AT);
     for (unsigned j = 0; j < FIRST_SLOTS; j++) {
         if (!first_slots[j].hash) continue;
@@ -179,7 +177,7 @@ void cache_put(const char *v, int kind, const char *link)
         t = live;
         i = slot_for(t, h, v);
     }
-    if (!grown || ++filled > t->mask + 1 - (t->mask + 1) / 8 || used + vl + ll > STRINGS ||
+    if (!grown || ++filled > t->mask + 1 - (t->mask + 1) / 8 || used + vl + ll > CACHE_STRINGS ||
         (used + vl + ll > strings_open && !strings_reach(used + vl + ll))) {
         full = 1;
         __sync_lock_release(lock);

@@ -222,6 +222,7 @@ def _given() -> None:
     with open(f"/proc/{pid}/environ", "rb") as f:
         env = {k: v for k, _, v in (e.partition(b"=") for e in f.read().split(b"\0"))}
     name = env.get(b"EXCLAVE_EXECFN")
+    # b"2" is TRACED_SECOND in src/common.h, which this file, gdb's to run, cannot include
     if not name or (
         env.get(b"EXCLAVE_TRACED") != b"2" and not getattr(gdb, "_exclave_program", None)
     ):

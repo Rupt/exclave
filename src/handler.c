@@ -513,15 +513,14 @@ static char **vector(void *region, size_t region_size, long n, void **big)
 {
     *big = 0;
     if ((size_t)n * sizeof(char *) <= region_size) return (char **)region;
-    long m = sys_mmap(0, ((size_t)n * sizeof(char *) + 0xfff) & ~(size_t)0xfff, PROT_READ | PROT_WRITE,
-                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    long m = sys_mmap(0, VEC_BYTES(n), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (map_failed(m)) return 0;
     *big = (void *)m;
     return (char **)m;
 }
 static void vector_free(void *big, long n)
 {
-    if (big) sys_munmap(big, ((size_t)n * sizeof(char *) + 0xfff) & ~(size_t)0xfff);
+    if (big) sys_munmap(big, VEC_BYTES(n));
 }
 
 /* The program's argv or envp, read through copy_in as the paths are: a NULL vector is empty, a bad pointer is EFAULT,
@@ -633,7 +632,7 @@ static long exec_env(struct scratch *S, const char *path, char **argv, char **en
     /* a vfork child whose deferred PTRACE_TRACEME exec_reissue makes, or a debugger's shell that has passed it on: the
      * launcher execs itself once more, so that a debugger counting its start's execs meets a later one and reads the
      * launcher (7.6) */
-    static char traced[] = VAR_TRACED "=1";
+    static char traced[] = VAR_TRACED "=" TRACED_AGAIN;
     pid_t tracer = scratch_deferred(S->pid, S->tid, 1);
     int asked = tracer && sys_getppid() == tracer;
     if (asked || C.traced_pid == S->pid) env[n++] = traced;
@@ -711,8 +710,7 @@ static long exec_target(struct scratch *S, const char *v, const char *given, cha
     unsigned char h[4];
     long n = sys_read((int)fd, h, 4);
     sys_close((int)fd);
-    int script = n >= 2 && h[0] == '#' && h[1] == '!',
-        elf = n == 4 && h[0] == 0x7f && h[1] == 'E' && h[2] == 'L' && h[3] == 'F';
+    int script = n >= 2 && h[0] == '#' && h[1] == '!', elf = n == 4 && elf_magic((const unsigned char *)h);
     if (script && cloexec) return -ENOENT;
     /* a comm left for the file finally run (7.6): this ELF's name; a wrapped script's interpreter is the child's */
     if (!S->comm[0] && elf) scpy(S->comm, base_name(v), sizeof S->comm);
@@ -780,7 +778,7 @@ static long exec_descriptor(struct scratch *S, int fd, char **argv, char **envp)
         scpy(S->v, S->v2, PATH_MAX);
         return exec_script(S, S->v, argv, envp, 0);
     }
-    if (!(k == 4 && head[0] == 0x7f && head[1] == 'E' && head[2] == 'L' && head[3] == 'F')) return -ENOEXEC;
+    if (!(k == 4 && elf_magic((const unsigned char *)head))) return -ENOEXEC;
     /* inherited by the child launcher, which closes it after the mapping */
     long m = sys_fcntl(fd, F_DUPFD, 3);
     if (m < 0) return m;

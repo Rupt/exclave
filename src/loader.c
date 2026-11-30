@@ -63,8 +63,7 @@ static long elf_read(int fd, void *dst, size_t n, unsigned long off)
  * which loader_head has filled; exits with a message on any failure. */
 static void read_elf(int fd, const char *real, Ehdr *eh, Phdr *ph, int maxph)
 {
-    if (elf_read(fd, eh, sizeof *eh, 0) != sizeof *eh || eh->e_ident[0] != 0x7f || eh->e_ident[1] != 'E')
-        die("not an ELF file", real, 0);
+    if (elf_read(fd, eh, sizeof *eh, 0) != sizeof *eh || !elf_magic(eh->e_ident)) die("not an ELF file", real, 0);
     /* load_elf_binary's checks: the type, then the machine alone (elf_check_arch; the class byte is not read) */
     if (eh->e_type != ET_EXEC && eh->e_type != ET_DYN) die("not an executable", real, ENOEXEC);
     if (eh->e_machine != EM_NATIVE) die("not an ELF file for " ARCH_NAME, real, 0);
@@ -276,8 +275,7 @@ long open_borrowed(int dfd, const char *path, int flags)
  * -ENOEXEC. The class byte is not read: the machine decides, as elf_check_arch does. */
 static int header_ok(const Ehdr *eh)
 {
-    if (eh->e_ident[0] != 0x7f || eh->e_ident[1] != 'E' || eh->e_ident[2] != 'L' || eh->e_ident[3] != 'F')
-        return -ENOEXEC;
+    if (!elf_magic(eh->e_ident)) return -ENOEXEC;
     if (eh->e_type != ET_EXEC && eh->e_type != ET_DYN) return -ENOEXEC;
     if (eh->e_machine != EM_NATIVE) return -ENOEXEC;
     if (eh->e_phentsize != sizeof(Phdr)) return -ENOEXEC;
@@ -355,9 +353,8 @@ int elf_interp_probe(const char *real, void *buf)
     if (n != (long)sizeof *eh) ret = n < 0 ? (int)n : -EIO;
     /* the magic, the machine and the program headers' size and presence (load_elf_phdrs) are ELIBBAD, the type is not
      * looked at: an ET_EXEC interpreter loads */
-    else if (eh->e_ident[0] != 0x7f || eh->e_ident[1] != 'E' || eh->e_ident[2] != 'L' || eh->e_ident[3] != 'F' ||
-             eh->e_machine != EM_NATIVE || eh->e_phentsize != sizeof(Phdr) || eh->e_phnum == 0 ||
-             (size_t)eh->e_phnum * sizeof(Phdr) > 65536 || sys_fstat(fd, st) < 0 ||
+    else if (!elf_magic(eh->e_ident) || eh->e_machine != EM_NATIVE || eh->e_phentsize != sizeof(Phdr) ||
+             eh->e_phnum == 0 || (size_t)eh->e_phnum * sizeof(Phdr) > 65536 || sys_fstat(fd, st) < 0 ||
              eh->e_phoff > (unsigned long)st->st_size ||
              (unsigned long)st->st_size - eh->e_phoff < (size_t)eh->e_phnum * sizeof(Phdr))
         ret = -ELIBBAD;

@@ -118,7 +118,7 @@ struct scratch *scratch_get(pid_t pid, pid_t tid, unsigned long frame)
     int i = __sync_fetch_and_add(&nchunks, 1);
     /* the pool's ceiling (13 item 26) */
     if (i >= MAX_CHUNKS) return 0;
-    size_t sz = (sizeof(struct chunk) + 0xfff) & ~(size_t)0xfff;
+    size_t sz = PAGE_ROUND(sizeof(struct chunk));
     long m = (long)spare;
     spare = 0;
     if (!m) m = sys_mmap(0, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

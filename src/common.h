@@ -130,6 +130,10 @@ extern struct exclave C;
 #define VAR_EXECFN "EXCLAVE_EXECFN"
 #define VAR_COMM "EXCLAVE_COMM"
 #define VAR_TRACED "EXCLAVE_TRACED"
+/* its values: a process to trace again, which its handler marks, and the second exec of that, which a debugger meets;
+ * src/gdb.py reads the second, and cannot include this file */
+#define TRACED_AGAIN "1"
+#define TRACED_SECOND "2"
 #define VAR_CWD "EXCLAVE_CWD"
 #define VAR_HEAD 16 /* the bytes of a string that tell whether it is one of them: the longest name, its = and one */
 enum { IS_EXEC = 1, IS_EXECFN, IS_COMM, IS_TRACED, IS_CWD };
@@ -140,6 +144,12 @@ int internal_var(const char *s, long n);
 #define EXEC_ENV_EXTRA 5
 
 /* ---------- string helpers (str.c) ---------- */
+/* whether the four bytes at h begin an ELF file, as the kernel tests them (fs/binfmt_elf.c) */
+static inline int elf_magic(const unsigned char *h)
+{ return h[0] == 0x7f && h[1] == 'E' && h[2] == 'L' && h[3] == 'F'; }
+/* the bytes of whole pages that hold n bytes, and those of a vector of n pointers mapped on its own */
+#define PAGE_ROUND(n) (((size_t)(n) + 0xfff) & ~(size_t)0xfff)
+#define VEC_BYTES(n) PAGE_ROUND((size_t)(n) * sizeof(char *))
 char *scpy(char *d, const char *s, size_t n);
 char *scat(char *d, const char *s, size_t n);
 const char *base_name(const char *p);
