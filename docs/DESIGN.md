@@ -3223,331 +3223,412 @@ When several parts apply, the launcher decides in this order:
 
 ### 8.2 Read-only by refusal
 
-Exclave paths cannot be written, and the handler alone enforces it:
-the tree is not mounted read-only and its modes are not changed. The
-rule is small enough to state in full. It answers what the kernel
-answers on a read-only bind mount in a user namespace, which the
-oracle of 17 item 1 measures and the syscall probe of 17 item 7 checks
-syscall by syscall. `fs/namei.c`, `fs/open.c` and `fs/utimes.c` are
-the references for the kernel's order.
+Exclave paths cannot be written, and the handler alone enforces it.
+The tree is not mounted read-only, and its modes are not changed. The
+rule is small enough to state in full. The handler answers what the
+kernel answers on a read-only bind mount in a user namespace. The
+oracle of 17 item 1 measures those answers, and the syscall probe of
+17 item 7 checks them syscall by syscall. `fs/namei.c`, `fs/open.c`
+and `fs/utimes.c` are the references for the kernel's order.
 
-- Write-mode opens, `O_TRUNC`, `O_TMPFILE`, creation, `mkdir`, `mknod`,
-  `unlink`, `rmdir`, `rename`, `link`, `symlink`, `chmod`, `chown`,
-  `utimensat`, `truncate`, attribute sets and removals, and the
-  `chattr` ioctls on an exclave path or on a descriptor that refers to
-  one, fail with `EROFS`. So does `bind` of a unix socket at an
-  exclave path, the name looked up first as for any create, with
-  `EEXIST` read as `EADDRINUSE`. `connect` to an exclave path answers
-  from the lookup, then `EACCES` without write permission on what it
-  found, as the kernel's `unix_find_bsd` does, and `ECONNREFUSED` for
-  anything else that exists, since nothing can bind there.
+- These fail with `EROFS` on an exclave path, or on a descriptor that
+  refers to one: write-mode opens, `O_TRUNC`, `O_TMPFILE`, creation,
+  `mkdir`, `mknod`, `unlink`, `rmdir`, `rename`, `link`, `symlink`,
+  `chmod`, `chown`, `utimensat`, `truncate`, attribute sets and
+  removals, and the `chattr` ioctls.
+- `bind` of a unix socket at an exclave path fails with `EROFS` too.
+  The handler looks the name up first, as for any create, and an
+  existing name answers `EADDRINUSE` where a create answers `EEXIST`.
+- `connect` to an exclave path answers the lookup's error first. Then,
+  as the kernel's `unix_find_bsd` does, it answers `EACCES` without
+  write permission on what it found. Anything else that exists answers
+  `ECONNREFUSED`, since nothing can bind there.
 - Where the kernel checks something before its write check, so does
-  the handler, in the kernel's order, each case costing at most one
+  the handler, in the kernel's order. Each case costs at most one
   `lstat` on the failing path.
-  - The arguments the kernel checks before any lookup come first: the
-    flags of `unlinkat`, `renameat2`, `linkat`, `fchmodat2`,
-    `fchownat`, `faccessat2`, `newfstatat` and `statx`, the mode of
-    `faccessat` and the mask of `statx`, a negative `truncate` length,
-    the file type `mknod` is asked for, the target of `symlink`, an
-    extended attribute's name, flags and size (`ERANGE` for an empty
-    name), an `inotify` watch's mask and descriptor, and a `chattr`
-    ioctl's argument. Where an older kernel looked the path up first,
-    the handler answers as the newer kernels do (12.1).
+  - The arguments the kernel checks before any lookup come first.
+    Where an older kernel looked the path up first, the handler
+    answers as the newer kernels do (12.1). The arguments are:
+    - the flags of `unlinkat`, `renameat2`, `linkat`, `fchmodat2`,
+      `fchownat`, `faccessat2`, `newfstatat` and `statx`;
+    - the mode of `faccessat` and the mask of `statx`;
+    - a negative `truncate` length;
+    - the file type `mknod` is asked for;
+    - the target of `symlink`;
+    - an extended attribute's name, flags and size (`ERANGE` for an
+      empty name);
+    - an `inotify` watch's mask and descriptor;
+    - a `chattr` ioctl's argument.
   - A create (`mkdir`, `mknod`, `symlink`, `link`, `open` with
-    `O_CREAT`) looks the name up first: an existing name is `EEXIST`,
-    which `mkdir -p`, `install -d` and every configure script rely on;
-    the name's own error, `ENAMETOOLONG`, `ENOTDIR`, a filesystem's
-    `EILSEQ`, is reported as it is; a trailing slash, spelt in the path
-    or ending the text of a final symlink that is followed (the kernel
-    walks the text as the rest of the path), is `EISDIR` for
-    `open` and `ENOENT` for a non-directory create, and a symlink
-    before it is the existing name itself, never followed (7.4.3); a
-    last name that is `.` or `..`, slash or not, is the directory
-    itself, `EEXIST` under `O_EXCL` and `EISDIR` otherwise;
-    and only then comes `EROFS`. `O_CREAT` without `O_EXCL` on an existing file opened
-    read-only succeeds.
-  - A write-open or `truncate` of a directory is `EISDIR`, `truncate`
-    of a special file `EINVAL`, `O_TMPFILE` on anything but a directory
-    `ENOTDIR`, and a non-creating write call on a missing path
-    `ENOENT`, or the lookup's own error.
-  - A delete, `unlink` and `rmdir`, is `EROFS` whether or not the name
+    `O_CREAT`) looks the name up first. Only after these answers comes
+    `EROFS`:
+    - An existing name is `EEXIST`. `mkdir -p`, `install -d` and every
+      configure script rely on it.
+    - The name's own error, such as `ENAMETOOLONG`, `ENOTDIR` or a
+      filesystem's `EILSEQ`, is reported as it is.
+    - A trailing slash is `EISDIR` for `open` and `ENOENT` for a
+      non-directory create. The slash may be spelt in the path, or end
+      the text of a final symlink that is followed, since the kernel
+      walks that text as the rest of the path. A symlink before the
+      slash is the existing name itself, and is never followed
+      (7.4.3).
+    - A last name of `.` or `..`, with a slash or without, is the
+      directory itself: `EEXIST` under `O_EXCL`, and `EISDIR`
+      otherwise.
+
+    `O_CREAT` without `O_EXCL` on an existing file opened read-only
+    succeeds.
+  - A write-open or `truncate` of a directory is `EISDIR`. `truncate`
+    of a special file is `EINVAL`, and `O_TMPFILE` on anything but a
+    directory is `ENOTDIR`. A non-creating write call on a missing
+    path is `ENOENT`, or the lookup's own error.
+  - A delete, `unlink` or `rmdir`, is `EROFS` whether or not the name
     exists, since the kernel's `mnt_want_write` precedes its final
-    lookup; an overlong last component under an exclave directory is
-    `EROFS` too, for the same reason. Before that come the answers for
+    lookup. For the same reason, an overlong last component under an
+    exclave directory is `EROFS` too. Before that come the answers for
     a last component of `.`, `..` or `/`, which the kernel never looks
-    up: `EINVAL`, `ENOTEMPTY` and `EBUSY` for `rmdir`, `EISDIR` for
-    `unlink`. `rename` answers those with `EBUSY` on either side, or
-    `EEXIST` for the new name under `RENAME_NOREPLACE`, for two names
-    the exclave owns, after `EXDEV` for one of each domain; two names
-    the host owns are the kernel's own, such a name kept after its
-    resolved parent (`filename_parentat` leaves it to `do_renameat2`),
-    since the host's mounts may differ among themselves, `/proc` or a
-    tmpfs against the rest, and the kernel compares the parents' mounts
-    before it refuses the name.
+    up: `EINVAL`, `ENOTEMPTY` and `EBUSY` for `rmdir`, and `EISDIR`
+    for `unlink`.
+  - `rename` answers a last component of `.`, `..` or `/` with `EBUSY`
+    on either side, or with `EEXIST` for the new name under
+    `RENAME_NOREPLACE`, when the exclave owns both names. `EXDEV` for
+    one name of each domain comes before it. When the host owns both
+    names, the answer is the kernel's own: a last `.` or `..` is kept
+    after its resolved parent, as `filename_parentat` leaves it to
+    `do_renameat2`. The host's mounts may differ among themselves,
+    `/proc` or a tmpfs against the rest, and the kernel compares the
+    parents' mounts before it refuses the name.
   - Two `UTIME_OMIT`s are a no-op before any lookup.
 - `link` and `rename` between an exclave path and a host path fail with
   `EXDEV`, as they would across a mount boundary. Without this rule a
   hard link out of the tree would create a writable alias of an exclave
-  file. The kernel's order, confirmed by the oracles: `rename` checks
-  the mounts before it looks up the source, so a missing source across
-  the border is `EXDEV`, not `ENOENT`; `link` looks the source up
-  first, so there it is `ENOENT`, then the new name in either domain,
-  so an existing one is `EEXIST` before `EROFS` or `EXDEV`.
+  file. The oracles confirm the kernel's order:
+  - `rename` checks the mounts before it looks up the source, so a
+    missing source across the border is `EXDEV`, not `ENOENT`.
+  - `link` looks the source up first, so there it is `ENOENT`. It then
+    looks up the new name in either domain, so an existing one is
+    `EEXIST` before `EROFS` or `EXDEV`.
 - `install -d` on an existing directory succeeds only when the mode
-  already matches, since it otherwise `chmod`s; the tool therefore
+  already matches, since otherwise it `chmod`s. The tool therefore
   keeps the archive's directory modes.
 - Where the kernel checks a permission before the mount, so does the
   handler, on the real file:
   - `access(W_OK)` answers the lookup's own error, then `EACCES` for a
     file its owner cannot write, then `EROFS` for a regular file, a
-    directory or a symlink, and succeeds on a special file, which the
+    directory or a symlink. It succeeds on a special file, which the
     mount does not protect (`do_faccessat`).
   - A write-open without `O_TRUNC`, and `truncate`, answer `EACCES`
-    before `EROFS` on a regular file; an open with `O_TRUNC` wants the
-    mount first; and a socket or a FIFO in the tree is opened as the
-    kernel opens it, `ENXIO` for a socket (`do_open`, `may_open`,
-    `do_dentry_open`, `vfs_truncate`, measured on the reference
-    kernel). Older kernels order two of these differently: on 6.1 and
-    earlier `truncate` checks the mount before the permission (6.14
-    checks the permission first), and before 5.9 `utimensat` refuses
+    before `EROFS` on a regular file. An open with `O_TRUNC` checks the
+    mount first. A socket or a FIFO in the tree is opened as the
+    kernel opens it, with `ENXIO` for a socket. The kernel's references
+    are `do_open`, `may_open`, `do_dentry_open` and `vfs_truncate`, and
+    the order is measured on the reference kernel.
+
+    Older kernels order two of these differently. On 6.1 and earlier,
+    `truncate` checks the mount before the permission, where 6.14
+    checks the permission first. Before 5.9, `utimensat` refuses
     `AT_EMPTY_PATH` and checks the nanoseconds before the lookup. The
     handler answers as the newer kernels do, and the syscall probe
     accepts the older orders on the matrix rows that run such kernels.
-  - `utimensat` answers a flag it does not take, or a NULL path with
-    `AT_FDCWD`, before any lookup, with `EINVAL` and `EFAULT`, and a
-    nanosecond out of range after the lookup and before the mount;
-    `utimes` answers a microsecond out of range before the lookup.
+  - `utimensat` answers a flag it does not take with `EINVAL`, and a
+    NULL path with `AT_FDCWD` with `EFAULT`, both before any lookup. It
+    answers a nanosecond out of range after the lookup and before the
+    mount. `utimes` answers a microsecond out of range before the
+    lookup.
   - `readlink` answers a size of zero with `EINVAL` before it reads the
     path.
   - `fchmod`, `fchown`, `fsetxattr`, `fremovexattr` and `ioctl` on an
     `O_PATH` descriptor are `EBADF`, before the descriptor's path is
     considered.
-- `statfs` and `fstatfs` on an exclave path report `ST_RDONLY`, and
+- `statfs` and `fstatfs` on an exclave path report `ST_RDONLY`.
   `statvfs` follows on any glibc that trusts the kernel's `f_flags`
-  (kernel 2.6.36 and later; measured on glibc 2.39). `/proc/mounts`
+  (kernel 2.6.36 and later, measured on glibc 2.39). `/proc/mounts`
   shows the host's mounts (13 item 11).
 
 A running program's file is the one case where the answer depends on
-who writes. The process that loaded a program on the loader path gets
-`ETXTBSY` for a write-open or `truncate` of that program's file, after
-the permission and before any read-only answer, as the kernel answers
-for the programs it executes (7.4.3). Another process's write-open
-without `O_TRUNC` of an exclave file that is running answers `EROFS`
-where the kernel answers
-`ETXTBSY` (13 item 29); on a host path it succeeds (13 item 40).
+who writes. A process that loaded a program on the loader path gets
+`ETXTBSY` for a write-open or `truncate` of the program's file, as the
+kernel answers for the programs it executes (7.4.3). The answer comes
+after the permission check and before any read-only answer. Another
+process's write-open without `O_TRUNC` of a running exclave file
+answers `EROFS`, where the kernel answers `ETXTBSY` (13 item 29). On a
+host path it succeeds (13 item 40).
 
-Two orders the handler does not follow are stated in 13: that one,
-and `fanotify_mark`'s flag bits (13 item 41). The oracles measure the
-rest on the kernel matrix, since orderings differ between kernels.
+Section 13 states the two orders the handler does not follow: that
+one, and `fanotify_mark`'s flag bits (13 item 41). Orderings differ
+between kernels, so the oracles measure the rest on the kernel matrix.
 
-There is no `chmod` of the tree: modes are fragile across copies and
+There is no `chmod` of the tree. Modes are fragile across copies and
 version control, a write-protected tree resists `rm -r`, and the owner
 could put the bits back. An exclave stays deletable and copyable with
-ordinary tools, and behaves identically on writable and read-only
-media. State that software insists on writing under an exclave path
-gets a host directory through a symlink in the tree to a fixed host
-path; per-user state has no expressible target (13 item 19).
+ordinary tools, and behaves the same on writable and read-only media.
+Where software insists on writing state under an exclave path, a
+symlink in the tree to a fixed host path gives it a host directory.
+Per-user state has no target such a link could name (13 item 19).
 
 ### 8.3 What `ls` shows
 
-The root directory is the tree's: no part of the visibility rule owns
-`/` itself, so the launcher gives it to the tree, and `ls /` inside an
-exclave lists the tree's top-level entries, which with the placeholders
-of rule 1 are the conventional names. `cd` into a placeholder works
-whether or not the host has a directory of that name. A host-owned file
-inside an exclave-owned directory appears when opened but not in a
-listing (13 item 6). `.real/` appears in no listing of a directory of
-the tree, so that a program inside sees upstream's tree: `getdents64`
-and `getdents` trap, the kernel writes its batch into the program's
-buffer as it would, and the handler reads it back and, where it holds
-the tree's `.real`, writes it again without the entry, the room filled
-as the kernel fills a batch and a batch of nothing else followed by the
-next. A refusal only `.real`'s record causes, a buffer too small for it
-(`EINVAL`) or one the kernel cannot write it to (`EFAULT`), answers as
-for the entry after it, so a listing of the tree names what upstream's
-tree names at every buffer size (`listings_hide_real`), but for two
-threads listing one descriptor at once, where the one entry after a
-refusal so caused may come twice, since the kernel serialises one call
-and that answer takes three; a batch holds
-at most the scratch's 8 KB, as a listing may return fewer entries than
-fit. A `.real/` the host has is listed as the host has it, and the
-directory still opens by name. On the gcc exclave,
-best of five, November 2026, `find /usr` takes 13 ms and `ls -lR /usr`
-65 ms with the listings trapped, against 13 ms and 64 ms without.
+The root directory is the tree's. No part of the visibility rule owns
+`/` itself, so the launcher gives it to the tree. `ls /` inside an
+exclave lists the tree's top-level entries, which with the
+placeholders of rule 1 are the conventional names. `cd` into a
+placeholder works whether or not the host has a directory of that
+name. A host-owned file inside an exclave-owned directory appears when
+opened, but not in a listing (13 item 6).
 
-A directory of the tree that holds `.real/` stats as upstream's too: a
-link fewer, where links count subdirectories, so not on btrfs, which
-gives a directory one, and a size an entry smaller on the filesystems
-whose directory size counts entries, ZFS one an entry, btrfs twice the
-name and tmpfs 20 bytes; another filesystem's size is 13 item 53. Every
-stat corrects it, `fstat` among them, which the filter traps from
-version 8 (`directory_stats_hide_real`); a path the canonicalisation
-cache knows is no directory costs nothing more, and whether a directory
-holds `.real/` is asked once a process and kept there (7.4.4). On the
-gcc exclave, alternating the two launchers, best of seven, November
-2026, `find /usr` takes about 15.5 ms and `ls -lR /usr` 71 ms with the
-stats corrected, against 14 ms and 69 ms with the listings alone: a
-stat of each directory a process has not stat'd before.
+`.real/` appears in no listing of a directory of the tree, so that a
+program inside sees upstream's tree. `getdents64` and `getdents` trap,
+and the kernel writes its batch into the program's buffer as it would.
+The handler reads the batch back. Where it holds the tree's `.real`,
+the handler writes it again without the entry. It fills the room
+`.real` took as the kernel fills a batch, and follows a batch of
+nothing else with the next one.
+
+Two refusals can come from `.real`'s record alone: a buffer too small
+for it (`EINVAL`), or one the kernel cannot write it to (`EFAULT`).
+Such a refusal answers as for the entry after `.real`. A listing of
+the tree then names what upstream's tree names at every buffer size
+(`listings_hide_real`). The exception is two threads listing one
+descriptor at once. There the one entry after a refusal so caused may
+come twice, since the kernel serialises one call and the handler's
+answer takes three. A batch holds at most the scratch's 8 KB, as a
+listing may return fewer entries than fit.
+
+A `.real/` the host has is listed as the host has it, and the
+directory still opens by name. On the gcc exclave, best of five,
+November 2026, `find /usr` takes 13 ms and `ls -lR /usr` 65 ms with
+the listings trapped, against 13 ms and 64 ms without.
+
+A directory of the tree that holds `.real/` stats as upstream's too:
+
+- Its link count is one fewer, where links count subdirectories. That
+  excludes btrfs, which gives a directory one link.
+- Its size is an entry smaller on the filesystems whose directory size
+  counts entries. An entry is one on ZFS, twice the name on btrfs, and
+  20 bytes on tmpfs. Another filesystem's size is 13 item 53.
+
+Every stat corrects it, `fstat` among them, which the filter traps
+(`directory_stats_hide_real`). A path that the canonicalisation cache
+knows is no directory costs nothing more.
+Whether a directory holds `.real/` is asked once a process and kept
+there (7.4.4). On the gcc exclave, alternating the two launchers, best
+of seven, November 2026, `find /usr` takes about 15.5 ms and
+`ls -lR /usr` 71 ms with the stats corrected. With the listings alone
+they take 14 ms and 69 ms. The difference is a stat of each directory
+a process has not stat'd before.
 
 ### 8.4 Host identity files and directories
 
 At startup the launcher records in the host table each identity file
-the host has: a file, or a symlink whose chain the host resolves, from
-`/etc/resolv.conf` to `/run/systemd/resolve/stub-resolv.conf` for
-instance. A call on an identity file is re-issued on its host name,
-and the kernel follows the host's link, at the moment of the call and
-in the host's space, as it follows it for the host's own programs. A
-running program therefore sees the host retarget `/etc/resolv.conf`, as
-a VPN client or a change of resolver does, or rename a file over the
-link. Inside the exclave the identity file behaves as the host's link
-does: `readlink` answers the host's link text, `lstat` and an
-`O_PATH | O_NOFOLLOW` open see the host's symlink itself, and an
-`O_NOFOLLOW` open fails with `ELOOP`. Every other call that does not
-follow the last component is the host's own call on the host's link,
-re-issued on the link by its host name with the no-follow flag kept, so
-that the kernel answers for the link as it answers the host: `lchown`,
-`fchownat`, `utimensat`, `faccessat2` and `fchmodat2` with
-`AT_SYMLINK_NOFOLLOW` (`EOPNOTSUPP` for a link's mode), the `l*` and
-`*at` attribute calls (`EPERM` for a user attribute set or removed on a
-link, `ENODATA` for one read), `inotify_add_watch` with `IN_DONT_FOLLOW`
-and `fanotify_mark` with `FAN_MARK_DONT_FOLLOW`, which watch the link,
-`link` with the link as its old name, `rename` of either name and
-`unlink`, which move or delete the link and leave its target, and
-`execveat` with `AT_SYMLINK_NOFOLLOW`, `ELOOP`. The directories on the
-way to an identity file or directory are traversable in the path walk
-whether the exclave ships them or not (8.1 rule 5). Which identity
-files and directories are the host's is fixed for the process's life
-(13 item 18).
+the host has. The host may have it as a file, or as a symlink whose
+chain the host resolves, such as `/etc/resolv.conf` to
+`/run/systemd/resolve/stub-resolv.conf`.
 
-An identity directory is the host's directory at its name, its links
-followed on the host at each call, as an identity file's chain is, with
-`..` at its root climbing in the exclave. At startup the launcher
-`lstat`s each one: a directory is the host's; a link at the name is the
-host's too, opened as a directory, following links, and the directory
-the kernel names for it, read back from `/proc/self/fd`, recorded as an
-identity directory at its own name; anything else, no entry, a file, a
-link that leads to no directory or to a name outside this root, is the
-exclave's for the process's life (13 item 18), its links resolved in
-virtual space like any of the tree's. Nothing new is logged: an absent
-one is the same line as an absent identity file.
+The handler re-issues a call on an identity file on its host name. The
+kernel then follows the host's link at the moment of the call and in
+the host's space, as it does for the host's own programs. A running
+program therefore sees the host retarget `/etc/resolv.conf`, as a VPN
+client or a change of resolver does, or rename a file over the link.
+
+Inside the exclave the identity file behaves as the host's link does:
+
+- `readlink` answers the host's link text.
+- `lstat` and an `O_PATH | O_NOFOLLOW` open see the host's symlink
+  itself.
+- An `O_NOFOLLOW` open fails with `ELOOP`.
+- Every other call that does not follow the last component is the
+  host's own call on the host's link. The handler re-issues it on the
+  link's host name with the no-follow flag kept, so that the kernel
+  answers for the link as it answers the host. These calls are:
+  - `lchown`, and `fchownat`, `utimensat`, `faccessat2` and
+    `fchmodat2` with `AT_SYMLINK_NOFOLLOW` (`EOPNOTSUPP` for a link's
+    mode);
+  - the `l*` and `*at` attribute calls (`EPERM` for a user attribute
+    set or removed on a link, `ENODATA` for one read);
+  - `inotify_add_watch` with `IN_DONT_FOLLOW` and `fanotify_mark` with
+    `FAN_MARK_DONT_FOLLOW`, which watch the link;
+  - `link` with the link as its old name, `rename` of either name, and
+    `unlink`, which move or delete the link and leave its target;
+  - `execveat` with `AT_SYMLINK_NOFOLLOW`, which fails with `ELOOP`.
+
+The directories on the way to an identity file or directory are
+traversable in the path walk, whether the exclave ships them or not
+(8.1 rule 5). Which identity files and directories are the host's is
+fixed for the process's life (13 item 18).
+
+An identity directory is the host's directory at its name. Its links
+are followed on the host at each call, as an identity file's chain is,
+and `..` at its root climbs in the exclave. At startup the launcher
+`lstat`s each identity directory:
+
+- A directory is the host's.
+- A link at the name is the host's too. The launcher opens it as a
+  directory, following links, and reads back from `/proc/self/fd` the
+  directory the kernel names for it. It records that directory as an
+  identity directory at its own name.
+- Anything else is the exclave's for the process's life (13 item 18):
+  no entry, a file, or a link that leads to no directory or to a
+  directory the kernel names outside the process's root. Its links
+  resolve in virtual space like any of
+  the tree's.
+
+Nothing new is logged. An absent identity directory logs the same line
+as an absent identity file.
 
 The walk (7.4.4) passes an identity directory by its name, whether the
-host has it as a directory or as a link, so the kernel follows a host
-link at the name, or above it, at each call as it reaches the names
-below, and a `..` at a directory the host has as one climbs to its
-parent in virtual space, as `..` at a bind mount's root climbs to its
-mount point's parent. Where the host's name is a link, a `..` at the
-name, however the path reaches it again (`certs/./..`,
-`certs/sub/../..`), climbs from the directory the link reaches, opened
-on the host and named as the kernel names it, as the kernel climbs after
-following the link: Fedora's `/etc/ssl/certs/..` is `/etc/pki/tls`. The
-rule is asked of every name below it before the host's entry is looked
-at, so the exclave's names there, an identity file the host lacks or a
-path an `own` record names, are the tree's, at the directory the tree
-resolves for them, its links followed in the tree as a chroot would
-follow them, a component the tree lacks taken as a directory, which is
-where `wrap` places an identity file's copy: Fedora's tree has
-`/etc/ssl/certs -> /etc/pki/tls/certs`, which the kernel would otherwise
-follow on the host. A component that is a file, a loop, a link that
-cannot be read, or a directory that resolves under a volatile one, which
-is the host's, gives such a name no place: `wrap` places no copy there
-and says so, and the launcher's answer for it is an error, as a chroot's
-would be under a file. The directory holding such a name resolves
-through the tree's links as a chroot would; below it the tree's links
-are followed in virtual space, `..` and relative text by the virtual
-parent; a working directory or a descriptor there is named by the tree's
-plain name for it where that name is the tree's, and by the name the
-rule maps where the plain name would be the host's, a name that would
-outgrow `PATH_MAX` refused with `ENAMETOOLONG`. That costs an `lstat` at
-startup for each directory on the way to such a name. A name below it
-that the rule gives the host is `lstat`ed on the host. A link that is
-the last component is the kernel's to follow: the call is re-issued on
-the link's host name with the call's own following of it, so that the
-kernel follows the link and every link after it on the host, at the
-moment of the call. A link with components after it is opened on the
-host as a directory, following links, and the walk goes on from the
-directory the kernel names for it, by that name, where the rule gives
-that name to the host or it is the tree's; otherwise it is passed by its
-name as the directory itself is, the kernel following it at each call.
-So `/etc/ssl/certs/<hash>.0 -> <name>.pem ->
+host has it as a directory or as a link. The kernel then follows a
+host link at the name, or above it, at each call as it reaches the
+names below. Where the host has a directory at the name, a `..` there
+climbs to its parent in virtual space, as `..` at a bind mount's root
+climbs to its mount point's parent.
+
+Where the host's name is a link, a `..` at the name climbs from the
+directory the link reaches, as the kernel climbs after following the
+link. That holds however the path reaches the name again
+(`certs/./..`, `certs/sub/../..`). The handler opens that directory on
+the host and names it as the kernel names it. Fedora's
+`/etc/ssl/certs/..` is `/etc/pki/tls`.
+
+The walk asks the rule about every name below an identity directory
+before it looks at the host's entry. The exclave's names there are
+then the tree's. Such a name is an identity file the host lacks, or a
+path an `own` record names. It lies at the directory the tree resolves
+for it: the tree's links are followed in the tree, as a chroot would
+follow them, and a component the tree lacks is taken as a directory.
+That directory is where `wrap` places an identity file's copy.
+Fedora's tree, for instance, has `/etc/ssl/certs -> /etc/pki/tls/certs`,
+which the kernel would otherwise follow on the host.
+
+Some components give such a name no place: a file, a loop, a link that
+cannot be read, or a directory that resolves under a volatile one,
+which is the host's. `wrap` then places no copy there and says so. The
+launcher answers the name with an error, as a chroot would under a
+file.
+
+The directory holding such a name resolves through the tree's links as
+a chroot would. Below it, the tree's links are followed in virtual
+space, and `..` and relative text resolve by the virtual parent. A
+working directory or a descriptor there is named by the tree's plain
+name for it, where that name is the tree's. Where the plain name would
+be the host's, it is named by the name the rule maps, and a name that
+would outgrow `PATH_MAX` is refused with `ENAMETOOLONG`. This costs an
+`lstat` at startup for each directory on the way to such a name.
+
+A name below an identity directory that the rule gives the host is
+`lstat`ed on the host. A link there is handled by its place in the
+path:
+
+- A link that is the last component is the kernel's to follow. The
+  handler re-issues the call on the link's host name, with the call's
+  own following of it. The kernel then follows the link, and every
+  link after it, on the host at the moment of the call.
+- A link with components after it is opened on the host as a
+  directory, following links. Where the rule gives the host the name
+  the kernel names for that directory, or that name is the tree's, the
+  walk goes on from the directory by that name. Otherwise the walk
+  passes the link by its name, as it passes the identity directory
+  itself, and the kernel follows it at each call.
+
+With this walk, `/etc/ssl/certs/<hash>.0 -> <name>.pem ->
 /usr/share/ca-certificates/mozilla/<name>.crt` reads the host's
-certificate whether or not the tree has `/usr/share/ca-certificates`, an
-authority the host's administrator added under
-`/usr/local/share/ca-certificates` is trusted inside as outside, and a
-host whose trust tool links elsewhere, as Fedora's links into
-`/etc/pki/ca-trust/extracted`, is followed there.
+certificate whether or not the tree has `/usr/share/ca-certificates`.
+An authority that the host's administrator added under
+`/usr/local/share/ca-certificates` is trusted inside as outside. Where
+a host's trust tool links elsewhere, as Fedora's links into
+`/etc/pki/ca-trust/extracted`, the link is followed there.
 
-Every call on a path at or below an identity directory that the rule
-gives the host is the host's own, re-issued on the host path, as a call
-on an identity file is: a create, a write, a delete or a rename there
-answers as the host answers the user, `EACCES` where root owns the
-directory, not `EROFS`, and `rename` and `link` between it and an
-exclave path are `EXDEV` first (8.2). Run as root inside,
-`update-ca-certificates` therefore rewrites the host's directory, from
-the tree's `/usr/share/ca-certificates`, as a root `passwd` inside
-rewrites the host's `/etc/passwd`. `readlink` answers the host's link
-text, and `lstat` and the no-follow calls see the host's link itself,
-the directory's own name included where the host's is a link. A listing
-of the directory is the host's, unaltered (8.3), so an exclave name
-inside it that the host lacks opens and is not listed, the converse of a
-host file in an exclave directory (13 item 6). `getcwd` there answers
-the directory as the kernel names it, an identity directory at that
-name, and a relative path from it is walked as from any directory.
+A call on a path at or below an identity directory, where the rule
+gives the path to the host, is the host's own call. The handler
+re-issues it on the host path, as it does a call on an identity file.
+A create, a write, a delete or a rename there answers as the host
+answers the user: `EACCES` where root owns the directory, not `EROFS`.
+`rename` and `link` between such a path and an exclave path are
+`EXDEV` first (8.2).
 
-Under `openat2`'s `RESOLVE_NO_SYMLINKS`, `RESOLVE_NO_XDEV`,
-`RESOLVE_BENEATH` whatever its scope, or `RESOLVE_IN_ROOT` with a scope
-other than the root, the walk hands no link at or below an identity
-directory to the kernel, which would apply the flags on the host's
-mounts or not at all: it follows the link itself, a host link at the
-directory's name included, as the kernel would on a bind mount of the
-host's directory or at the host's link laid at its name, so that a link
-is `ELOOP` under `RESOLVE_NO_SYMLINKS`, an absolute target is `EXDEV`
-beneath any scope, the root included (`nd_jump_root`), or across the
-mount at the directory (`RESOLVE_NO_XDEV`, which a `..` out of it
-crosses too), and under `RESOLVE_IN_ROOT` restarts at the scope (7.4.3).
+Run as root inside, `update-ca-certificates` therefore rewrites the
+host's directory from the tree's `/usr/share/ca-certificates`, as a
+root `passwd` inside rewrites the host's `/etc/passwd`.
+
+`readlink` answers the host's link text. `lstat` and the no-follow
+calls see the host's link itself, at the directory's own name too
+where the host has a link there. A listing of the directory is the
+host's, unaltered (8.3), so an exclave name inside it that the host
+lacks opens but is not listed. This is the converse of a host file in
+an exclave directory (13 item 6). `getcwd` there answers the directory
+as the kernel names it, which is an identity directory at that name. A
+relative path from it is walked as from any directory.
+
+Under any of these `openat2` resolve flags, the walk hands no link at
+or below an identity directory to the kernel:
+
+- `RESOLVE_NO_SYMLINKS`;
+- `RESOLVE_NO_XDEV`;
+- `RESOLVE_BENEATH`, whatever its scope;
+- `RESOLVE_IN_ROOT` with a scope other than the root.
+
+The kernel would apply the flags on the host's mounts, or not at all.
+The walk follows the link itself instead, a host link at the
+directory's name included. It follows it as the kernel would on a bind
+mount of the host's directory, or at the host's link laid at its name:
+
+- A link is `ELOOP` under `RESOLVE_NO_SYMLINKS`.
+- Under `RESOLVE_BENEATH`, an absolute target is `EXDEV` whatever the
+  scope, the root included (`nd_jump_root`).
+- Under `RESOLVE_NO_XDEV`, an absolute target is `EXDEV` across the
+  mount at the directory, which a `..` out of it crosses too.
+- Under `RESOLVE_IN_ROOT`, an absolute target restarts at the scope
+  (7.4.3).
+
 A walk with `RESOLVE_NO_MAGICLINKS` alone, or `RESOLVE_IN_ROOT` at the
-root, hands a final link to the kernel with `RESOLVE_NO_MAGICLINKS` kept
-on its re-issue, since what a host link reaches may be one; a link with
-components after it the handler opens on the host itself, following
-magic links whatever the flag says. Identity directories add no trap, no
-log line and no manifest key, so the filter's version does not move
-and launchers nest as before (6.7).
+root, hands a final link to the kernel. Its re-issue keeps
+`RESOLVE_NO_MAGICLINKS`, since what a host link reaches may be a magic
+link. The handler opens a link with components after it on the host
+itself, following magic links whatever the flag says. Identity
+directories add no trap, no log line and no manifest key, so the
+filter's version does not move and launchers nest as before (6.7).
 
 The translator never follows an identity file's host link, or a link in
-an identity directory, in virtual space, where `/usr` is the exclave's;
-the kernel follows it on the host, so `/etc/localtime ->
-/usr/share/zoneinfo/Europe/London` reads the host's zone file whether or
-not the tree has a `zoneinfo` directory. Nor do host symlinks in general
-keep their host meaning: such a rule would let a host link into `/usr`
-reach the host's `/usr`. The identity files and directories describe the
-host and hold data, so what their links reach is the host's to say; no
-other name is. Every other symlink, on a host path or an exclave path,
-is resolved in virtual space (7.4.4).
+an identity directory, in virtual space, where `/usr` is the exclave's.
+The kernel follows it on the host, so `/etc/localtime ->
+/usr/share/zoneinfo/Europe/London` reads the host's zone file whether
+or not the tree has a `zoneinfo` directory.
 
-The host's `nsswitch.conf` names NSS modules, `systemd`, `sss`,
-`ldap`, `mdns4_minimal`, which a glibc exclave loads from its own tree,
-since a module is code bound to its libc. Each is a client of a daemon
-of the host's: `systemd`'s, `nslcd`'s, `winbindd`'s and `avahi`'s
-sockets are under `/run`, a volatile directory, reached as well
-through the `/var/run` link Debian's and Alpine's trees ship, and
-SSSD's socket and memory cache under `/var/lib/sss`, the host's by
-default (8.1 rule 5). The user records systemd reads from
-`/etc/userdb` are the tree's, since `/etc` is.
-So an exclave that ships a module finds the host's users through it,
-whatever version the host's daemon is, as long as the protocol holds;
-`test/nss_test.py` looks up a user served in SSSD's protocol, by name
-and by uid, through Ubuntu's `libnss_sss.so.2` (17). glibc skips a
-module the tree lacks, which is right for `hosts` and wrong for
-`passwd` on a host whose users come from LDAP, SSSD or
+Host symlinks in general do not keep their host meaning, since such a
+rule would let a host link into `/usr` reach the host's `/usr`. The
+identity files and directories describe the host and hold data, so
+the host decides what their links reach. It decides for no other name.
+Every other symlink, on a host path or an exclave path, is resolved in
+virtual space (7.4.4).
+
+The host's `nsswitch.conf` names NSS modules, such as `systemd`,
+`sss`, `ldap` and `mdns4_minimal`. A glibc exclave loads them from its
+own tree, since a module is code bound to its libc. Each module is a
+client of a daemon of the host's:
+
+- `systemd`'s, `nslcd`'s, `winbindd`'s and `avahi`'s sockets are under
+  `/run`, a volatile directory. They are reached as well through the
+  `/var/run` link that Debian's and Alpine's trees ship.
+- SSSD's socket and memory cache are under `/var/lib/sss`, the host's
+  by default (8.1 rule 5).
+
+The user records that systemd reads from `/etc/userdb` are the tree's,
+since `/etc` is. An exclave that ships a module finds the host's users
+through it, whatever version the host's daemon is, as long as the
+protocol holds. `test/nss_test.py` looks up a user served in SSSD's
+protocol, by name and by uid, through Ubuntu's `libnss_sss.so.2` (17).
+
+glibc skips a module the tree lacks. That is right for `hosts`. It is
+wrong for `passwd` on a host whose users come from LDAP, SSSD or
 `systemd-homed`, where `getpwuid` then fails inside (13 item 17).
-`exclave check` given a log warns of each module the checking host's
-`nsswitch.conf` names that the exclave lacks, naming the package that
-ships the common ones (10.3), so an exclave's maker who checks on such
-a host learns of it before a user does. musl loads no modules: for
-users and groups it reads `nscd`'s socket, under `/var/run`, after
-the files, and for host names it asks DNS alone, so `exclave check` on
-a musl tree, one with musl's loader and not glibc's, says which of
-the host's modules nscd could stand in for.
+Given a log, `exclave check` warns of each module that the checking
+host's `nsswitch.conf` names and the exclave lacks, and names the
+package that ships the common ones (10.3). An exclave's maker who
+checks on such a host learns of the gap before a user does.
+
+musl loads no modules. For users and groups it reads `nscd`'s socket,
+under `/var/run`, after the files. For host names it asks DNS alone.
+On a musl tree, one with musl's loader and not glibc's, `exclave check`
+says instead which of the host's modules nscd could stand in for.
 
 ## 9. Compilers specifically
 
@@ -3556,73 +3637,76 @@ the host's modules nscd could stand in for.
   `/lib64/ld-linux-x86-64.so.2`, the host's loader outside the exclave,
   and run on any host whose glibc is at least as new. Inside the
   exclave they run on the exclave's glibc regardless of the host
-  (7.4.5), so `make check` works. For wider portability, give a gcc
-  exclave an older glibc or a musl sysroot as a data directory, or link
-  `-static`.
+  (7.4.5), so `make check` works. Wider portability comes from giving
+  a gcc exclave an older glibc or a musl sysroot as a data directory,
+  or from linking `-static`.
 - **Cross toolchains** are one exclave with one libc for the tools and a
-  `data` sysroot for the target; their outputs run inside only when the
+  `data` sysroot for the target. Their outputs run inside only when the
   target libc is the exclave's. A musl development exclave, such as
   the Alpine exclave below, runs musl outputs.
-- **An older glibc as a sysroot.** CentOS 7's `glibc`, `glibc-devel`,
-  `glibc-headers`, `kernel-headers` and `libgcc` rpms, unpacked by the
-  rpm reader, are copied into the Ubuntu 24.04 gcc exclave at
+- **An older glibc as a sysroot.** The rpm reader unpacks CentOS 7's
+  `glibc`, `glibc-devel`, `glibc-headers`, `kernel-headers` and
+  `libgcc` rpms. They are copied into the Ubuntu 24.04 gcc exclave at
   `/opt/sysroot-el7` and recorded as `data "/opt/sysroot-el7"`, so that
-  nothing there is wrapped, checked or executed. The compile is
-  `gcc --sysroot=/opt/sysroot-el7 -B/opt/sysroot-el7/usr/lib64/`: the
-  sysroot for the headers, and `-B` for the start files and libc, since
+  nothing there is wrapped, checked or executed.
+
+  The compile is
+  `gcc --sysroot=/opt/sysroot-el7 -B/opt/sysroot-el7/usr/lib64/`. The
+  sysroot gives the headers, and `-B` the start files and libc.
   Debian's gcc searches its own multiarch directory before the
-  sysroot's and would otherwise link the exclave's libc. The sysroot's
-  `libc.so` linker script names `/lib64/libc.so.6`, which `ld` prefixes
-  with the sysroot because the script lies inside it. The output binds
-  `GLIBC_2.2.5` alone, and runs inside the exclave on the exclave's
-  loader and natively on the reference machine. `test/sysroot.py`
-  makes the exclave and the output, with gcc and, in the clang exclave,
-  with `clang-18` under the same two flags, since clang finds
-  `crtbegin.o` in the exclave's own libgcc development files; the
-  kernel matrix runs the output natively on each glibc row, CentOS 7 at
-  glibc 2.17 included (12.1); Alpine's musl has no loader for a glibc
-  program. A static
-  link made the same way needs `glibc-static` in the sysroot.
+  sysroot's, and without `-B` would link the exclave's libc. The
+  sysroot's `libc.so` linker script names `/lib64/libc.so.6`, which
+  `ld` prefixes with the sysroot because the script lies inside it.
+  The output binds `GLIBC_2.2.5` alone. It runs inside the exclave on
+  the exclave's loader, and natively on the reference machine.
+
+  `test/sysroot.py` makes the exclave and the output with gcc. In the
+  clang exclave it makes them with `clang-18` under the same two
+  flags, since clang finds `crtbegin.o` in the exclave's own libgcc
+  development files. The kernel matrix runs the output natively on
+  each glibc row, CentOS 7 at glibc 2.17 included (12.1). Alpine's musl
+  has no loader for a glibc program. A static link made the same way
+  needs `glibc-static` in the sysroot.
 - **A clang exclave**: Ubuntu 24.04's `clang-18` closure with
   `libc6-dev`, `libgcc-13-dev`, `libstdc++-13-dev` and `binutils`,
-  wrapped with no error. A maker who wants `cc` adds `cc -> ../../bin/clang-18` and
-  `c++ -> ../../bin/clang++-18` in the exclave's own `/usr/local/bin`,
-  which is what puts a name on the exclave's `PATH` (6.2). The test
-  inputs' clang exclave has none, and the test suite finds its compiler
-  as `clang-18`. C and C++ compile and run inside; the sanitizer
-  runtimes are in a package that set does not include. It is one of
-  the four test exclaves (17).
+  wrapped with no error. A maker who wants `cc` adds
+  `cc -> ../../bin/clang-18` and `c++ -> ../../bin/clang++-18` in the
+  exclave's own `/usr/local/bin`, which is what puts a name on the
+  exclave's `PATH` (6.2). The test inputs' clang exclave has none, and
+  the test suite finds its compiler as `clang-18`. C and C++ compile
+  and run inside. The sanitizer runtimes are in a package that set
+  does not include. It is one of the four test exclaves (17).
 - **An Alpine exclave**: `gcc musl-dev binutils make linux-headers`
   and the base from Alpine 3.21, fetched with `exclave-fetch apks`,
-  unpacked and wrapped: no error from the static check, and a tree
-  hash that reproduces from the same files. Its gcc 14.2 compiles and runs C inside, dynamically linked
-  on musl 1.2.5 and statically linked. The static output runs on a
-  glibc host; the dynamic one does not, since such a host has no musl
-  loader. A compile touches no host path, and it is one of the four
-  test exclaves (17).
+  then unpacked and wrapped. The static check reports no error, and
+  the tree hash reproduces from the same files. Its gcc 14.2 compiles
+  and runs C inside, dynamically linked on musl 1.2.5 and statically
+  linked. The static output runs on a glibc host. The dynamic one does
+  not, since such a host has no musl loader. A compile touches no host
+  path, and it is one of the four test exclaves (17).
 - **A Fedora exclave**: `gcc glibc-devel binutils make` and the base
-  from Fedora 42, fetched with `exclave-fetch rpms`, with
-  `glibc-minimal-langpack` chosen for the langpack, unpacked and
-  wrapped: no error from the static check, and a tree
-  hash that reproduces from the same files. Its gcc 15 compiles and
-  runs C inside on glibc 2.41; a static link needs `glibc-static`,
-  which the set does not include. A compile touches no host path, and
-  it is one of the four test exclaves (17).
+  from Fedora 42, fetched with `exclave-fetch rpms` with
+  `glibc-minimal-langpack` chosen for the langpack, then unpacked and
+  wrapped. The static check reports no error, and the tree hash
+  reproduces from the same files. Its gcc 15 compiles and runs C
+  inside on glibc 2.41. A static link needs `glibc-static`, which the
+  set does not include. A compile touches no host path, and it is one
+  of the four test exclaves (17).
 - **Targeting the host's own libraries** is not a manifest setting. A
   `host` record over the exclave's library directory takes the
-  exclave's loader and libc with it, so no dynamic program in the
-  exclave starts, which the static check reports (10.3); and the host's
+  exclave's loader and libc with it. No dynamic program in the exclave
+  then starts, which the static check reports (10.3). The host's
   headers over the exclave's libc would compile against one glibc and
   link against another. A program for an older host is built against
   an older glibc as a sysroot, as above.
-- **Two CPU levels**: what the compiler binaries need, `cpu`, checked
-  at launch (7.7); and what the compiler targets by default,
-  `--with-arch` at configure time, overridable with `-march`, including
-  generic levels like `x86-64-v2`.
-- **Multi-process drivers** need nothing special; verified with gcc's
-  `cc1`, `as`, `collect2` and `ld`, including under `perf`.
+- **Two CPU levels** matter. One is what the compiler binaries need,
+  `cpu`, checked at launch (7.7). The other is what the compiler
+  targets by default, `--with-arch` at configure time, overridable
+  with `-march`, including generic levels like `x86-64-v2`.
+- **Multi-process drivers** need nothing special. This is verified with
+  gcc's `cc1`, `as`, `collect2` and `ld`, including under `perf`.
 - **32-bit outputs cannot run inside a 64-bit exclave**, since
-  foreign-ABI syscalls are killed (13 item 4); a multilib toolchain's
+  foreign-ABI syscalls are killed (13 item 4). A multilib toolchain's
   `-m32` tests must run outside.
 - **Compiler-identity caches** see every compiler in an exclave as the
   same small binary at the same mtime, so ccache's default
@@ -3632,18 +3716,20 @@ the host's modules nscd could stand in for.
 ## 10. The `exclave` command
 
 The `exclave` command makes an exclave of a directory, and checks,
-prunes and relinks it. It is Go, in `tool/`, built by `scripts/build`
-with the pinned toolchain `scripts/install-go` puts in `.go/` as one
-static file per architecture that carries its launcher (10.5), and run
-from a checkout as `build/exclave` or `scripts/exclave`. The tests judge
-it only through its commands. `unpack` (10.1), the step before it, is
-its subcommand, `exclave unpack`, the package `unpack/`; the fetchers,
-the step before that, are `exclave-fetch`, a program of their own built
-the same way from `fetch/`, so that the command holds no network code.
-The tests are Python, run by the
-pinned Python: the uv that
-`scripts/install-uv` puts in `.uv/` installs the version
-`.python-version` names (3.15) into the checkout, and every script runs
+prunes and relinks it. It is Go, in `tool/`. `scripts/build` builds it
+with the pinned toolchain that `scripts/install-go` puts in `.go/`, as
+one static file per architecture that carries its launcher (10.5).
+From a checkout it runs as `build/exclave` or `scripts/exclave`. The
+tests judge it only through its commands.
+
+`unpack` (10.1), the step before the tool, is its subcommand
+`exclave unpack`, in the package `unpack/`. The fetchers, the step
+before that, are `exclave-fetch`, a program of their own built the
+same way from `fetch/`, so that the command holds no network code.
+
+The tests are Python, run by the pinned Python. The uv that
+`scripts/install-uv` puts in `.uv/` installs the version that
+`.python-version` names (3.15) into the checkout. Every script runs
 through it (`scripts/lib.sh`), so nothing the machine has installed
 decides which Go or Python runs.
 
@@ -3651,15 +3737,17 @@ The tool's input is an unwrapped exclave, a directory holding `tree/`.
 What made the tree is the step before the tool: `unpack` from package
 files (10.1), a build's staging directory (10.2), `debootstrap`, a
 container export or `tar`. No command of the tool opens a network
-connection, and the command holds no code that could: the files they
-are given are their inputs, whoever fetched them, and any record of
-where they came from is the fetcher's to keep; `exclave-fetch` is that
-fetcher, a program of its own. Every command of the tool takes paths,
-and `format --check` is the only flag; `exclave-fetch` takes the
-arguments a download needs, which its `--help` lists:
+connection, and the command holds no code that could. The files the
+commands are given are their inputs, whoever fetched them. Any record
+of where the files came from is the fetcher's to keep, and
+`exclave-fetch` is that fetcher, a program of its own.
+
+Every command of the tool takes paths, and `format --check` is the only
+flag. `exclave-fetch` takes the arguments a download needs, which its
+`--help` lists:
 
 ```
-exclave wrap EXCLAVE                wrap an exclave (idempotent; a bare directory holding tree/ becomes an exclave)
+exclave wrap EXCLAVE [LAUNCHER]     wrap an exclave (idempotent; a bare directory holding tree/ becomes an exclave)
 exclave unwrap EXCLAVE              unwrap an exclave again
 exclave caches EXCLAVE              Python bytecode, GSettings schemas, the MIME database and GIO's, gdk-pixbuf's, icon, desktop and font caches, graphviz's plugin configuration and TeX Live's indexes and formats, made by the tree's own generators inside the wrapped exclave (10.1)
 exclave check EXCLAVE [LOG...]      wrappers, the tree against the hashes file, the static check, and with EXCLAVE_LOG files the dynamic check
@@ -3668,23 +3756,25 @@ exclave format [--check] FILE...    canonical form of a manifest or hashes file;
 exclave hash EXCLAVE|FILE           the tree hash of 6.4, or a file's hash as the hashes file writes it
 exclave relink EXCLAVE [LAUNCHER]   replace the launcher, relink every wrapper and ship the placeholders the tree lacks
 exclave version                     the build this command is from: the project's version and the commit
+exclave help                        these lines
 exclave unpack OUT PKG...           an unwrapped exclave from package files (10.1); exclave unpack ldconfig TREE writes ld.so.cache for a tree made by hand
 exclave-fetch debs|apks|rpms ...    a package closure from a repository, verified and downloaded (10.1)
 exclave-fetch version               the build it is from, as exclave version
 ```
 
 `exclave` alone, or given a command it does not know, lists its
-commands with their arguments, and a command given the wrong arguments
-prints its own line; either is a usage error, status 2. Asked for,
-by `exclave help`, `--help` or `-h`, or by a command's `--help`, the
-same lines are an answer, on standard output with status 0, and
-`--version` is `version`. `exclave-fetch` alone lists its three
-fetchers' lines, and each fetcher's `--help` says what it requires,
-the suites and archive it takes unasked, and every option with its
-default. `wrap` and
-`relink` also write the exclave's `README` (6.1) where it has none. Every command of the tool's own except `format` refuses,
-before reading or writing anything, a directory without `tree/`, and
-every one except `wrap` refuses one without `.exclave/`.
+commands with their arguments. A command given the wrong arguments
+prints its own line. Either is a usage error, status 2. Asked for by
+`exclave help`, `--help` or `-h`, or by a command's `--help`, the same
+lines are an answer, on standard output with status 0. `--version` is
+`version`. `exclave-fetch` alone lists its three fetchers' lines. Each
+fetcher's `--help` says what it requires, the suites and archive it
+takes unasked, and every option with its default.
+
+`wrap` and `relink` also write the exclave's `README` (6.1) where it
+has none. Every command of the tool's own except `format` refuses a
+directory without `tree/`, before reading or writing anything. Every
+one except `wrap` refuses one without `.exclave/`.
 
 ### 10.1 From packages
 
@@ -3695,359 +3785,445 @@ exclave wrap gcc-13.exclave
 ln -s tree/usr/bin/gcc-13 gcc-13.exclave/gcc
 ```
 
-Each part below opens with its name in bold, in this order: **Unpack**
-and its five steps, of which the third, what stands in for the
-maintainer scripts, is the longest; a tree made **by hand**; **Wrap**,
-**Unwrap**, **Relink**, **Check** and **Hash**; what differs for
-**Alpine and rpm sets**; and **the step before the tool**, the
-fetchers.
+Each part below opens with its name in bold. The parts come in this
+order:
+
+- **Unpack** and its five steps, of which the third, what stands in
+  for the maintainer scripts, is the longest;
+- a tree made **by hand**;
+- **Wrap**, **Unwrap**, **Relink**, **Check** and **Hash**;
+- what differs for **Alpine and rpm sets**;
+- **the step before the tool**, the fetchers.
 
 **Unpack** is the step before the tool, as fetching is the step before
-it: the command's `unpack` subcommand, `exclave unpack OUT PKG...`
-(`scripts/exclave unpack` from a checkout), the package `unpack/`, which shares with the tool's
-other commands only the layout of 6.1 and the hashes file of 6.4, the
-second written through the one package of the format, `tool/format`,
-which holds the grammar, a hash's text and the volatile directories. It reads `.deb`, `.apk`
-and `.rpm` files, each through a reader chosen by the file's suffix;
-the three share one interface, and a set that mixes formats is
-refused. From `.deb` files, in five steps:
+it. It is the command's `unpack` subcommand,
+`exclave unpack OUT PKG...` (`scripts/exclave unpack` from a
+checkout), in the package `unpack/`. It shares with the tool's other
+commands only the layout of 6.1 and the hashes file of 6.4. It writes
+the hashes file through the one package of the format, `tool/format`,
+which holds the grammar, a hash's text and the volatile directories.
+
+`unpack` reads `.deb`, `.apk` and `.rpm` files, each through a reader
+chosen by the file's suffix. The three readers share one interface,
+and a set that mixes formats is refused. From `.deb` files, `unpack`
+works in five steps:
 
 1. **Read** every file's control archive: name, version, architecture,
    dependencies, maintainer scripts. Two files carrying one package
-   name, or a set mixing architectures, are refused. Every `Depends` and
-   `Pre-Depends` is checked within the set, honouring `Provides` and
-   version constraints, and each one the set does not satisfy is
-   reported by name: `tool needs absent-pkg, not in the set`. This is a
-   report, not a refusal, because the set is its maker's choice; the
-   static check (10.3) is the gate on correctness, and a missing data
-   file shows up as a failed open in `EXCLAVE_LOG`. The Essential set, which every package assumes and none
-   declares, is the fetcher's concern; `fetch debs` adds it
-   unless given `--no-essential`.
+   name, or a set mixing architectures, are refused.
+
+   Every `Depends` and `Pre-Depends` is checked within the set,
+   honouring `Provides` and version constraints. Each one the set does
+   not satisfy is reported by name:
+   `tool needs absent-pkg, not in the set`. This is a report, not a
+   refusal, because the set is its maker's choice. The static check
+   (10.3) is the gate on correctness, and a missing data file shows up
+   as a failed open in `EXCLAVE_LOG`. The Essential set, which every
+   package assumes and none declares, is the fetcher's concern.
+   `fetch debs` adds it unless given `--no-essential`.
 2. **Extract** each `data.tar.*` into `tree/`, after creating the
    distribution's merged-`/usr` symlinks (`bin`, `sbin`, `lib`, `lib32`,
    `lib64`, `libx32` to their `usr/` counterparts). Directories and
    identical symlinks shipped by several packages are normal. A regular
    file shipped by two packages is an error unless one declares
-   `Replaces` on the other; the merged-`/usr` spellings of a path count
-   as one path. A diversion a package makes for itself, with
-   `--package` naming it and both paths literal puts every other
-   package's file at the path, in any of its merged-`/usr` spellings,
-   under the diverted name, whichever package comes first, a hard link
-   to the path linking to it there, and the package's own at the path, which is where dpkg leaves them;
-   each file moved is named in the log. postgresql-common's, which
-   diverts libpq-dev's `/usr/bin/pg_config` to
-   `pg_config.libpq-dev`, is the case. Any other renaming diversion is
-   refused with a message, since the tree would have to hold a file
-   under a renamed name the rule cannot read, or the package's own
-   file too (`--local`), but for one a package makes for itself of a
-   path the rule cannot read, built from shell variables, which moves
-   aside other packages' files at that path for the package's own:
-   it is admitted with a note where no other package
-   of the set ships a file the package ships, since then it has nothing
-   to move, and refused where one does. vim-runtime's, which diverts
-   vim-tiny's copies of its help files, is the case: `vim` unpacks
-   without `vim-tiny`. Diversions with `--no-rename`, and the
-   merged-`/usr` and `zutils` transitions that every Ubuntu 24.04
-   closure carries, leave a fresh tree unchanged and are ignored.
-   Every path, a member's, a hard link's target, and each one the next
-   two steps read or write, resolves with the tree as its root, as dpkg
-   resolves it in the root it installs into: an absolute symlink starts
-   at the tree's root and `..` stops there, so a link that points out of
-   the tree leads back into it, and nothing outside the tree is read,
-   written or removed (`unpack/root` walks each path one directory
-   descriptor at a time, no component followed but by reading it, at
-   most 40 links). A hard link to a file the tree does not hold is
-   refused, and so are `..` in a member's name and a member under the
-   reserved name `.real` (6.1). Payloads are read as they decompress,
-   never held whole, and a set whose files' declared sizes would leave
-   the output's filesystem with less than 256 MiB free is refused before
-   a byte of it is written. That first read of every payload, for the
-   sizes and for the links other packages' files land under, runs on up
-   to eight goroutines, a package to each, and is then taken in the
-   packages' order, so what it decides, and the first failure it names,
-   are those of one package read after another. A package file that cannot
-   be read is refused in one line, and a failed unpack leaves no
-   output behind. An archive ends where its format says: anything but
-   NUL padding after a tar archive's last member, where a header that
-   cannot be read stops the reader, or after a cpio payload's trailer
-   is refused, since another reader could extract members hidden
-   there; a cpio payload without its trailer, or with an entry running
-   past its end, was cut short and is refused too.
-   `ar` and `cpio` are read here; `tar`, gzip and bzip2 by Go's standard
-   library, and xz and zstd by the pure-Go decoders `go.mod` pins. Modes
-   and modification times come from the archive, with setuid and setgid
-   bits dropped (they mean nothing under `no_new_privs`, 12) and every
-   file made readable by its owner; special files are skipped with a
-   note.
-3. **Synthesise** the effects of maintainer scripts; the scripts are
-   never run. The rules are a table, `unpack/rules.go`, each named,
-   applied in order when the packages ask for it, and named in the log
-   when it applied; they approximate dpkg's configure step for the case
-   without privilege, and a tree whose scripts must really run comes
-   from `debootstrap`, a container export or a chroot, and `wrap` makes
-   an exclave of it. The rules: `alternatives`, every
-   `update-alternatives --install` line in a `postinst`, with its
-   slaves, the highest priority winning unless a `--set` names one,
-   which yields `awk`, `which`, `pager`, `cc` and the rest without a
-   per-package list, a `for` loop over literal words unrolled first,
-   as ImageMagick installs `convert` and its other programs (a script
-   whose loops would unroll past a megabyte or a thousand loops is
-   refused, as nested loops multiply), each link written relative,
-   `/usr/bin/awk -> ../../etc/alternatives/awk -> ../../usr/bin/mawk`,
-   so that a name run from outside the exclave reaches the wrapper in
-   the tree (13 item 37);
-   `java-jinfo`, a Debian JDK's tool links from the
-   `/usr/lib/jvm/.*.jinfo` file it ships for `update-java-alternatives`,
-   since its `postinst` makes them in a loop, the highest priority
-   winning, its links relative the same way; `busybox-applets`, Alpine's
-   applet links from `/etc/busybox-paths.d`, relative as well; `apk-database`, apk's database of installed
-   packages, `/lib/apk/db/installed`, as apk writes it, a record of
-   each package's `.PKGINFO` keyed by its control section's checksum,
-   its licence by name and its origin among the fields and the files
-   it owns left out, with `/etc/apk/world` listing every package, so
-   that `apk info` inside answers and a scanner reads the packages;
-   `dpkg-database`, dpkg's database of installed packages,
-   `/var/lib/dpkg/status`, each package's control file with `Status:
-   install ok installed` after its `Package` field, in the order of the
-   packages' names (one that is not a single stanza, repeats a field,
-   its name's case aside, or carries a `Status` of its own is refused,
-   as dpkg refuses such a database), so that `dpkg-query` inside answers, a script that
-   asks whether a package is configured before it acts does (TeX's
-   `update-language`), and a scanner reads the packages;
-   `sbin-merge`, Fedora's `/usr/sbin` as a link
-   to `bin`; `dash-sh`; `ca-certificates`, `ca-certificates.crt`
-   concatenated as `update-ca-certificates` concatenates them from the
-   certificates it enables: those `ca-certificates.conf` enables, in
-   its order, or, where it is absent, as on a first install, whose
-   `postinst` writes it from debconf's default of trusting them all,
-   every `.crt` under `/usr/share/ca-certificates`, in the order of
-   the paths' bytes, and then those under
-   `/usr/local/share/ca-certificates`, a newline added to a file that
-   lacks its last;
-   `java-cacerts`, the Java keystore ca-certificates-java's `postinst`
-   makes, `/etc/ssl/certs/java/cacerts`, to which a Debian JDK's
-   `lib/security/cacerts` links and without which Java trusts no
-   authority: a JKS keystore with the package's store password,
-   `changeit`, of the same certificates as the bundle,
-   each under the alias the package's own program gives it,
-   `debian:` and the name of its link in `/etc/ssl/certs`, lowercased,
-   and dated at the epoch, so that the tree is the same on every run:
-   the first certificate of each file, PEM or, with none, the file
-   as DER, as Java reads one; a file holding none, or whose name a
-   keystore cannot hold, passed over with a note, since one entry
-   Java cannot read makes it refuse the whole keystore; and of two
-   files with one alias the later, as `update-ca-certificates`
-   leaves the link. No rule makes Alpine's `java-cacerts` keystore
-   or Fedora's `/etc/pki/ca-trust/extracted/java/cacerts`, so a JDK
-   unpacked from those trusts no authority without a host's. The
-   keystore holds the distribution's set, which answers where the host
-   has none: `/etc/ssl/certs/java/cacerts` and `/etc/pki/java/cacerts`
-   are identity files (8.1 rule 5), so a JDK inside reads the host's
-   keystore where the host has one at the path the JDK reads;
-   `ca-trust`, Fedora's bundle from the p11-kit trust source;
-   `ssl-paths`, OpenSSL's compiled-in trust paths when a libssl is
-   present, so that the host's bundle at the identity path (8.4) is
-   consulted; `base-passwd`, `/etc/passwd` and `/etc/group` from its
-   masters; `shells`, `/etc/shells` as debianutils' `update-shells`
-   writes it from its template and the `shells.d` files packages ship,
-   each shell with its merged-`/usr` spelling; `ucf`, each
-   configuration file a `postinst` installs with `ucf SOURCE DEST` from
-   a template the package ships, R's `/etc/R/Renviron` and PHP's
-   `php.ini` and module files among them, the script read as far as
-   literal words go (a loop over them unrolled, variables assigned them
-   substituted, a file filled from a template by `cat TEMPLATE > FILE`
-   or `cp` taken for the template, a trailing `|| true` or redirection
-   passed over), a destination a package ships left as it is and one
-   whose source the rule cannot read noted; no condition is evaluated,
-   so every branch is read and the first line naming a destination
-   wins, a second noted, and a template the script edits after filling
-   it, as R's papersize, is installed without the edit, with a note; `php-modules`, each
-   module in `/etc/php/VERSION/mods-available` enabled in every SAPI's
-   `conf.d` under its `; priority=` line, as `phpenmod` enables it for
-   the packages' scripts, without which PHP loads none of the modules
-   it ships as shared objects; and `ldconfig`,
-   `ld.so.cache` written as the exclave's own static `ldconfig` would
-   write it, from the tree's files alone (`unpack/ldcache`, from
-   glibc's `ldconfig` source): the directories
-   `ld.so.conf` names and then the loader's trusted directories, read
-   from the loader's own table (10.3), the soname links made and the
-   dangling `.so.` links removed in them as `ldconfig` makes and removes
-   them, the entries and the string table in `ldconfig`'s order and the
-   generator string its binary carries; before wrapping, so that the
-   cache never indexes the launcher, and with no `aux-cache`, which
-   records inodes and modification times. The suite holds the writer
-   to the tree's own `ldconfig`, byte for byte, on copies altered to
-   exercise each rule (17). A new effect is a new rule in the table,
-   never an option.
+   `Replaces` on the other. The merged-`/usr` spellings of a path count
+   as one path.
+
+   Diversions are answered by their kind:
+
+   - A diversion a package makes for itself, with `--package` naming
+     it and both paths literal, puts every other package's file at the
+     path under the diverted name. That holds in any of the path's
+     merged-`/usr` spellings, whichever package comes first. A hard
+     link to the path links to that file under the diverted name. The
+     package's own file stays at the path, which is where dpkg leaves
+     them, and the log names each file moved. postgresql-common's
+     diversion of libpq-dev's `/usr/bin/pg_config` to
+     `pg_config.libpq-dev` is the case.
+   - A diversion a package makes for itself of a path the rule cannot
+     read, one built from shell variables, moves aside other packages'
+     files at that path for the package's own. It is admitted with a
+     note where no other package of the set ships a file the package
+     ships, since then it has nothing to move. It is refused where one
+     does. vim-runtime's, which diverts vim-tiny's copies of its help
+     files, is the case: `vim` unpacks without `vim-tiny`.
+   - Two packages that divert one path are refused.
+   - Diversions with `--no-rename`, and the merged-`/usr` and `zutils`
+     transitions that every Ubuntu 24.04 closure carries, leave a
+     fresh tree unchanged and are ignored.
+   - Any other renaming diversion is refused with a message. The tree
+     would have to hold a file under a renamed name the rule cannot
+     read, or hold the package's own file under it too (`--local`).
+
+   Every path resolves with the tree as its root, as dpkg resolves it
+   in the root it installs into. That covers a member's path, a hard
+   link's target, and each path the next two steps read or write. An
+   absolute symlink starts at the tree's root, and `..` stops there.
+   A link that points out of the tree leads back into it, and nothing
+   outside the tree is read, written or removed.
+
+   `unpack/root` walks each path one directory descriptor at a time.
+   It follows no component but by reading it, and follows at most 40
+   links. A hard link to a file the tree does not hold is refused, and
+   so are `..` in a member's name and a member under the reserved name
+   `.real` (6.1).
+
+   Payloads are read as they decompress, and never held whole. A set
+   whose files' declared sizes would leave the output's filesystem
+   with less than 256 MiB free is refused before a byte of it is
+   written. The first read of every payload, for the sizes and for the
+   links other packages' files land under, runs on up to eight
+   goroutines, a package to each. Its results are then taken in the
+   packages' order, so what it decides, and the first failure it
+   names, are those of one package read after another. A package file
+   that cannot be read is refused in one line, and a failed unpack
+   leaves no output behind.
+
+   An archive ends where its format says. Anything but NUL padding
+   after a tar archive's last member, or after a cpio payload's
+   trailer, is refused, since another reader could extract members
+   hidden there. In a tar archive, the end is where a header the reader
+   cannot read stops it, so anything but NUL padding from there on is
+   refused. A cpio payload without its
+   trailer, or with an entry running past its end, was cut short and
+   is refused too.
+
+   `unpack` reads `ar` and `cpio` itself. Go's standard library reads
+   `tar`, gzip and bzip2, and the pure-Go decoders that `go.mod` pins
+   read xz and zstd. Modes and modification times come from the
+   archive. Setuid and setgid bits are dropped, since they mean nothing
+   under `no_new_privs` (12), and every file is made readable by its
+   owner. Special files are skipped with a note.
+3. **Synthesise** the effects of maintainer scripts. The scripts are
+   never run. The rules are a table in `unpack/rules.go`. Each rule is
+   named, applied in order when the packages ask for it, and named in
+   the log when it applied. The rules approximate dpkg's configure step
+   for the case without privilege. A tree whose scripts must really
+   run comes from `debootstrap`, a container export or a chroot, and
+   `wrap` makes an exclave of it. The rules, in the table's order:
+
+   - `alternatives` makes every `update-alternatives --install` line
+     in a `postinst`, with its slaves. The highest priority wins unless
+     a `--set` names one. This yields `awk`, `which`, `pager`, `cc` and
+     the rest without a per-package list. A `for` loop over literal
+     words is unrolled first, as ImageMagick installs `convert` and its
+     other programs. A script whose loops would unroll past a megabyte
+     or a thousand loops is refused, as nested loops multiply. Each
+     link is written relative,
+     `/usr/bin/awk -> ../../etc/alternatives/awk -> ../../usr/bin/mawk`,
+     so that a name run from outside the exclave reaches the wrapper in
+     the tree (13 item 37).
+   - `java-jinfo` makes a Debian JDK's tool links from the
+     `/usr/lib/jvm/.*.jinfo` file it ships for
+     `update-java-alternatives`, since its `postinst` makes them in a
+     loop. The highest priority wins, and the links are relative the
+     same way.
+   - `busybox-applets` makes Alpine's applet links from
+     `/etc/busybox-paths.d`, relative as well.
+   - `apk-database` writes apk's database of installed packages,
+     `/lib/apk/db/installed`, as apk writes it. It holds a record of
+     each package's `.PKGINFO`, keyed by its control section's
+     checksum. Its licence by name and its origin are among the
+     fields, and the files it owns are left out. `/etc/apk/world`
+     lists every package. `apk info` inside then answers, and a
+     scanner reads the packages.
+   - `dpkg-database` writes dpkg's database of installed packages,
+     `/var/lib/dpkg/status`. It holds each package's control file,
+     with `Status: install ok installed` after its `Package` field, in
+     the order of the packages' names. A control file that is not a
+     single stanza, repeats a field (its name's case aside), or
+     carries a `Status` of its own is refused, as dpkg refuses such a
+     database. `dpkg-query` inside then answers, and so does a script
+     that asks whether a package is configured before it acts (TeX's
+     `update-language`). A scanner reads the packages.
+   - `sbin-merge` makes Fedora's `/usr/sbin` a link to `bin`.
+   - `dash-sh` makes `/usr/bin/sh` a link to `dash` where the set
+     holds dash, as its `postinst` does.
+   - `ca-certificates` writes `ca-certificates.crt`, concatenated as
+     `update-ca-certificates` concatenates it from the certificates it
+     enables. They are the ones `ca-certificates.conf` enables, in its
+     order, or, where that file is absent, as on a first install, every
+     `.crt` under `/usr/share/ca-certificates`, in the order of the
+     paths' bytes. A first install's `postinst` writes the file from
+     debconf's default of trusting them all. Those under
+     `/usr/local/share/ca-certificates` follow. A newline is added to a
+     file that lacks its last.
+   - `java-cacerts` makes the Java keystore that ca-certificates-java's
+     `postinst` makes, `/etc/ssl/certs/java/cacerts`. A Debian JDK's
+     `lib/security/cacerts` links to it, and without it Java trusts no
+     authority. It is a JKS keystore with the package's store
+     password, `changeit`, of the same certificates as the bundle:
+     - Each certificate is under the alias the package's own program
+       gives it: `debian:` and the name of its link in
+       `/etc/ssl/certs`, lowercased.
+     - Each is dated at the epoch, so that the tree is the same on
+       every run.
+     - Each is the first certificate of its file: PEM or, with none,
+       the file as DER, as Java reads one.
+     - A file holding none, or whose name a keystore cannot hold, is
+       passed over with a note, since one entry Java cannot read makes
+       it refuse the whole keystore.
+     - Of two files with one alias, the later wins, as
+       `update-ca-certificates` leaves the link.
+
+     No rule makes Alpine's `java-cacerts` keystore or Fedora's
+     `/etc/pki/ca-trust/extracted/java/cacerts`. A JDK unpacked from
+     those trusts no authority without a host's. The keystore holds
+     the distribution's set, which answers where the host has none.
+     `/etc/ssl/certs/java/cacerts` and `/etc/pki/java/cacerts` are
+     identity files (8.1 rule 5), so a JDK inside reads the host's
+     keystore where the host has one at the path the JDK reads.
+   - `ca-trust` makes Fedora's bundle from the p11-kit trust source.
+   - `ssl-paths` makes OpenSSL's compiled-in trust paths when a libssl
+     is present, so that the host's bundle at the identity path (8.4)
+     is consulted.
+   - `base-passwd` makes `/etc/passwd` and `/etc/group` from its
+     masters.
+   - `shells` writes `/etc/shells` as debianutils' `update-shells`
+     writes it, from its template and the `shells.d` files packages
+     ship. Each shell is listed with its merged-`/usr` spelling too.
+   - `ucf` installs each configuration file that a `postinst` installs
+     with `ucf SOURCE DEST` from a template the package ships. R's
+     `/etc/R/Renviron` and PHP's `php.ini` and module files are among
+     them.
+     - The script is read as far as literal words go. A loop over them
+       is unrolled, and variables assigned them are substituted. Where
+       the script fills a file from a template, by
+       `cat TEMPLATE > FILE` or `cp TEMPLATE FILE`, and hands that file
+       to `ucf`, the rule reads the template in its place. A trailing
+       `|| true` or redirection to `/dev/null` is passed over.
+     - A destination a package ships is left as it is. One whose
+       source the rule cannot read is noted.
+     - No condition is evaluated, so every branch is read. The first
+       line naming a destination wins, and a second is noted.
+     - A template the script edits after filling it, as R's
+       papersize, is installed without the edit, with a note.
+   - `php-modules` enables each module in
+     `/etc/php/VERSION/mods-available` in every SAPI's `conf.d`, under
+     its `; priority=` line, as `phpenmod` enables it for the
+     packages' scripts. Without it PHP loads none of the modules it
+     ships as shared objects.
+   - `ldconfig` writes `ld.so.cache` as the exclave's own static
+     `ldconfig` would write it, from the tree's files alone
+     (`unpack/ldcache`, from glibc's `ldconfig` source):
+     - It reads the directories `ld.so.conf` names, then the loader's
+       trusted directories, read from the loader's own table (10.3).
+     - In them it makes the soname links and removes the dangling
+       `.so.` links, as `ldconfig` makes and removes them.
+     - It writes the entries and the string table in `ldconfig`'s
+       order, with the generator string its binary carries.
+     - It runs before wrapping, so that the cache never indexes the
+       launcher.
+     - It writes no `aux-cache`, which records inodes and modification
+       times.
+
+     The suite holds the writer to the tree's own `ldconfig`, byte for
+     byte, on copies altered to exercise each rule (17).
+
+   A new effect is a new rule in the table, never an option.
 
    What no rule makes is noted at unpack time. `unpack` reads each
    package's trigger interests, dpkg's `triggers` file and apk's
-   `triggers` field, the paths whose caches and indexes a maintainer
-   script would have built, and names what the tree lacks: Python
-   bytecode (Python compiles each module on import where it cannot
-   write), GSettings schemas, the MIME database, font and icon caches,
-   the desktop database, GIO and gdk-pixbuf module caches, TeX's index
-   and formats; an interest a rule or the extraction makes, or that
-   nothing needs, a manual-page index, is passed over, and the notes
-   of the caches `exclave caches` makes name it. A `postinst` that
-   calls `update-alternatives` in a form the rule cannot read, from
-   shell variables other than a literal loop's, is noted too, since
-   its alternatives are not made. Failed opens in an
+   `triggers` field. They name the paths whose caches and indexes a
+   maintainer script would have built. `unpack` names what the tree
+   lacks of these:
+
+   - Python bytecode (Python compiles each module on import where it
+     cannot write);
+   - GSettings schemas;
+   - the MIME database;
+   - font and icon caches;
+   - the desktop database;
+   - GIO and gdk-pixbuf module caches;
+   - TeX's index and formats.
+
+   It passes over an interest that a rule or the extraction makes, or
+   that nothing needs, such as a manual-page index. The notes of the
+   caches that `exclave caches` makes name that command. A `postinst`
+   that calls `update-alternatives` in a form the rule cannot read,
+   from shell variables other than a literal loop's, is noted too,
+   since its alternatives are not made. Failed opens in an
    `EXCLAVE_LOG` then show what an exclave tried and could not find.
 
-   A cache only the tree's own binary can make is made after `wrap`,
-   by `exclave caches EXCLAVE`, which runs the tree's own generators
-   inside the exclave, under its launcher, and copies what they make
-   into the tree; the maintainer script is still never run. It makes
-   these, each where the tree holds its generator and something for
-   it to index: Python's bytecode, by each `python3.N` the tree holds,
-   with `compileall` over its standard library and the distribution's
-   package directory; GSettings schemas, by `glib-compile-schemas`
-   into `gschemas.compiled`; the MIME database, by
-   `update-mime-database`; GIO's `giomodule.cache` in each module
-   directory, by `gio-querymodules`, without which GIO loads every
-   module to ask what it implements; gdk-pixbuf's `loaders.cache`,
-   beside the loader directory `gdk-pixbuf-query-loaders` names on
-   its standard output, without which gdk-pixbuf reads only the
-   formats built into it; `icon-theme.cache` for each theme under
-   `/usr/share/icons` with an `index.theme`, by `gtk-update-icon-cache
-   -q -t -f`, none for one whose index names no directory (`Directories=`
-   empty or absent), as the cursor theme `default`'s, which has no icons
-   to index; the
-   desktop database, `mimeinfo.cache`, by
-   `update-desktop-database`; and fontconfig's caches of the system's
-   font directories, by `fc-cache -s -f`, into the first cache
-   directory the tree's `fonts.conf` names outside the home,
-   `/var/cache/fontconfig`, so that `fc-list` inside finds them valid
-   and writes none under the user's home; and graphviz's plugin
-   configuration, `config6a` on Ubuntu 24.04 and `config6` on Alpine
-   3.21, the plugins and the formats each provides, without which `dot`
-   knows no output format, by `dot -c` with `GVBINDIR` naming a mirror
-   of the plugin directory (`/usr/lib/TRIPLET/graphviz` on Debian,
-   `/usr/lib/graphviz` on Alpine), since `dot -c` writes into the
-   directory it takes its plugins from, which in place is read-only
-   and is found from `/proc/self/maps`, which names the tree's host
-   path (13 item 10); the file names each plugin relative to its
-   directory, so it is valid at the directory's virtual path; and
-   TeX Live's configuration, `ls-R` indexes, font maps and formats,
-   by the steps of tex-common's `postinst` in its order where the
-   tree holds them and the directories they write, `update-texmf`,
-   `update-updmap`, `update-fmtutil`, `update-language`, `mktexlsr`
-   over `/var/lib/texmf` and the distribution's trees, `updmap-sys
-   --nohash`, `mktexlsr /var/lib/texmf` and `fmtutil --sys --all`,
-   then `mktexlsr /var/lib/texmf` once more (ConTeXt's `mtxrun
-   --generate`, which the `postinst` runs when `context` is
-   configured, is not run), without which `pdflatex`
-   finds no format and kpathsea, which searches the distribution's
-   trees only through their `ls-R`, no file. A
-   generator runs by its
-   virtual path from the exclave's shell, itself run by the name
-   `sh`, since a multi-call shell such as Alpine's busybox chooses its
-   applet by the name; with a fixed environment; and writes to a staging
-   directory in `.exclave/`, which is the host's (8.1 rule 6):
-   `compileall` through `PYTHONPYCACHEPREFIX`, whose tree mirrors the
-   sources' directories without the `__pycache__` level, given back
-   under it; the schema compiler through `--targetdir`; the MIME
-   generator on a copy of `/usr/share/mime/packages`, beside which it
-   writes; GIO's, the icon, the desktop and graphviz's generators,
-   which write beside what they read, on a mirror of the directory
-   made of links to its entries' virtual paths, which the launcher's
-   walk follows into the tree, so that nothing of the tree is copied; `fc-cache`
-   through a configuration that includes the tree's and names the
-   staging directory after the tree's cache directories, which are
-   read-only inside, so that it is the first writable one, where
-   `fc-cache` writes, and the last, whose cache answers its check of
-   what it wrote, which a stale cache of the tree's would fail; and
-   TeX Live's steps in place, since they write at fixed paths,
-   `/var/lib/texmf` and `/etc/texmf/web2c`, which the packages' links
-   name (`texmf-dist/ls-R` is a link to
-   `/var/lib/texmf/ls-R-TEXLIVEDIST`): for the run each directory is
-   moved aside into the staging directory and its path in the tree
-   made a link to a copy of it there, so that inside the exclave the
-   path, and every link into it, leads to the copy, which is the
-   host's and writable. The directories are put back as the run ends:
-   when it succeeds, when it fails, on `SIGINT`, `SIGTERM` or `SIGHUP`,
-   which end the step running, and on an internal error; a run killed
-   otherwise, by `SIGKILL` or a crash of the machine, leaves them aside,
-   `check` and `wrap` refuse the exclave meanwhile, and the next run
-   puts them back before anything else, accepting only what a run
-   leaves, the generator's own paths, and refusing anything else in its
-   place by name. Two runs on one exclave never share the staging
-   directory: a run holds `.exclave/` locked, and a second is refused.
-   What the steps made, the
-   links `updmap-sys` makes among it, then joins the tree as the other
-   caches do. A step that names a file by its real path sees the
-   copy's host path: `fmtutil` names each format so and adds it to no
-   tree's `ls-R`, which is why `mktexlsr` runs last, and a link a
-   step made to the copy's path is refused. The steps run with
-   `SOURCE_DATE_EPOCH=0` and `FORCE_SOURCE_DATE=1`, so that the
-   pdfTeX formats and their logs are the same on every run; LuaTeX's
-   formats, the logs of the LaTeX ones and `updmap.log` are not, and a
-   second run rewrites them; no file the steps make names the copy's
-   host path (Ubuntu 24.04's `texlive-latex-base`,
+   A cache that only the tree's own binary can make is made after
+   `wrap`, by `exclave caches EXCLAVE`. It runs the tree's own
+   generators inside the exclave, under its launcher, and copies what
+   they make into the tree. The maintainer script is still never run.
+   It makes these, each where the tree holds its generator and
+   something for it to index:
+
+   - Python's bytecode, by each `python3.N` the tree holds, with
+     `compileall` over its standard library and the distribution's
+     package directory.
+   - GSettings schemas, by `glib-compile-schemas` into
+     `gschemas.compiled`.
+   - The MIME database, by `update-mime-database`.
+   - GIO's `giomodule.cache` in each module directory, by
+     `gio-querymodules`. Without it GIO loads every module to ask what
+     it implements.
+   - gdk-pixbuf's `loaders.cache`, beside the loader directory that
+     `gdk-pixbuf-query-loaders` names on its standard output. Without
+     it gdk-pixbuf reads only the formats built into it.
+   - `icon-theme.cache` for each theme under `/usr/share/icons` with an
+     `index.theme`, by `gtk-update-icon-cache -q -t -f`. A theme whose
+     index names no directory (`Directories=` empty or absent) gets
+     none. The cursor theme `default` is one, and has no icons to
+     index.
+   - The desktop database, `mimeinfo.cache`, by
+     `update-desktop-database`.
+   - fontconfig's caches of the system's font directories, by
+     `fc-cache -s -f`. They go into the first cache directory that the
+     tree's `fonts.conf` names outside the home,
+     `/var/cache/fontconfig`, so that `fc-list` inside finds them valid
+     and writes none under the user's home.
+   - graphviz's plugin configuration, `config6a` on Ubuntu 24.04 and
+     `config6` on Alpine 3.21: the plugins and the formats each
+     provides. Without it `dot` knows no output format. It is made by
+     `dot -c` with `GVBINDIR` naming a mirror of the plugin directory
+     (`/usr/lib/TRIPLET/graphviz` on Debian, `/usr/lib/graphviz` on
+     Alpine), since `dot -c` writes into the directory it takes its
+     plugins from. In place that directory is read-only, and `dot`
+     finds it from `/proc/self/maps`, which names the tree's host path
+     (13 item 10). The file names each plugin relative to its
+     directory, so it is valid at the directory's virtual path.
+   - TeX Live's configuration, `ls-R` indexes, font maps and formats.
+     Without them `pdflatex` finds no format, and kpathsea, which
+     searches the distribution's trees only through their `ls-R`,
+     finds no file. They are made by the steps of tex-common's
+     `postinst`, in its order, where the tree holds them and the
+     directories they write: `update-texmf`, `update-updmap`,
+     `update-fmtutil`, `update-language`, `mktexlsr` over
+     `/var/lib/texmf` and the distribution's trees,
+     `updmap-sys --nohash`, `mktexlsr /var/lib/texmf` and
+     `fmtutil --sys --all`, then `mktexlsr /var/lib/texmf` once more.
+     ConTeXt's `mtxrun --generate`, which the `postinst` runs when
+     `context` is configured, is not run.
+
+   Each generator runs by its virtual path from the exclave's shell,
+   with a fixed environment. The shell itself is run by the name `sh`,
+   since a multi-call shell such as Alpine's busybox chooses its applet
+   by the name. A generator writes to a staging directory in
+   `.exclave/`, which is the host's (8.1 rule 6):
+
+   - `compileall` writes through `PYTHONPYCACHEPREFIX`, whose tree
+     mirrors the sources' directories without the `__pycache__` level.
+     The bytecode is given back under that level.
+   - The schema compiler writes through `--targetdir`.
+   - The MIME generator runs on a copy of `/usr/share/mime/packages`,
+     beside which it writes.
+   - GIO's, the icon, the desktop and graphviz's generators write
+     beside what they read. Each runs on a mirror of its directory,
+     made of links to its entries' virtual paths. The launcher's walk
+     follows those links into the tree, so that nothing of the tree is
+     copied.
+   - `fc-cache` runs with a configuration that includes the tree's and
+     names the staging directory after the tree's cache directories.
+     Those are read-only inside, so the staging directory is the first
+     writable one, where `fc-cache` writes. It is also the last one,
+     whose cache answers `fc-cache`'s check of what it wrote, a check
+     that a stale cache of the tree's would fail.
+   - TeX Live's steps run in place, since they write at fixed paths,
+     `/var/lib/texmf` and `/etc/texmf/web2c`, which the packages' links
+     name (`texmf-dist/ls-R` is a link to
+     `/var/lib/texmf/ls-R-TEXLIVEDIST`). For the run, each directory is
+     moved aside into the staging directory, and its path in the tree
+     is made a link to a copy of it there. Inside the exclave the path,
+     and every link into it, then leads to the copy, which is the
+     host's and writable.
+
+   The directories are put back as the run ends: when it succeeds,
+   when it fails, on `SIGINT`, `SIGTERM` or `SIGHUP`, which end the
+   step running, and on an internal error. A run killed otherwise, by
+   `SIGKILL` or a crash of the machine, leaves them aside, and `check`
+   and `wrap` refuse the exclave meanwhile. The next run puts them back
+   before anything else. It accepts only what a run leaves, the
+   generator's own paths, and refuses anything else in its place by
+   name. Two runs on one exclave never share the staging directory: a
+   run holds `.exclave/` locked, and a second is refused.
+
+   What the steps made, with the links `updmap-sys` makes among it,
+   then joins the tree as the other caches do. A step that names a
+   file by its real path sees the copy's host path. `fmtutil` names
+   each format that way and adds it to no tree's `ls-R`, which is why
+   `mktexlsr` runs last. A link that a step made to the copy's path is
+   refused.
+
+   The steps run with `SOURCE_DATE_EPOCH=0` and `FORCE_SOURCE_DATE=1`,
+   so that the pdfTeX formats and their logs are the same on every run.
+   LuaTeX's formats, the logs of the LaTeX ones and `updmap.log` are
+   not, and a second run rewrites them. No file the steps make names
+   the copy's host path (Ubuntu 24.04's `texlive-latex-base`,
    `texlive-latex-recommended` and `texlive-fonts-recommended`,
-   measured November 2026). A
-   font cache is named by its directory's virtual path, which is why
-   `fc-cache` runs inside, and records the directory's modification
-   time; GTK takes an icon cache older than its theme's directory for
-   stale, so the directory is given the cache's time where its own is
-   later, as `gtk-update-icon-cache` gives it. A copy that loses the times,
-   `cp -r`, leaves the font caches stale, and fontconfig then writes
-   its own under the user's home, until `exclave caches` runs on the
-   copy. `compileall` runs in one process, since its workers need
-   `concurrent.futures`, which a minimal Python lacks, and a
-   forkserver socket, whose path under the staging directory can pass
-   the 108 bytes a socket's may have. Python's bytecode is checked
-   against its source's hash rather than its time, so a copy that
-   loses the times, `cp -r` or a checkout, keeps it valid, and an
-   edited source is compiled again; `PYTHONDONTWRITEBYTECODE` keeps
-   the interpreter's own imports from writing theirs first by the
+   measured November 2026).
+
+   A font cache is named by its directory's virtual path, which is why
+   `fc-cache` runs inside. The cache records the directory's
+   modification time. GTK takes an icon cache older than its theme's
+   directory for stale, so the directory is given the cache's time
+   where its own is later, as `gtk-update-icon-cache` gives it. A copy
+   that loses the times, such as `cp -r`, leaves the font caches stale.
+   fontconfig then writes its own under the user's home, until
+   `exclave caches` runs on the copy.
+
+   `compileall` runs in one process, since its workers would need
+   `concurrent.futures`, which a minimal Python lacks, and a forkserver
+   socket, whose path under the staging directory can pass the 108
+   bytes a socket's may have. Python's bytecode is checked
+   against its source's hash rather than its time. A copy that loses
+   the times, `cp -r` or a checkout, keeps it valid, and an edited
+   source is compiled again. `PYTHONDONTWRITEBYTECODE` keeps the
+   interpreter's own imports from first writing bytecode checked by
    time, which `compileall` would take as up to date. What a generator
-   says is printed after its name, a schema it passed over among it.
+   says is printed after its name, including a schema it passed over.
+
    The tree changes only once every generator has succeeded and every
-   file it was to make is there, so a
-   failure leaves the exclave as it was: each file made replaces the
-   tree's where they differ, through a new file renamed over it, since
-   a tree's files may be hard links shared with a copy (6.1), at the
-   path its directory resolves to in the tree, so that a link in the
-   tree leads inside it; and the tree hash is recorded again. A second
-   run changes nothing but what a generator makes differently on every
-   run, and a run after the tree changed remakes the
-   caches, though a file a generator no longer makes, the bytecode of
-   a source since removed, stays. A tree that differs from its
-   recorded hash is refused, so that the hash recorded vouches for no
-   edit `exclave caches` has not seen. The generators run on the
-   host's machine, so an exclave of another architecture is refused,
-   its caches made on a machine of its own. On Ubuntu 24.04's `python3-minimal`, ten
-   standard modules import in 110 ms without the bytecode and 23 ms
-   with it; `PYTHONPYCACHEPREFIX` on a host directory at run time, the
-   alternative that needs no command, gives 21 ms after its first run
-   but writes outside the exclave (`test/bytecode.py`, measured
-   November 2026). GLib's own application lookup, `gio mime`, reads
-   the desktop files rather than `mimeinfo.cache`, which is for the
-   programs that still read it. Locales from `localedef`, which the
-   notes name too, are made by hand the same way: run the generator
-   inside the exclave writing to a host directory, copy its output into
-   the tree, and record the tree hash with `exclave unwrap` and `wrap`
-   (13 item 48).
-4. **Strip** the volatile directories (8.1). Their empty placeholders,
-   the conventional host names' and the eleven identity files (8.4) are
-   added by `wrap` where the tree lacks them.
-5. **Record** every input as a `pkg` record of `.exclave/hashes` (6.4),
-   which is all that `unpack` writes outside `tree/`: the launcher, the
+   file it was to make is there, so a failure leaves the exclave as it
+   was. Each file made replaces the tree's where they differ, through a
+   new file renamed over it, since a tree's files may be hard links
+   shared with a copy (6.1). The file goes at the path its directory
+   resolves to in the tree, so that a link in the tree leads inside the
+   tree. The tree hash is then recorded again.
+
+   A second run changes nothing but what a generator makes differently
+   on every run. A run after the tree changed remakes the caches,
+   though a file a generator no longer makes, such as the bytecode of a
+   source since removed, stays. A tree that differs from its recorded
+   hash is refused, so that the recorded hash vouches for no edit that
+   `exclave caches` has not seen. The generators run on the host's
+   machine, so an exclave of another architecture is refused. Its
+   caches are made on a machine of its own.
+
+   On Ubuntu 24.04's `python3-minimal`, measured November 2026 with
+   `test/bytecode.py`, ten standard modules import in 110 ms without
+   the bytecode and 23 ms with it. `PYTHONPYCACHEPREFIX` on a host
+   directory at run time, the alternative that needs no command, gives
+   21 ms after its first run, but writes outside the exclave. GLib's
+   own application lookup, `gio mime`, reads the desktop files rather
+   than `mimeinfo.cache`, which is for the programs that still read it.
+
+   Locales from `localedef`, which the notes name too, are made by hand
+   the same way. Run the generator inside the exclave writing to a
+   host directory, copy its output into the tree, and record the tree
+   hash with `exclave unwrap` and `wrap` (13 item 48).
+4. **Strip** the volatile directories (8.1). `wrap` adds their empty
+   placeholders, those of the conventional host names and the eleven
+   identity files (8.4) where the tree lacks them.
+5. **Record** every input as a `pkg` record of `.exclave/hashes` (6.4).
+   That is all `unpack` writes outside `tree/`. The launcher, the
    manifest and the `README` are `wrap`'s.
 
 `unpack` and `wrap` run on any machine, for an exclave of either
-architecture, since nothing of the tree runs: `unpack` writes the cache
-the tree's `ldconfig` would write, and `wrap EXCLAVE LAUNCHER` installs
-the launcher given, whose machine the static check reads the tree as:
-the loader's directories from the loader file, the objects of that
-machine checked and the others foreign (10.3). An arm64 exclave is made
-on x86-64 in about three and a half seconds, with the tree hash of one
-made inside the arm64 virtual machine (measured November 2026):
-`scripts/inputs`
-makes the arm64 gcc exclave on the reference machine, and the kernel
-matrix only runs it (17).
+architecture, since nothing of the tree runs. `unpack` writes the cache
+the tree's `ldconfig` would write. `wrap EXCLAVE LAUNCHER` installs the
+launcher given, and the static check reads the tree as that launcher's
+machine. It takes the loader's directories from the loader file,
+checks the objects of that machine and takes the others as foreign
+(10.3).
+
+An arm64 exclave is made on x86-64 in about three and a half seconds,
+with the tree hash of one made inside the arm64 virtual machine
+(measured November 2026). `scripts/inputs` makes the arm64 gcc exclave
+on the reference machine, and the kernel matrix only runs it (17).
 
 The result of `unpack` is an unwrapped exclave, which is a directory.
 Anything may be done to it before it is wrapped, with the tools one uses
@@ -4064,156 +4240,190 @@ exclave wrap hello.exclave
 ```
 
 That is enough for a package that needs nothing beyond itself. A
-closure needs the rest of what `unpack` does: the merged-`/usr` links
-made before extraction (`ln -s usr/bin hello.exclave/tree/bin` and the
-rest), the links the maintainer scripts would make, and the cache made
-by the tree's own `ldconfig -r`, whose absence the static check reports
-(10.3). `rpm2cpio` and `cpio` extract an `.rpm`, and an `.apk` is a
-gzipped tar whose dot-files at the top are its control files. Such an exclave's hashes file has no `pkg` records (6.4);
-the suite makes one this way (17).
+closure needs the rest of what `unpack` does:
+
+- the merged-`/usr` links made before extraction
+  (`ln -s usr/bin hello.exclave/tree/bin` and the rest);
+- the links the maintainer scripts would make;
+- the cache made by the tree's own `ldconfig -r`, whose absence the
+  static check reports (10.3).
+
+`rpm2cpio` and `cpio` extract an `.rpm`. An `.apk` is a gzipped tar
+whose dot-files at the top are its control files. Such an exclave's
+hashes file has no `pkg` records (6.4). The suite makes one this way
+(17).
 
 **Wrap** wraps an exclave, in an order that leaves a refused exclave
 unwrapped:
 
-1. It installs the launcher given, or the one it carries, if none is there, adds the
-   placeholders and identity files the tree lacks (8.1, 8.4), and writes `exclave 1` as the manifest
-   if there is none. It refuses a manifest that is not in canonical form
-   or that exceeds the launcher's tables (8.1).
-2. It checks the tree as it stands, and refuses, wrapping nothing, on any
-   of: a wrapper of another launcher (a copy whose launcher was replaced;
-   `relink` is the cure); a wrapper without an original; an original
-   without a wrapper; an executable that its user could not execute,
-   since its wrapper would run with the launcher's mode; or any error of
-   the static check (10.3).
+1. Where no launcher is there, it installs the launcher given, or the
+   one it carries. A launcher given where a different one is already
+   installed is refused. `exclave relink` replaces it. `wrap` adds the
+   placeholders and identity files the tree lacks (8.1, 8.4), and
+   writes `exclave 1` as the manifest if there is none. It refuses a
+   manifest that is not in canonical form, or that exceeds the
+   launcher's tables (8.1).
+2. It checks the tree as it stands. It refuses, wrapping nothing, on
+   any of these:
+   - a wrapper of another launcher, as in a copy whose launcher was
+     replaced (`relink` is the cure);
+   - a wrapper without an original;
+   - an original without a wrapper;
+   - an executable that its user could not execute, since its wrapper
+     would run with the launcher's mode;
+   - any error of the static check (10.3).
 3. Only then does it wrap every executable file outside data
-   directories (6.1), never over an existing original, and write the
+   directories (6.1), never over an existing original. It writes the
    launcher, manifest and tree hashes to the hashes file.
 
 **Unwrap** moves every original back over its wrapper, which is how the
-oracles get a plain tree (17). It refuses an original without a wrapper,
-since that file is not the exclave's, and drops the launcher, manifest
-and tree hashes from the hashes file, keeping the inputs.
+oracles get a plain tree (17). It refuses an original without a
+wrapper, since that file is not the exclave's. It drops the launcher,
+manifest and tree hashes from the hashes file, and keeps the inputs.
 
-**Relink** replaces the launcher and relinks every wrapper to it, and
-updates the hashes file's launcher and tree records if the exclave is
-wrapped. Wrappers are hard links to the launcher (6.1), so replacing
-`.exclave/launcher` alone would leave the wrappers on the old inode and
-the redirect blind to them (7.4.4). An original without a wrapper is
-left alone and reported.
+**Relink** replaces the launcher and relinks every wrapper to it. If
+the exclave is wrapped, it updates the hashes file's launcher and tree
+records. Wrappers are hard links to the launcher (6.1). Replacing
+`.exclave/launcher` alone would leave the wrappers on the old inode,
+and the redirect blind to them (7.4.4). An original without a wrapper
+is left alone and reported.
 
-**Check** reports every executable outside data directories that is not
-wrapped, every wrapper problem that `wrap` refuses on, and a tree that
-differs from the tree hash recorded in the hashes file. An exclave with
-a hashes file but no tree hash is reported as unwrapped; one with
-wrappers but no hashes file is reported as a `wrap` that never
-finished. Then it runs the static check and, given logs, the dynamic
-check (10.3).
+**Check** reports every executable outside data directories that is
+not wrapped, and every wrapper problem that `wrap` refuses on. It
+reports a tree that differs from the tree hash recorded in the hashes
+file. An exclave with a hashes file but no tree hash is reported as
+unwrapped. One with wrappers but no hashes file is reported as a
+`wrap` that never finished. Then `check` runs the static check and,
+given logs, the dynamic check (10.3).
 
 **Hash** prints the tree hash (6.4).
 
 **Alpine and rpm sets** go through the same five steps. The apk reader
-presents `.PKGINFO`, and the rpm reader its header, with the field names
-of a `.deb`, so the dependency report, extraction and the hashes file
-are the same code; the synthesis rules are Debian's, read in each
-format's spelling. Alpine keeps `/bin`, `/sbin` and `/lib` as
-directories of their own, so no merged-`/usr` links are made, and adds
-one rule, busybox's applet links (13 item 37). rpm adds a handful, among
-them cpio hard links, `rpmvercmp` ordering, Fedora 42's merge of `sbin`
-into `bin` and Fedora's p11-kit CA bundle. The package comments of
-`unpack/apk` and `unpack/rpm` list each format's differences.
+presents `.PKGINFO`, and the rpm reader its header, with the field
+names of a `.deb`. The dependency report, extraction and the hashes
+file are then the same code. The synthesis rules are Debian's, read
+in each format's spelling.
+
+Alpine keeps `/bin`, `/sbin` and `/lib` as directories of their own,
+so no merged-`/usr` links are made. It adds one rule, busybox's applet
+links (13 item 37). rpm adds a handful, among them cpio hard links,
+`rpmvercmp` ordering, Fedora 42's merge of `sbin` into `bin` and
+Fedora's p11-kit CA bundle. The package comments of `unpack/apk` and
+`unpack/rpm` list each format's differences.
 
 **The step before the tool** belongs to whoever makes the exclave, and
-`exclave-fetch` is exclave's own: three fetchers, one for each format,
-`exclave-fetch debs`, `apks` and `rpms` (the package `fetch/`, run from
-a checkout as `scripts/exclave-fetch`). It
-is a program of its own, shipped beside the command in a release, the
-one program of exclave that opens a network connection, and nothing
-the tool's commands do depends on it. Each resolves a closure from a
-repository's index, chooses providers of virtual names by priority,
-verifies every download against the index's checksum, and fills a
-directory. They know about mirrors and snapshot services because those
-are locators; the tool does not, because a hash is not a locator.
+`exclave-fetch` is exclave's own. It holds three fetchers, one for each
+format: `exclave-fetch debs`, `apks` and `rpms` (the package `fetch/`,
+run from a checkout as `scripts/exclave-fetch`). It is a program of its
+own, shipped beside the command in a release. It is the one program of
+exclave that opens a network connection, and nothing the tool's
+commands do depends on it.
 
-- `fetch debs` resolves `Depends` and `Pre-Depends` from an
-  archive's `Packages` index, adds the Essential set, checks the
-  suite's `InRelease` signature against the distribution's archive
-  keyring, Ubuntu's or Debian's, which it carries, or against the
-  keyrings it is given in their place (`--keyring`), and the index
-  against the digests that signed file lists.
-- `fetch apks` takes the branch it is given (`--branch`, which has no
-  default, since a branch named here would age with the build),
-  resolves `D:` dependencies through the index's
-  `p:` provides, checks the `APKINDEX` signature against the public key
-  its signature names, one of Alpine's for x86-64 or aarch64, which it
-  carries, or of the keys given in their place (`--key`, a file named
-  as apk names it in
-  `/etc/apk/keys`), and checks each package's checksums as apk does: the
-  index's checksum against the control section, and `.PKGINFO`'s
-  `datahash` against the data section. A package's sections are split
-  once, for this check and for the checksum `unpack` records: at most
-  one signature section, then the control section, whose tar names
-  `.PKGINFO` among its first entries, then the data, and a file of
-  another shape is no apk to either.
+Each fetcher resolves a closure from a repository's index, chooses
+providers of virtual names by priority, verifies every download
+against the index's checksum, and fills a directory. The fetchers know
+about mirrors and snapshot services because those are locators. The
+tool does not, because a hash is not a locator.
+
+- `fetch debs` resolves `Depends` and `Pre-Depends` from an archive's
+  `Packages` index, and adds the Essential set. It checks the suite's
+  `InRelease` signature against the distribution's archive keyring,
+  Ubuntu's or Debian's, which it carries, or against the keyrings it
+  is given in their place (`--keyring`). It checks the index against
+  the digests that the signed file lists.
+- `fetch apks` takes the branch it is given (`--branch`). The option
+  has no default, since a branch named here would age with the build.
+  The fetcher resolves `D:` dependencies through the index's `p:`
+  provides. It checks the `APKINDEX` signature against the public key
+  its signature names. That is one of Alpine's keys for x86-64 or
+  aarch64, which it carries, or one of the keys given in their place
+  (`--key`, a file named as apk names it in `/etc/apk/keys`). It checks
+  each package's checksums as apk does: the index's checksum against
+  the control section, and `.PKGINFO`'s `datahash` against the data
+  section.
+
+  A package's sections are split once, for this check and for the
+  checksum `unpack` records. There is at most one signature section,
+  then the control section, whose tar names `.PKGINFO` among its first
+  entries, then the data. A file of another shape is no apk to either.
 - `fetch rpms` reads a yum or dnf repository's `repomd.xml` and
-  `primary.xml`, resolves `Requires` through `Provides` and the files
-  the index lists, checks `repomd.xml`'s signature where the repository
-  serves one (`repomd.xml.asc`; CentOS does, Fedora does not, and the
-  fetcher says which), and checks every rpm's own signatures against
-  the keyrings given (`--keyring`, an `RPM-GPG-KEY` file) as rpm does:
-  the header signature over the header, whose payload digest covers the
-  payload, or a signature over header and payload together.
+  `primary.xml`. It resolves `Requires` through `Provides` and the
+  files the index lists. It checks `repomd.xml`'s signature where the
+  repository serves one (`repomd.xml.asc`). CentOS serves one and
+  Fedora does not, and the fetcher says which. It checks every rpm's
+  own signatures against the keyrings given (`--keyring`, an
+  `RPM-GPG-KEY` file) as rpm does. That is the header signature over
+  the header, whose payload digest covers the payload, or a signature
+  over header and payload together.
 
-None follows a weak dependency. `fetch debs` resolves `Depends` and
-`Pre-Depends` and never `Recommends`, which apt installs by default,
-or `Suggests`; `fetch rpms` resolves `Requires` and never the weak
-`Recommends` and `Supplements` dnf installs by default; and `fetch
-apks` resolves `D:` and never an `install_if` package apk adds when
-its conditions are installed. A closure is therefore smaller than the
-package manager's, and a program that needs what it only recommends
-works in part: Ubuntu's `golang-go` recommends `gcc`, without which Go
-builds with cgo off and refuses `-race`, and `libssl3t64` does not
-bring the `openssl` package's `openssl.cnf`. The maker names such a
-package among those the fetch is given.
+None follows a weak dependency:
 
-Given a cache directory (`--cache DIR`), each fetcher keeps there every
-file a signed one names by its digest as `KIND/DIGEST`, whatever
-mirror, snapshot or URL served it: the packages and the indexes, an apk
-by the SHA-1 of its control section. Without one it keeps nothing
-outside `--out`: the run works in a directory of its own inside it,
-removed when the run ends, however it ends but by `SIGKILL` (a signal
-stops the downloads first, and ends the run once they have), with an
-`--out` the run made and left empty, and the next run fetches
-everything again. A download is streamed to a file of its own and
-hashed, renamed into place only once it is the file named, and checked
-again every time it is used, a damaged one fetched again, four packages
-at a time, the first failure reported in the order of their names; what changes
-at its URL, `InRelease`, `APKINDEX` and `repomd.xml`, is fetched on
-every run but from a snapshot, which never changes. `fetch debs` reads
-the gzip `Packages` index where the Release file lists one, the same
-index as the xz one and quicker to decompress, which was most of a
-warm fetch.
+- `fetch debs` resolves `Depends` and `Pre-Depends`. It never resolves
+  `Recommends`, which apt installs by default, or `Suggests`.
+- `fetch rpms` resolves `Requires`. It never resolves the weak
+  `Recommends` and `Supplements` that dnf installs by default.
+- `fetch apks` resolves `D:`. It never adds an `install_if` package,
+  which apk adds when its conditions are installed.
 
-The signatures are checked in the program (`fetch/verify.go`), nothing
-of the machine's: OpenPGP's packets, hashes and public-key arithmetic
-are go-crypto's, but for the version 3 signatures CentOS 7 made, which
-it does not read, whose hash is computed there and checked with Go's
-RSA; Alpine's RSA is Go's. The rule is apt's for a file signed by
-several keys, as the archives' `InRelease` files are: one good
-signature by a key of the keyring, and no bad one. The keys are the
-ones the program carries (`fetch/keys`): Ubuntu's and Debian's archive
-keyrings, the files their `ubuntu-keyring` and `debian-archive-keyring`
-packages ship, and Alpine's keys for x86-64 and aarch64, from its
-`alpine-keys` package, so that a fetch from a distribution's own
-archive needs no key of the machine it runs on. A `--keyring` or
-`--key` given takes their place whole, for a repository that is not
-the distribution's. No rpm key is carried, since one signs a single
-release of a single distribution and the repository is the caller's
-to name: `fetch rpms` is always given its keyring. The fetchers never
-fetch a key; every key in a keyring
-is taken as valid, as `gpgv` takes it, neither expiry nor revocation
-consulted, so the keyring is the whole statement of trust. What remains trusted is the keys' provenance, an
-unsigned `repomd.xml` for which versions a repository offers, and SHA-1
-in the signatures Alpine makes (13 item 32).
+A closure is therefore smaller than the package manager's. A program
+that needs what it only recommends works in part. Ubuntu's `golang-go`
+recommends `gcc`, without which Go builds with cgo off and refuses
+`-race`. `libssl3t64` does not bring the `openssl` package's
+`openssl.cnf`. The maker names such a package among those the fetch is
+given.
+
+Given a cache directory (`--cache DIR`), each fetcher keeps there
+every file that a signed one names, by its digest, as `KIND/DIGEST`.
+That holds whatever mirror, snapshot or URL served the file. The cache
+holds the packages and the indexes, and an apk by the SHA-1 of its
+control section.
+
+Without a cache directory, a fetcher keeps nothing outside `--out`.
+The run works in a directory of its own inside it. That directory is
+removed when the run ends, with an `--out` the run made and left
+empty, however the run ends but by `SIGKILL`. A signal stops the
+downloads first, and ends the run once they have stopped. The next run
+fetches everything again.
+
+A download is streamed to a file of its own and hashed. It is renamed
+into place only once it is the file named. It is checked again every
+time it is used, and a damaged one is fetched again. Packages are
+fetched four at a time, and the first failure is reported in the
+order of their names. What changes at its URL, `InRelease`,
+`APKINDEX` and `repomd.xml`, is fetched on every run, except from a
+snapshot, which never changes. `fetch debs` reads the gzip `Packages`
+index where the Release file lists one. It is the same index as the xz
+one, larger to fetch and quicker to decompress.
+
+The signatures are checked in the program (`fetch/verify.go`), with
+nothing of the machine's. OpenPGP's packets, hashes and public-key
+arithmetic are go-crypto's. The exception is the version 3 signatures
+CentOS 7 made, which go-crypto does not read. Their hash is computed
+in the program and checked with Go's RSA. Alpine's RSA is Go's. For a
+file signed by several keys, as the archives' `InRelease` files are,
+the rule is apt's: one good signature by a key of the keyring, and no
+bad one.
+
+The keys are the ones the program carries (`fetch/keys`):
+
+- Ubuntu's and Debian's archive keyrings, the files their
+  `ubuntu-keyring` and `debian-archive-keyring` packages ship;
+- Alpine's keys for x86-64 and aarch64, from its `alpine-keys`
+  package.
+
+A fetch from a distribution's own archive then needs no key of the
+machine it runs on. A `--keyring` or `--key` given takes their place
+whole, for a repository that is not the distribution's. No rpm key is
+carried, since one signs a single release of a single distribution
+and the repository is the caller's to name. `fetch rpms` is always
+given its keyring.
+
+The fetchers never fetch a key. Every key in a keyring is taken as
+valid, as `gpgv` takes it, with neither expiry nor revocation
+consulted, so the keyring is the whole statement of trust. What
+remains trusted is the keys' provenance, an unsigned `repomd.xml` for
+which versions a repository offers, and SHA-1 in the signatures Alpine
+makes (13 item 32).
 
 ### 10.2 Built software
 
