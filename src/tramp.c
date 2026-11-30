@@ -101,22 +101,12 @@ _Static_assert(TRAMP_PRESENTED % 16 == 0 && TRAMP_BLOCK % 16 == 0, "the presente
 #define UC_OF(base) ((base) + 8)
 #define INFO_OF(uc) ((uc) + 304)
 #define NREGS 18
-#define R_PC 16
-#define R_SP 15
-#define R_ARG2 12
-#define R_RESULT 13
-#define R_RECORD 7
 #define INSN 2
 #define UC_HEAD 304 /* the whole kernel ucontext */
 #else
 #define UC_OF(base) ((base) + 128)
 #define INFO_OF(uc) ((uc) - 128)
 #define NREGS 34
-#define R_PC 32
-#define R_SP 31
-#define R_ARG2 2
-#define R_RESULT 0
-#define R_RECORD 27
 #define INSN 4
 #define UC_HEAD 184 /* uc_flags to fault_address */
 #define RESERVED 464
@@ -163,22 +153,22 @@ TRAMP static int resolve(struct tramp_block *b, long *answer)
     }
     if (pc >= (unsigned long)exclave_sigsys_entry && pc < (unsigned long)exclave_sigsys_set) {
         b->kind = KIND_ENTRY;
-        b->resume = (char *)g2[R_ARG2];
+        b->resume = (char *)g2[REG_ARG2];
         return seccomp_frame(b->resume) ? NOT_MADE : AS_IS;
     }
     /* the page's return about to return into the restorer: the way out of a trap that a handler landing in the entry
      * stub ended, the reserved register still the program's; a call of the launcher's own returns into its text */
 #if defined(__x86_64__)
-    int ended = pc == SC_PAGE + INSN && *(const unsigned long *)g2[R_SP] == SC_RESTORER;
+    int ended = pc == SC_PAGE + INSN && *(const unsigned long *)g2[REG_SP] == SC_RESTORER;
 #else
     int ended = pc == SC_PAGE + INSN && g2[30] == SC_RESTORER;
 #endif
     if (pc == (unsigned long)exclave_sigsys_ret || ended || pc - SC_RESTORER < 16) {
         b->kind = KIND_DONE;
 #if defined(__x86_64__)
-        b->resume = (char *)g2[R_SP] + (pc - SC_RESTORER < 16 ? 0 : 8);
+        b->resume = (char *)g2[REG_SP] + (pc - SC_RESTORER < 16 ? 0 : 8);
 #else
-        b->resume = (char *)g2[R_SP] + 128;
+        b->resume = (char *)g2[REG_SP] + 128;
 #endif
         return AS_IS;
     }
@@ -191,7 +181,7 @@ TRAMP static int resolve(struct tramp_block *b, long *answer)
     unsigned long r = pc - SC_REISSUE;
     if (r < REISSUE_AFTER) return NOT_MADE;
     if (r < REISSUE_SKIP) {
-        *answer = (long)g2[R_RESULT];
+        *answer = (long)g2[REG_RESULT];
         return MADE;
     }
     if (rec->answer != ANSWER_NONE) {
@@ -207,9 +197,9 @@ TRAMP static void presented(struct tramp_block *b, int state, long answer, unsig
     copy_words(out, regs(b->resume), NREGS * 8UL);
     /* a stub landing: the counter is the handler about to run, as natively */
     if (b->kind == KIND_STUB)
-        out[R_PC] = (unsigned long)exclave_slots[(b->f2pc - (unsigned long)exclave_stubs) / TRAMP_STUB].h;
-    if (state == NOT_MADE) out[R_PC] -= INSN;
-    if (state == MADE) out[R_RESULT] = (unsigned long)answer;
+        out[REG_PC] = (unsigned long)exclave_slots[(b->f2pc - (unsigned long)exclave_stubs) / TRAMP_STUB].h;
+    if (state == NOT_MADE) out[REG_PC] -= INSN;
+    if (state == MADE) out[REG_RESULT] = (unsigned long)answer;
 }
 
 #if defined(__aarch64__)
@@ -234,8 +224,8 @@ TRAMP static void exclave_tramp_present(struct tramp_block *b)
 {
     char *f2 = UC_OF(b->kframe), *P = (char *)b - TRAMP_PRESENTED, *puc = UC_OF(P);
     unsigned long *g2 = regs(f2);
-    b->f2pc = g2[R_PC];
-    b->saved = g2[R_RECORD];
+    b->f2pc = g2[REG_PC];
+    b->saved = g2[REG_RECORD];
     b->handler = exclave_slots[b->slot].h;
     long answer = 0;
     int state = resolve(b, &answer);
@@ -288,26 +278,26 @@ TRAMP static void exclave_tramp_after(struct tramp_block *b)
     if (!changed) return;
     copy_words(regs(b->resume), pr, NREGS * 8UL);
     /* a stub landing whose handler left the counter as presented: the stub runs next, its own handler presented */
-    if (b->kind == KIND_STUB && pr[R_PC] == e[R_PC]) g2[R_PC] = b->f2pc;
+    if (b->kind == KIND_STUB && pr[REG_PC] == e[REG_PC]) g2[REG_PC] = b->f2pc;
     if (b->kind == KIND_ENTRY) {
         /* no record yet: the trap ends at once, through a return in the page to the launcher's restorer */
 #if defined(__x86_64__)
-        g2[R_PC] = SC_PAGE + INSN;
-        g2[R_SP] = (unsigned long)b->resume - 8;
+        g2[REG_PC] = SC_PAGE + INSN;
+        g2[REG_SP] = (unsigned long)b->resume - 8;
 #else
-        g2[R_PC] = SC_PAGE + INSN;
-        g2[R_SP] = (unsigned long)b->resume - 128;
+        g2[REG_PC] = SC_PAGE + INSN;
+        g2[REG_SP] = (unsigned long)b->resume - 128;
         g2[30] = SC_RESTORER;
 #endif
     } else if (b->kind == KIND_TRAP) {
         ((struct trap *)b->saved)->redirected = 1;
         unsigned long r = b->f2pc - SC_REISSUE;
         if (r < REISSUE_AFTER) { /* the re-issue not made, or rewound to be made again: it ends with EINTR */
-            g2[R_PC] = SC_REISSUE + REISSUE_AFTER;
-            g2[R_RESULT] = (unsigned long)-EINTR;
+            g2[REG_PC] = SC_REISSUE + REISSUE_AFTER;
+            g2[REG_RESULT] = (unsigned long)-EINTR;
         }
         if (b->f2pc >= (unsigned long)exclave_sigsys_tail && b->f2pc < (unsigned long)exclave_sigsys_done)
-            g2[R_PC] = (unsigned long)exclave_sigsys_done;
+            g2[REG_PC] = (unsigned long)exclave_sigsys_done;
     }
 }
 

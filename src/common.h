@@ -346,6 +346,16 @@ struct sock_filter {
     uint8_t jt, jf;
     uint32_t k;
 };
+/* the program seccomp takes, and the return of a constant action, which the handler looks for in a program's own */
+struct sock_fprog {
+    unsigned short len;
+    const struct sock_filter *filter;
+};
+#define RET_K 0x06 /* BPF_RET | BPF_K */
+/* 7.4.2: the probe's answer, an errno the kernel can carry that holds the filter's version in its low byte */
+#define PROBE_BASE 0x800U
+#define PROBE_ERRNO(v) (PROBE_BASE | (unsigned)(v))
+_Static_assert(FILTER_VERSION <= 0xff, "the probe's errno holds the filter's version in its low byte");
 /* 0: no filter of ours inherited; otherwise the inherited filter's version (7.4.2) */
 int filter_probe(void);
 void filter_install(void);

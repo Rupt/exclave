@@ -121,7 +121,7 @@ static uint32_t rule(const struct data *d)
     if (d->nr & X32_SYSCALL_BIT) return SECCOMP_RET_KILL_PROCESS;
 #endif
     int nr = (int)d->nr;
-    if (nr == NR_uname && d->args[0] == MAGIC) return SECCOMP_RET_ERRNO | 0x800 | FILTER_VERSION;
+    if (nr == NR_uname && d->args[0] == MAGIC) return SECCOMP_RET_ERRNO | PROBE_BASE | FILTER_VERSION;
     /* a program's handler returns into the trampoline from the handler-call slot (7.5.7) */
     if (nr == NR_rt_sigreturn)
         return d->ip == SC_HCALL_RET ? SECCOMP_RET_ERRNO | MARK_HANDLER_RETURN : SECCOMP_RET_ALLOW;

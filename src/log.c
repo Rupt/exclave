@@ -179,15 +179,10 @@ void die_status(int status, const char *what, const char *detail, long err)
 void die_signal(int sig, const char *what, const char *detail, long err)
 {
     say(what, detail, err);
-    struct {
-        void *h;
-        unsigned long flags;
-        void *restorer;
-        unsigned long mask;
-    } dfl = {0, 0, 0, 0};
-    sys_rt_sigaction(sig, &dfl, 0, 8);
+    struct ksigaction dfl = {0, 0, 0, 0};
+    sys_rt_sigaction(sig, &dfl, 0, KSIGSET_SIZE);
     unsigned long m = 1UL << (sig - 1);
-    sys_rt_sigprocmask(SIG_UNBLOCK, &m, 0, 8);
+    sys_rt_sigprocmask(SIG_UNBLOCK, &m, 0, KSIGSET_SIZE);
     sys_tgkill((pid_t)sys_getpid(), (pid_t)sys_gettid(), sig);
     sys_exit(128 + sig); /* a disposition the signal could not reach */
 }

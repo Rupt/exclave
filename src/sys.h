@@ -524,6 +524,9 @@ enum {
 #define REG_ARG4 REG_R8
 #define REG_ARG5 REG_R9
 #define REG_RESULT REG_RAX
+#define REG_PC REG_RIP
+#define REG_SP REG_RSP
+#define REG_RECORD REG_R15 /* the trap's record, which the launcher's code keeps in r15 (7.5.7) */
 #elif defined(__aarch64__)
 #define UC_GREGS_OFF 184
 #define UC_SIGMASK_OFF 40
@@ -534,7 +537,20 @@ enum {
 #define REG_ARG4 4
 #define REG_ARG5 5
 #define REG_RESULT 0
+#define REG_PC 32
+#define REG_SP 31
+#define REG_RECORD 27 /* the trap's record, which the launcher's code keeps in x27 (7.5.7) */
 #endif
+/* the kernel's sigaction, the same on both architectures, and the size of its sigset, which every rt_ call takes */
+struct ksigaction {
+    unsigned long handler, flags, restorer, mask;
+};
+#define KSIGSET_SIZE 8
+/* pselect6's sixth argument: a sigset and its size */
+struct ksigset_arg {
+    const unsigned long *ss;
+    unsigned long len;
+};
 /* siginfo: si_signo@0 si_errno@4 si_code@8; SIGSYS: _call_addr@16 _syscall@24 _arch@28 */
 #define SI_CODE_OFF 8
 #define SI_CALL_ADDR_OFF 16

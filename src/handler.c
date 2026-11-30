@@ -524,14 +524,14 @@ static void vector_free(void *big, long n)
     if (big) sys_munmap(big, ((size_t)n * sizeof(char *) + 0xfff) & ~(size_t)0xfff);
 }
 
-#define VEC_MAX (1L << 20)
 /* The program's argv or envp, read through copy_in as the paths are: a NULL vector is empty, a bad pointer is EFAULT,
- * one of more than VEC_MAX entries is E2BIG, and a vector that cannot be mapped is ENOMEM. Returns the count or
+ * one of more than vec_max entries is E2BIG, and a vector that cannot be mapped is ENOMEM. Returns the count or
  * -errno; *out has count + extra + 1 slots, the entries first, then a NULL, and *big is the mapping to free, if any.
  * S->tmp is the probe buffer. */
 static long vec_read(struct scratch *S, void *region, size_t region_size, char **user, long extra, char ***out,
                      void **big)
 {
+    const long vec_max = 1L << 20;
     long n = 0;
     if (user)
         for (;;) {
@@ -542,7 +542,7 @@ static long vec_read(struct scratch *S, void *region, size_t region_size, char *
             for (i = 0; i < k && p[i]; i++);
             n += i;
             if (i < k) break;
-            if (n > VEC_MAX) return -E2BIG;
+            if (n > vec_max) return -E2BIG;
         }
     char **v = vector(region, region_size, n + extra + 1, big);
     if (!v) return -ENOMEM;
@@ -936,11 +936,10 @@ static long do_sigaction(struct scratch *S, long *a)
     const void *act = (const void *)a[1];
     void *old = (void *)a[2];
     long size = a[3];
-    if (size != 8) return RE5(NR_rt_sigaction, sig, act, old, size, 0);
-    /* sa_handler, sa_flags, sa_restorer, sa_mask, the kernel's order on both architectures */
-    unsigned long k[4], o[4] = {0, 0, 0, 0};
+    if (size != KSIGSET_SIZE) return RE5(NR_rt_sigaction, sig, act, old, size, 0);
+    struct ksigaction k, o = {0, 0, 0, 0};
     if (act) {
-        long r = copy_exact(S->pid, k, act, sizeof k);
+        long r = copy_exact(S->pid, &k, act, sizeof k);
         if (r) return r;
     }
     /* the kernel's EINVAL, before a slot is taken */
@@ -950,44 +949,45 @@ static long do_sigaction(struct scratch *S, long *a)
     if (act && sig == SIGSYS) return old ? RE5(NR_rt_sigaction, sig, 0, old, size, 0) : 0;
     if (act) {
         /* a handler, behind its slot's trampoline (7.5.7); a stub's own address is its slot's handler */
-        long i = tramp_slot_of(k[0]);
-        if (i >= 0) k[0] = (unsigned long)exclave_slots[i].h;
+        long i = tramp_slot_of(k.handler);
+        if (i >= 0) k.handler = (unsigned long)exclave_slots[i].h;
         /* an address among the stubs that is no published slot's: a delivery there would find no handler */
-        else if (k[0] - (unsigned long)exclave_stubs < TRAMP_SLOTS * TRAMP_STUB) return -EINVAL;
-        if (k[0] > 1) {
+        else if (k.handler - (unsigned long)exclave_stubs < TRAMP_SLOTS * TRAMP_STUB) return -EINVAL;
+        if (k.handler > 1) {
             /* the stub tells a delivery from a call by the restorer installed with it, so one is always installed:
              * the program's, or on aarch64 where it gives none the launcher's, where the kernel would use the vDSO's */
             unsigned long forced = 0;
 #if defined(__aarch64__)
-            forced = !(k[1] & SA_RESTORER);
+            forced = !(k.flags & SA_RESTORER);
             if (forced) {
-                k[1] |= SA_RESTORER;
-                k[2] = SC_RESTORER;
+                k.flags |= SA_RESTORER;
+                k.restorer = SC_RESTORER;
             }
 #endif
-            unsigned long s = tramp_stub_for(k[0], k[3] & ~(1UL << (SIGKILL - 1) | 1UL << (SIGSTOP - 1)), k[2], forced);
-            if (s == k[0] && forced) { /* no slot left: installed directly, as given */
-                k[1] &= ~(unsigned long)SA_RESTORER;
-                k[2] = 0;
+            unsigned long s =
+                tramp_stub_for(k.handler, k.mask & ~(1UL << (SIGKILL - 1) | 1UL << (SIGSTOP - 1)), k.restorer, forced);
+            if (s == k.handler && forced) { /* no slot left: installed directly, as given */
+                k.flags &= ~(unsigned long)SA_RESTORER;
+                k.restorer = 0;
             }
-            k[0] = s;
+            k.handler = s;
         }
-        k[3] &= ~SIGSYS_BIT;
+        k.mask &= ~SIGSYS_BIT;
     }
-    long r = RE5(NR_rt_sigaction, sig, act ? k : 0, old ? o : 0, size, 0);
+    long r = RE5(NR_rt_sigaction, sig, act ? &k : 0, old ? &o : 0, size, 0);
     if (r || !old) return r;
     /* the old action as the program wrote it: a stub's slot names the handler and the mask */
-    long i = tramp_slot_of(o[0]);
+    long i = tramp_slot_of(o.handler);
     if (i >= 0) {
-        o[0] = (unsigned long)exclave_slots[i].h;
-        o[3] = exclave_slots[i].mask;
+        o.handler = (unsigned long)exclave_slots[i].h;
+        o.mask = exclave_slots[i].mask;
         if (exclave_slots[i].forced) {
-            o[1] &= ~(unsigned long)SA_RESTORER;
-            o[2] = 0;
+            o.flags &= ~(unsigned long)SA_RESTORER;
+            o.restorer = 0;
         }
     }
     /* written last, as sys_rt_sigaction writes it: a bad pointer is EFAULT with the new action in force */
-    return copy_out(S->pid, old, o, sizeof o);
+    return copy_out(S->pid, old, &o, sizeof o);
 }
 static long do_sigprocmask(struct scratch *S, long *a, void *uc)
 {
@@ -995,9 +995,9 @@ static long do_sigprocmask(struct scratch *S, long *a, void *uc)
     const void *set = (const void *)a[1];
     void *old = (void *)a[2];
     long size = a[3];
-    if (!set || size != 8) return RE5(NR_rt_sigprocmask, how, set, old, size, 0);
+    if (!set || size != KSIGSET_SIZE) return RE5(NR_rt_sigprocmask, how, set, old, size, 0);
     unsigned long m;
-    long r = copy_exact(S->pid, &m, set, 8);
+    long r = copy_exact(S->pid, &m, set, KSIGSET_SIZE);
     if (r) return r;
     if (how == SIG_BLOCK || how == SIG_SETMASK) m &= ~SIGSYS_BIT;
     unsigned long was;
@@ -1009,14 +1009,14 @@ static long do_sigprocmask(struct scratch *S, long *a, void *uc)
     unsigned long cur, all = ~SIGSYS_BIT;
     if (SC5(NR_rt_sigprocmask, SIG_SETMASK, &all, &cur, 8, 0) == 0) *frame_mask(uc) = cur;
     /* the old mask is written last, as sys_rt_sigprocmask writes it: a bad pointer is EFAULT with the mask changed */
-    return old ? copy_out(S->pid, old, &was, 8) : 0;
+    return old ? copy_out(S->pid, old, &was, KSIGSET_SIZE) : 0;
 }
 static long do_sigsuspend(struct scratch *S, long *a)
 {
     unsigned long m;
     long size = a[1];
-    if (size != 8) return -EINVAL;
-    long r = copy_exact(S->pid, &m, (const void *)a[0], 8);
+    if (size != KSIGSET_SIZE) return -EINVAL;
+    long r = copy_exact(S->pid, &m, (const void *)a[0], KSIGSET_SIZE);
     if (r) return r;
     m &= ~SIGSYS_BIT;
     return RE5(NR_rt_sigsuspend, &m, size, 0, 0, 0);
@@ -1038,26 +1038,23 @@ static long do_ppoll(struct scratch *S, long *a)
     unsigned long m;
     long r = check_timeout(S, (const void *)a[2], 1);
     if (r) return r;
-    if (a[4] != 8) return -EINVAL;
-    r = copy_exact(S->pid, &m, (const void *)a[3], 8);
+    if (a[4] != KSIGSET_SIZE) return -EINVAL;
+    r = copy_exact(S->pid, &m, (const void *)a[3], KSIGSET_SIZE);
     if (r) return r;
     m &= ~SIGSYS_BIT;
     return RE5(NR_ppoll, a[0], a[1], a[2], &m, a[4]);
 }
 static long do_pselect6(struct scratch *S, long *a)
 {
-    struct {
-        const unsigned long *ss;
-        unsigned long len;
-    } sp;
+    struct ksigset_arg sp;
     unsigned long m;
     long r = copy_exact(S->pid, &sp, (const void *)a[5], sizeof sp);
     if (r) return r;
     if (!sp.ss) return RE6(NR_pselect6, a[0], a[1], a[2], a[3], a[4], a[5]);
     r = check_timeout(S, (const void *)a[4], 1);
     if (r) return r;
-    if (sp.len != 8) return -EINVAL;
-    r = copy_exact(S->pid, &m, sp.ss, 8);
+    if (sp.len != KSIGSET_SIZE) return -EINVAL;
+    r = copy_exact(S->pid, &m, sp.ss, KSIGSET_SIZE);
     if (r) return r;
     m &= ~SIGSYS_BIT;
     sp.ss = &m;
@@ -1069,26 +1066,23 @@ static long do_epoll_pwait(struct scratch *S, int nr, long *a)
     unsigned long m;
     long r = nr == NR_epoll_pwait2 ? check_timeout(S, (const void *)a[3], 1) : 0;
     if (r) return r;
-    if (a[5] != 8) return -EINVAL;
-    r = copy_exact(S->pid, &m, (const void *)a[4], 8);
+    if (a[5] != KSIGSET_SIZE) return -EINVAL;
+    r = copy_exact(S->pid, &m, (const void *)a[4], KSIGSET_SIZE);
     if (r) return r;
     m &= ~SIGSYS_BIT;
     return RE6(nr, a[0], a[1], a[2], a[3], &m, a[5]);
 }
 static long do_io_pgetevents(struct scratch *S, long *a)
 {
-    struct {
-        const unsigned long *ss;
-        unsigned long len;
-    } sp;
+    struct ksigset_arg sp;
     unsigned long m;
     long r = check_timeout(S, (const void *)a[4], 0);
     if (r) return r;
     r = copy_exact(S->pid, &sp, (const void *)a[5], sizeof sp);
     if (r) return r;
     if (!sp.ss) return RE6(NR_io_pgetevents, a[0], a[1], a[2], a[3], a[4], a[5]);
-    if (sp.len != 8) return -EINVAL;
-    r = copy_exact(S->pid, &m, sp.ss, 8);
+    if (sp.len != KSIGSET_SIZE) return -EINVAL;
+    r = copy_exact(S->pid, &m, sp.ss, KSIGSET_SIZE);
     if (r) return r;
     m &= ~SIGSYS_BIT;
     sp.ss = &m;
@@ -1832,11 +1826,10 @@ static long do_ptrace(struct scratch *S, long *a)
  * filter live in a transient mapping, not the scratch, which holds neither. The flag is set before the install, so
  * that a thread the install reaches by TSYNC is judged from its next trap on; an install that fails leaves it set,
  * which costs a judge call that answers MARK_NONE. A vfork child's install sets it in the parent too: stricter. */
-#define SECCOMP_FLAGS_HONOURED                                                                                         \
-    (SECCOMP_FILTER_FLAG_TSYNC | SECCOMP_FILTER_FLAG_LOG | SECCOMP_FILTER_FLAG_SPEC_ALLOW |                            \
-     SECCOMP_FILTER_FLAG_TSYNC_ESRCH)
 static __attribute__((noinline)) long do_seccomp(struct scratch *S, int nr, long *a)
 {
+    const unsigned long honoured = SECCOMP_FILTER_FLAG_TSYNC | SECCOMP_FILTER_FLAG_LOG |
+                                   SECCOMP_FILTER_FLAG_SPEC_ALLOW | SECCOMP_FILTER_FLAG_TSYNC_ESRCH;
     unsigned long flags = 0;
     const void *uargs;
     if (nr == NR_prctl) {
@@ -1856,12 +1849,9 @@ static __attribute__((noinline)) long do_seccomp(struct scratch *S, int nr, long
         /* the kernel's answer for the flags, which it checks before it reads the program: EFAULT for none */
         long r = SC5(NR_seccomp, SECCOMP_SET_MODE_FILTER, a[1], 0, 0, 0);
         if (r != -EFAULT) return r;
-        if (flags & ~(unsigned long)SECCOMP_FLAGS_HONOURED) return -ENOSYS; /* a listener, or a flag newer than this */
+        if (flags & ~honoured) return -ENOSYS; /* a listener, or a flag newer than this */
     }
-    struct {
-        unsigned short len;
-        const struct sock_filter *filter;
-    } fp;
+    struct sock_fprog fp;
     if (copy_exact(S->pid, &fp, uargs, sizeof fp)) return -EFAULT;
     if (fp.len == 0 || fp.len > BPF_MAXINSNS || !fp.filter) return -EINVAL;
     size_t room = 2UL * BPF_MAXINSNS * sizeof(struct sock_filter);
@@ -1872,7 +1862,7 @@ static __attribute__((noinline)) long do_seccomp(struct scratch *S, int nr, long
     if (r == 0) r = filter_wrap(body, fp.len, out);
     /* LOG before 4.14 is an action the kernel kills on, which the judge would not: refused where the kernel lacks it */
     for (long i = 0; r > 0 && i < fp.len; i++)
-        if (body[i].code == 0x06 && (body[i].k & SECCOMP_RET_ACTION_FULL) == SECCOMP_RET_LOG) {
+        if (body[i].code == RET_K && (body[i].k & SECCOMP_RET_ACTION_FULL) == SECCOMP_RET_LOG) {
             unsigned action = SECCOMP_RET_LOG;
             if (SC5(NR_seccomp, SECCOMP_GET_ACTION_AVAIL, 0, &action, 0, 0)) r = -ENOSYS;
             break;
@@ -2211,8 +2201,8 @@ void exclave_on_sigsys(int sig, void *info, void *uc, struct trap *rec)
         /* a real SIGSYS (kill -SYS): the program's default disposition applies, so re-raise it under SIG_DFL; the
          * frame's result register stays as it was */
         rec->answer = g[REG_RESULT];
-        unsigned long dfl[4] = {0, 0, 0, 0};
-        sys_rt_sigaction(SIGSYS, dfl, 0, 8);
+        struct ksigaction dfl = {0, 0, 0, 0};
+        sys_rt_sigaction(SIGSYS, &dfl, 0, KSIGSET_SIZE);
         sys_tgkill((pid_t)sys_getpid(), (pid_t)sys_gettid(), SIGSYS);
         return;
     }
@@ -2250,13 +2240,9 @@ void handler_install(void)
     }
 #endif
     /* the restorer is the page's (sys.h), so that a program's own filter lets the return from every trap through */
-    struct {
-        void *h;
-        unsigned long flags;
-        void *restorer;
-        unsigned long mask;
-    } sa = {(void *)exclave_sigsys_entry, SA_SIGINFO | SA_ONSTACK | SA_RESTORER | SA_NODEFER, (void *)SC_RESTORER, 0};
-    if (sys_rt_sigaction(SIGSYS, &sa, 0, 8) < 0) die("cannot install the SIGSYS handler", 0, 0);
+    struct ksigaction sa = {(unsigned long)exclave_sigsys_entry, SA_SIGINFO | SA_ONSTACK | SA_RESTORER | SA_NODEFER,
+                            SC_RESTORER, 0};
+    if (sys_rt_sigaction(SIGSYS, &sa, 0, KSIGSET_SIZE) < 0) die("cannot install the SIGSYS handler", 0, 0);
     unsigned long m = SIGSYS_BIT;
-    sys_rt_sigprocmask(SIG_UNBLOCK, &m, 0, 8);
+    sys_rt_sigprocmask(SIG_UNBLOCK, &m, 0, KSIGSET_SIZE);
 }

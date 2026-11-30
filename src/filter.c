@@ -10,17 +10,11 @@
  */
 #include "common.h"
 
-struct sock_fprog {
-    unsigned short len;
-    struct sock_filter *filter;
-};
-
 #define LD_ABS 0x20      /* BPF_LD | BPF_W | BPF_ABS */
 #define JEQ_K 0x15      /* BPF_JMP | BPF_JEQ | BPF_K */
 #if defined(__x86_64__)
 #define JSET_K 0x45      /* BPF_JMP | BPF_JSET | BPF_K: the x32 bit's test */
 #endif
-#define RET_K 0x06
 #define AND_K 0x54      /* BPF_ALU | BPF_AND | BPF_K */
 /* rseq_slice_yield, in 7.0's table; test/syscalls.py reads the running kernel's table and probes it above this */
 #define HIGHEST_KNOWN_SYSCALL 471
@@ -28,8 +22,6 @@ struct sock_fprog {
 #define OFF_ARCH 4
 #define OFF_IP 8
 #define OFF_ARG(i) (16U + 8U * (unsigned)(i)) /* low word; high word at +4 */
-
-#define PROBE_ERRNO(v) (0x800U | (unsigned)(v)) /* 7.4.2: the probe answer, an errno the kernel can carry */
 
 static struct sock_filter prog[1024];
 static int np;
@@ -277,7 +269,7 @@ static void build(void)
 int filter_probe(void)
 {
     long r = __sc6_raw(NR_uname, (long)MAGIC, 0, 0, 0, 0, 0); /* raw: the page would have it allowed */
-    if (r < 0 && ((-r) & ~0xffL) == 0x800) return (int)((-r) & 0xff);
+    if (r < 0 && ((unsigned long)-r & ~0xffUL) == PROBE_BASE) return (int)(-r & 0xff);
     return 0;
 }
 
@@ -301,8 +293,6 @@ void filter_install(void)
 #define TXA 0x87 /* BPF_MISC | BPF_TXA */
 #define RET_A 0x16 /* BPF_RET | BPF_A */
 #define JMP_CLASS 0x05
-#define PROLOGUE 14
-#define EPILOGUE 10
 /* the actions honoured (7.4.2): an undefined one kills (__seccomp_filter), TRAP's SIGSYS is the launcher's (13 item
  * 23), and TRACE and USER_NOTIF need a supervisor */
 static int honoured(uint32_t k)
@@ -352,6 +342,7 @@ long filter_wrap(const struct sock_filter *body, long n, struct sock_filter *out
             if (body[j].code == RET_K && body[j].k == f->k) break;
         stubs += j == i; /* the first return of this action */
     }
+    enum { PROLOGUE = 14, EPILOGUE = 10 };
     long total = PROLOGUE + n + 2 * stubs + EPILOGUE;
     if (total > BPF_MAXINSNS) return -ENOSYS;
     long o = 0, epi = total - EPILOGUE, stub = PROLOGUE + n;
