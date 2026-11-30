@@ -205,7 +205,7 @@ def main() -> int:
             shutil.rmtree(fixture, ignore_errors=True)
         if not args.keep and not again:
             shutil.rmtree(whole.work, ignore_errors=True)
-    if on_fixture and fixture is not None and os.path.isdir(fixture) and (stale or recheck or ran):
+    if on_fixture and fixture is not None and os.path.isdir(fixture) and (stale or recheck or ran):  # noqa: PLR0916 -- when the stamp is renewed
         # A fixture made with other sources is still enough for these when every test passes, and
         # the stamp is renewed after a whole run; unless another run has found otherwise and
         # removed it.

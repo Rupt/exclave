@@ -83,6 +83,20 @@ def first(root: str, *vs: str) -> str | None:
     return next((v for v in vs if real(root, v) is not None), None)
 
 
+def mime_types(path: str) -> list[str]:
+    """The MIME types a desktop file's [Desktop Entry] group names."""
+    group = ""
+    found: list[str] = []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            line = line.strip()  # noqa: PLW2901  the line as the key file parser reads it
+            if line.startswith("["):
+                group = line
+            elif group == "[Desktop Entry]" and line.startswith("MimeType="):
+                found += [t for t in line[len("MimeType=") :].split(";") if t]
+    return found
+
+
 def desktop_types(apps: str) -> dict[str, set[str]]:
     """The desktop files under apps that name each MIME type, by desktop file ID."""
     types: dict[str, set[str]] = {}
@@ -92,16 +106,8 @@ def desktop_types(apps: str) -> dict[str, set[str]]:
                 continue
             path = os.path.join(d, n)
             ident = os.path.relpath(path, apps).replace("/", "-")
-            group = ""
-            with open(path, encoding="utf-8", errors="replace") as f:
-                for line in f:
-                    line = line.strip()  # noqa: PLW2901  the line as the key file parser reads it
-                    if line.startswith("["):
-                        group = line
-                    elif group == "[Desktop Entry]" and line.startswith("MimeType="):
-                        for t in line[len("MimeType=") :].split(";"):
-                            if t:
-                                types.setdefault(t, set()).add(ident)
+            for t in mime_types(path):
+                types.setdefault(t, set()).add(ident)
     return types
 
 

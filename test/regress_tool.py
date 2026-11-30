@@ -7,6 +7,7 @@ import errno
 import os
 import re
 import shutil
+import stat
 from typing import TYPE_CHECKING
 
 import tree
@@ -721,8 +722,7 @@ def ld_so_cache_as_ldconfig_writes_it(ctx: Ctx) -> str | None:
             name.startswith("lib")
             and ".so" in name
             and name != "libc.so.6"
-            and os.path.isfile(p)
-            and not os.path.islink(p)
+            and stat.S_ISREG(os.lstat(p).st_mode)
             and tree.soname(p) is not None
         ):
             sample = name

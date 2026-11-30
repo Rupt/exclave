@@ -60,11 +60,8 @@ ignore = [
     # Docstrings are checked when present, and required only of modules and
     # packages: a short function whose name says what it does is worse for a
     # sentence repeating it.
-    "undocumented-public-class",
     "undocumented-public-method",
     "undocumented-public-function",
-    "undocumented-magic-method",
-    "undocumented-public-nested-class",
     "undocumented-public-init",
     # Conflicts with the formatter, which owns string layout.
     "missing-trailing-comma",
@@ -89,13 +86,9 @@ ignore = [
     # checks in the order of the design's rules; splitting one to satisfy a
     # count would scatter the rule it follows.
     "complex-structure",
-    "too-many-return-statements",
     "too-many-branches",
     "too-many-locals",
     "too-many-statements",
-    "too-many-boolean-expressions",
-    "too-many-nested-blocks",
-    "too-many-statements-in-try-clause",
     # As D103 above: a docstring says what it adds, not a Returns and Raises section restating the
     # signature and the code.
     "docstring-missing-returns",

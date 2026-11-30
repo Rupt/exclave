@@ -2564,7 +2564,7 @@ def main() -> int:
             f.writelines(f"{i} {nr[mine[i][1]]} {' '.join(t)}\n" for i, t in here)
         world = "bwrap"
         nat: tuple[int, str, str] = (0, "", "")
-        try:
+        try:  # noqa: PLW0717 -- the three worlds in turn, under one timeout
             host_reset(host, forms, probe)
             bw = run_bwrap(root, host, bindir, probe, path)
             bw_effects = effects(host)
@@ -2583,7 +2583,7 @@ def main() -> int:
             differ += 1
             continue
         # the probe answers every case on stdout and exits 0 with nothing on stderr, in every world
-        if bw[0] or bw[2] or op[0] or op[2] or nat[0] or nat[2]:
+        if any(r[0] or r[2] for r in (bw, op, nat)):
             print(
                 f"FAIL {name}: bwrap rc {bw[0]} stderr {bw[2].strip()[-200:]!r}, "
                 f"the launcher rc {op[0]} stderr {op[2].strip()[-200:]!r}, "

@@ -40,6 +40,8 @@ libc = ctypes.CDLL(None, use_errno=True)
 
 
 class OpenHow(ctypes.Structure):
+    """openat2's struct open_how."""
+
     _fields_ = [("flags", ctypes.c_uint64), ("mode", ctypes.c_uint64), ("resolve", ctypes.c_uint64)]
 
 

@@ -254,7 +254,7 @@ def fetch(url: str, dst: str, tries: int = 4) -> bool:
     for attempt in range(tries):
         have = os.path.getsize(tmp) if os.path.exists(tmp) else 0
         log("downloading", url, f"from byte {have:d}" if have else "")
-        try:
+        try:  # noqa: PLW0717 -- one download attempt, retried whole on any failure
             headers = {"User-Agent": "exclave-matrix/0.1"}
             if have:
                 headers["Range"] = f"bytes={have:d}-"
@@ -473,6 +473,8 @@ AAVMF = "/usr/share/AAVMF"
 
 
 class VM:
+    """A matrix VM under QEMU, reached over ssh on a forwarded port."""
+
     def __init__(
         self, name: str, image: str, work: str, user: str, port: int, *, memory: int, arch: str
     ) -> None:
@@ -893,7 +895,7 @@ def main() -> int:
         if vm is None:
             return failure(row.kernel, why)
         result: Row | None = None
-        try:
+        try:  # noqa: PLW0717 -- the VM's whole life, which the finally shuts down
             _rc, uname = vm.ssh("uname -r")
             uname = uname.strip()
             log(name, "kernel", uname)
