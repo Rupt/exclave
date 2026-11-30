@@ -704,10 +704,9 @@ RECIPE = r"""
 say() { echo "recipe $*"; }
 if sha256sum -c SHA256SUMS >sums.out 2>&1; then say 'sums: ok'
 else say "sums: FAIL $(grep -v ': OK$' sums.out | head -1)"; fi
-pkg=$(ls exclave-*-"$(uname -m)".tar.gz 2>/dev/null)
-if tar -xzf "$pkg" 2>tar.out; then say 'unpack: ok'
+if tar -xzf "exclave-$(uname -m).tar.gz" 2>tar.out; then say 'unpack: ok'
 else say "unpack: FAIL $(tail -1 tar.out)"; fi
-command=./${pkg%.tar.gz}/exclave
+command=./exclave-$(uname -m)/exclave
 v=$("$command" version 2>&1)
 case $v in "exclave "*) say "version: $v" ;; *) say "version: FAIL $v" ;; esac
 if "$command" check ../ex >check.out 2>&1; then say 'check: ok'

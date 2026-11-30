@@ -3919,11 +3919,13 @@ in.
 **A release.** `scripts/release DIR TOOLCHAIN [EXCLAVE...]` builds
 the launcher inside `TOOLCHAIN`, a gcc exclave, and the command from
 it, by `scripts/reproduce`, and puts under `DIR`
-`exclave-N-ARCH.tar.gz`, `N` the version and `ARCH` the machine's as
-`uname -m` names it, made on x86-64 while aarch64 is experimental (13
-item 66): an archive of the directory `exclave-N-ARCH` holding the
-command and `exclave-fetch`, executable as they unpack, since an
-archive keeps the mode a download loses, with `LICENSE`, exclave's
+`exclave-ARCH.tar.gz`, `ARCH` the machine's as `uname -m` names it,
+made on x86-64 while aarch64 is experimental (13 item 66), a name
+without a version, so that every release's names are the same: an
+archive of the directory `exclave-ARCH` holding the command and
+`exclave-fetch`, executable as they unpack, since an archive keeps
+the mode a download loses, with `VERSION`, the line `exclave version`
+prints, so that the version is the archive's own, `LICENSE`, exclave's
 own, and `NOTICES`, the licence texts of Go, whose library and
 runtime the commands link, and of the Go modules they link, written at
 the build from the pinned toolchain and module cache, since their BSD

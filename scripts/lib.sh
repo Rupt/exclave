@@ -247,9 +247,10 @@ release_head() {
 }
 
 # release_files N: release_dir holds release N's files, built from HEAD: the commands' archive and the sums, each
-# sum right, and the command in the archive naming itself exclave N+COMMIT, COMMIT as scripts/build names HEAD.
+# sum right, and the command in the archive and its VERSION naming it exclave N+COMMIT, COMMIT as scripts/build
+# names HEAD.
 release_files() {
-    pkg=exclave-$1-x86_64
+    pkg=exclave-x86_64
     [ "$(find "$release_dir" -mindepth 1 -maxdepth 1 -printf "%f\n" 2>/dev/null | LC_ALL=C sort | tr "\n" " ")" = \
         "SHA256SUMS $pkg.tar.gz " ] || {
         echo "release: $release_dir does not hold release $1's files: run scripts/release-prepare $1" >&2
@@ -263,6 +264,7 @@ release_files() {
     unpacked=$(mktemp -d)
     tar -C "$unpacked" -xzf "$release_dir/$pkg.tar.gz"
     got=$("$unpacked/$pkg/exclave" version 2>&1) || got="no command that runs"
+    [ "$(cat "$unpacked/$pkg/VERSION" 2>/dev/null)" = "$got" ] || got="$got, its VERSION another"
     rm -rf "$unpacked"
     [ "$got" = "$release_name" ] || {
         echo "release: $release_dir is not of $release_name but $got: run scripts/release-prepare $1" >&2

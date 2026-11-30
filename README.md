@@ -64,17 +64,21 @@ kernel 7.0, glibc 2.39.
 
 `exclave` and `exclave-fetch` are static programs that need nothing of
 this checkout. A [release](https://github.com/Rupt/exclave/releases)
-holds the two for x86-64 in one archive, `exclave-N-x86_64.tar.gz`,
-with `SHA256SUMS` beside it; with both files in a directory:
+holds the two for x86-64 in one archive, `exclave-x86_64.tar.gz`, with
+`SHA256SUMS` beside it, under the same names in every release, so the
+latest is always at
+`https://github.com/Rupt/exclave/releases/latest/download/` followed
+by the name. With both files in a directory:
 
 ```bash
 sha256sum -c SHA256SUMS
-tar -xzf exclave-N-x86_64.tar.gz
-exclave-N-x86_64/exclave version
+tar -xzf exclave-x86_64.tar.gz
+exclave-x86_64/exclave version
 ```
 
-The archive unpacks to `exclave-N-x86_64/`, the two commands
-executable as they unpack, beside `LICENSE` and `NOTICES`; from a
+The archive unpacks to `exclave-x86_64/`, the two commands executable
+as they unpack, beside `VERSION`, the release's version as `exclave
+version` prints it, `LICENSE` and `NOTICES`; from a
 checkout, `scripts/build` makes them as `build/exclave` and
 `build/exclave-fetch`. With the two in a directory on an x86-64 Linux
 host, this makes an exclave of TeX Live's `pdflatex` from Ubuntu's

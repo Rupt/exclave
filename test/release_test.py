@@ -34,9 +34,8 @@ REPO = os.path.dirname(HERE)
 
 MACHINE = platform.machine()
 RELEASE = os.path.join(REPO, "scripts", "release")
-with open(os.path.join(REPO, "VERSION"), encoding="utf-8") as _f:
-    # the commands' archive and the directory it holds, as scripts/release names them
-    PKG = f"exclave-{_f.read().strip()}-{MACHINE}"
+# the commands' archive and the directory it holds, as scripts/release names them, with no version
+PKG = f"exclave-{MACHINE}"
 # scripts/release refuses a tree with uncommitted changes; the recipe is tested on the tree as it
 # stands
 ANY_TREE = dict(os.environ, EXCLAVE_RELEASE_UNCOMMITTED="1")
@@ -119,7 +118,7 @@ def main() -> int:
     unpacked = sorted(os.listdir(os.path.join(consumer, PKG))) if rc == 0 else []
     step(
         "the commands' archive unpacks to its directory",
-        unpacked == ["LICENSE", "NOTICES", "exclave", "exclave-fetch"],
+        unpacked == ["LICENSE", "NOTICES", "VERSION", "exclave", "exclave-fetch"],
         f"{unpacked} {out}",
     )
     tool = os.path.join(consumer, PKG, "exclave")
@@ -133,6 +132,14 @@ def main() -> int:
     step("the exclave's archive unpacks", rc == 0, out)
     rc, out = run([tool, "check", name], consumer)
     step("the release's exclave checks the exclave", rc == 0, out[-500:])
+    rc, out = run([tool, "version"], consumer)
+    with open(os.path.join(consumer, PKG, "VERSION"), encoding="utf-8") as f:
+        recorded = f.read()
+    step(
+        "VERSION is the line the command's version prints",
+        rc == 0 and out.startswith("exclave ") and recorded == out,
+        f"{recorded!r} {out!r}",
+    )
     rc, out = run([fetcher, "version"], consumer)
     step("the release's exclave-fetch runs", rc == 0 and out.startswith("exclave-fetch "), out)
     rc, out = run([tool, "hash", name], consumer)

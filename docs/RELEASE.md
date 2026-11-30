@@ -1,8 +1,10 @@
 # Making a release
 
 A release is the `exclave` command and `exclave-fetch` for x86-64 in one
-archive with their licences, `exclave-N-x86_64.tar.gz`, and its sums,
-`SHA256SUMS`, attached to a GitHub release of the tag `vN`
+archive with their version and licences, `exclave-x86_64.tar.gz`, and
+its sums, `SHA256SUMS`, attached to a GitHub release of the tag `vN`.
+The names carry no version, so that every release's are the same and
+the latest is at `releases/latest/download/NAME`
 (`docs/DESIGN.md` 6.7 and 10.5). aarch64 is experimental and is not
 released (`docs/DESIGN.md` 13 item 66). `N` is the next ordinal, 1 for
 the first release; `VERSION` holds the last release's, 0 before the
@@ -63,13 +65,14 @@ defect is fixed in a commit of its own, which takes the release back to
 ## Taking a release
 
 With the release's files in a directory, the archive unpacks to
-`exclave-N-x86_64/`, its commands executable as they unpack, since an
-archive keeps the mode a download would lose:
+`exclave-x86_64/`, its commands executable as they unpack, since an
+archive keeps the mode a download would lose, beside `VERSION`, the
+line `exclave version` prints:
 
 ```bash
 sha256sum -c SHA256SUMS
-tar -xzf exclave-N-x86_64.tar.gz
-exclave-N-x86_64/exclave version
+tar -xzf exclave-x86_64.tar.gz
+exclave-x86_64/exclave version
 ```
 
 `test/release_test.py` and the kernel matrix take a release so, the
@@ -99,5 +102,5 @@ An exclave is taken as `test/release_test.py` takes one:
 ```bash
 sha256sum -c SHA256SUMS
 tar --zstd -xf APP.exclave.tar.zst     # or, where tar has no --zstd: zstd -dc APP.exclave.tar.zst | tar -xf -
-exclave-N-x86_64/exclave check APP.exclave
+exclave-x86_64/exclave check APP.exclave
 ```

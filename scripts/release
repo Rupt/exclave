@@ -1,8 +1,8 @@
 #!/bin/sh
-# scripts/release DIR TOOLCHAIN [EXCLAVE...] — a release (docs/DESIGN.md 10.5): under DIR, exclave-N-ARCH.tar.gz, N
-# the version and ARCH this machine's, an archive of the directory exclave-N-ARCH holding the command, exclave, and
-# exclave-fetch, executable as they unpack, with LICENSE and, as NOTICES, the licence texts of Go and of the Go
-# modules they link; each exclave named as NAME.exclave.tar.zst, zstd's level 19; and SHA256SUMS over every file
+# scripts/release DIR TOOLCHAIN [EXCLAVE...] — a release (docs/DESIGN.md 10.5): under DIR, exclave-ARCH.tar.gz,
+# ARCH this machine's, an archive of the directory exclave-ARCH holding the command, exclave, and exclave-fetch,
+# executable as they unpack, with VERSION, the line `exclave version` prints, LICENSE and, as NOTICES, the licence
+# texts of Go and of the Go modules they link; the names carry no version, so that every release's are the same; each exclave named as NAME.exclave.tar.zst, zstd's level 19; and SHA256SUMS over every file
 # there. The commands' archive is gzip's, which every host's tar unpacks, and the same bytes from the same files:
 # names sorted, no owner, the commit's time. The launcher is built inside TOOLCHAIN, a gcc
 # exclave, and the command here from it, by scripts/reproduce, so that its bytes are that compiler's; each exclave
@@ -81,17 +81,16 @@ for ex; do
 done
 arch=$(uname -m)
 version=$("$command" version)
-n=${version#exclave }
-n=${n%%+*}
-pkg=exclave-$n-$arch
+pkg=exclave-$arch
 stage=$(mktemp -d)
 mkdir "$stage/$pkg"
+printf '%s\n' "$version" >"$stage/$pkg/VERSION"
 cp "$command" "$stage/$pkg/exclave"
 cp "$built/build/exclave-fetch" "$stage/$pkg/exclave-fetch"
 cp "$built/build/NOTICES" "$stage/$pkg/NOTICES"
 cp "$ROOT/LICENSE" "$stage/$pkg/LICENSE"
 chmod 755 "$stage/$pkg" "$stage/$pkg/exclave" "$stage/$pkg/exclave-fetch"
-chmod 644 "$stage/$pkg/NOTICES" "$stage/$pkg/LICENSE"
+chmod 644 "$stage/$pkg/VERSION" "$stage/$pkg/NOTICES" "$stage/$pkg/LICENSE"
 when=$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null) || when=0
 tar -C "$stage" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$when" -cf - "$pkg" |
     gzip -n -9 >"$dir/$pkg.tar.gz"
