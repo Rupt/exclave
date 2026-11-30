@@ -4439,17 +4439,19 @@ cp -a stage/usr/local tool.exclave/tree/usr/
 exclave wrap tool.exclave                          # the static check says whether it all links inside
 ```
 
-There is no recipe format, no builder exclave and no closure copying:
-recipes and their parameters are the beginning of a distribution, which
+There is no recipe format, no builder exclave and no closure copying.
+Recipes and their parameters are the beginning of a distribution, which
 exclave is not (3). The runtime the result needs is packages the script
-already has, and the static check verifies that every library resolves
-inside the exclave. Optimisation flags are the build's own, and the manifest's
-`cpu` record (6.2) is declared by whoever makes the exclave. This is how
-to get any CPU level, or `-march=native`, from a baseline distribution,
-and how exclaves bootstrap exclaves: gcc 14 built inside the gcc 13
+already has. The static check verifies that every library resolves
+inside the exclave.
+
+The build chooses its own optimisation flags, and whoever makes the
+exclave declares the manifest's `cpu` record (6.2). This is how to get
+any CPU level, or `-march=native`, from a baseline distribution. It is
+also how exclaves bootstrap exclaves: gcc 14 built inside the gcc 13
 exclave and wrapped with gcc 13's runtime packages is a gcc 14 exclave.
 The hashes file of such an exclave records the runtime packages and the
-tree; it cannot re-derive the prefix, and does not claim to.
+tree. It cannot re-derive the prefix, and does not claim to.
 
 ### 10.3 Checks
 
@@ -4457,105 +4459,114 @@ tree; it cannot re-derive the prefix, and does not claim to.
 outside data directories, reading originals in place of wrappers.
 
 - The manifest's `cpu`, if it has one, names a level the exclave's
-  launcher knows (7.7): any other name would stop every program at its
-  start, a misspelt level and another machine's alike.
-
+  launcher knows (7.7). Any other name would stop every program at its
+  start, whether a misspelt level or another machine's.
 - Every `PT_INTERP` resolves through the tree's symlinks, outside every
   data directory, to a path the exclave owns by 8.1 with its `host`
-  records applied, and all of them resolve to one file. This is the
+  records applied. All of them resolve to one file. This is the
   one-loader rule of 7.3, read from the files rather than declared.
-- Every `DT_NEEDED` resolves under `tree/` by that loader's algorithm:
-  `DT_RPATH`, `DT_RUNPATH` with `$ORIGIN` and the other substitutions,
-  the exclave's `ld.so.cache`, then the loader's own default
-  directories. The defaults are read from the loader file in the tree:
-  glibc's build writes its trusted directories into the loader as a
-  table, the one `ld.so --list-diagnostics` prints as
-  `path.system_dirs`, which the suite checks it against (17); musl's are
-  its fixed list; a loader without the table gets Debian's and Fedora's
-  defaults, with a warning. The `glibc-hwcaps` subdirectories on x86-64
-  are searched first. The loader satisfies its own soname without
-  a search, as `ld.so` does. Executables are checked first, so that
-  `RPATH` inheritance down a chain is seen; a library that nothing
-  reaches is a `dlopen` candidate and is checked on its own. A
-  `DT_NEEDED` that no search finds, when the tree has a library of that
-  soname elsewhere, is a warning naming where: no host library can
+- Every `DT_NEEDED` resolves under `tree/` by that loader's algorithm.
+  The search goes through `DT_RPATH`, `DT_RUNPATH` with `$ORIGIN` and
+  the other substitutions, the exclave's `ld.so.cache`, then the
+  loader's own default directories. The check reads the defaults from
+  the loader file in the tree:
+  - glibc's build writes its trusted directories into the loader as a
+    table. It is the table `ld.so --list-diagnostics` prints as
+    `path.system_dirs`, and the suite checks the check's reading
+    against that output (17).
+  - musl's defaults are its fixed list.
+  - A loader without the table gets Debian's and Fedora's defaults,
+    with a warning.
+
+  On x86-64 the `glibc-hwcaps` subdirectories are searched first. The
+  loader satisfies its own soname without a search, as `ld.so` does.
+  Executables are checked first, so that the check sees `RPATH`
+  inheritance down a chain. A library that nothing reaches is a
+  `dlopen` candidate, checked on its own.
+- A `DT_NEEDED` that no search finds draws a warning naming where, when
+  the tree has a library of that soname elsewhere. No host library can
   stand in for it, and it loads once a program has opened it by its
-  path, as the JVM opens `lib/server/libjvm.so` before the libraries
-  that need `libjvm.so`. One the tree lacks altogether is an error, a
-  package missing from the set, but for a `dlopen` candidate, where it
-  is a warning: a library nothing reaches is loaded only by a
-  `dlopen`, a plugin, an NSS or PAM module or a Python extension among
-  them, and Ubuntu ships plugins whose package does not require what
-  they need, iproute2's `tc` modules (`libatm1t64`) and libcaca's GL
-  driver, so the closures of `nginx` and `ffmpeg` hold one; such a
-  library fails to load on a host without that package as it does
-  inside. A missing package that such a library needs is thus a
-  warning rather than a refusal, and its failed open shows in
-  `EXCLAVE_LOG`.
+  path. The JVM, for one, opens `lib/server/libjvm.so` before the
+  libraries that need `libjvm.so`.
+- A `DT_NEEDED` the tree lacks altogether is an error, a package
+  missing from the set. For a `dlopen` candidate it is a warning
+  instead. A library nothing reaches is loaded only by a `dlopen`, as
+  a plugin, an NSS or PAM module or a Python extension is. Ubuntu ships
+  plugins whose package does not require what they need, such as
+  iproute2's `tc` modules (`libatm1t64`) and libcaca's GL driver. The
+  closures of `nginx` and `ffmpeg` hold one. Such a library fails to
+  load on a host without that package, as it does inside. A missing
+  package that such a library needs is thus a warning rather than a
+  refusal, and its failed open shows in `EXCLAVE_LOG`.
 - A search directory the exclave does not own, on an `RPATH` or among
   the defaults, is an error, since the host's library would load from
   it. A tree that does not own `/etc` is an error, since the loader
   would read the host's `ld.so.cache` and `ld.so.preload`. A library or
   loader that resolves into a data directory is an error.
 - No `ld.so.cache` entry may name a file that is not a shared library,
-  the launcher behind a wrapper included.
+  such as the launcher behind a wrapper.
 - The libc that each resolved library depends on, transitively, is the
   loader's.
 - A glibc older than 2.35 without `/usr/lib/locale/C.utf8` draws a
-  warning: the locale inside an exclave is `C.UTF-8` (6.2), which older
+  warning. The locale inside an exclave is `C.UTF-8` (6.2), which older
   glibc does not build in, so programs would run in the plain C locale.
-- A file the tree ships in a trust directory, `/etc/ssl/certs` or
-  `/etc/pki/tls/certs` as the tree resolves them, other than the
-  identity files there, draws a warning naming the `own` record that
-  keeps it: the host's directory hides it wherever the host has one (8.1
-  rule 5). The links a trust tool made there draw none, since the
-  host's links replace them, and SSSD's directory draws none, since a
-  tree that ships SSSD ships its empty state there.
+- A file the tree ships in a trust directory draws a warning naming the
+  `own` record that keeps it, unless it is one of the identity files
+  there. The trust directories are `/etc/ssl/certs` and
+  `/etc/pki/tls/certs`, as the tree resolves them. The host's directory
+  hides such a file wherever the host has one (8.1 rule 5). The links a
+  trust tool made there draw no warning, since the host's links replace
+  them. SSSD's directory draws none, since a tree that ships SSSD ships
+  its empty state there.
 - A dangling symlink is a warning, the first few by name and the rest
-  as a count, since packages ship them by the dozen for files of
-  packages a tree leaves out; a missing `ld.so.cache` on a glibc
-  tree is a warning; a file with an ELF magic that is not a well-formed
-  ELF file is an error, by name.
+  as a count. Packages ship them by the dozen for files of packages a
+  tree leaves out.
+- A missing `ld.so.cache` on a glibc tree is a warning.
+- A file with an ELF magic that is not a well-formed ELF file is an
+  error, by name.
 - A file the checking user cannot read is an error, with the advice to
-  `chmod u+r` it: no copy of the exclave could carry it, and the tree
-  hash needs it. Being an error is what keeps `wrap` from wrapping a
-  tree it cannot then hash.
+  `chmod u+r` it. No copy of the exclave could carry it, and the tree
+  hash needs it. Being an error keeps `wrap` from wrapping a tree it
+  cannot then hash.
 
-Anything that would resolve on the host, and anything that would mix
-libcs, is reported and the exclave is not wrapped. The check also lists
-static executables, which have no interpreter to verify, and warns
+The check reports anything that would resolve on the host or mix
+libcs, and the exclave is then not wrapped. The check also
+lists static executables, which have no interpreter to verify. It warns
 about objects that are not this exclave's to run: 32-bit or big-endian
-ELF files (Fedora's gcc ships 32-bit start files beside the 64-bit
-ones) and files of another machine. A program's separate debug file, in
-the `/usr/lib/debug` of a `-dbg` package, is skipped. It keeps the
-headers but not the bytes they map, so its `PT_INTERP` is empty in the
-file; the kernel refuses to execute such a file (`ENOEXEC`, as for any
-interpreter path under two bytes), and nothing loads it. A library's
-debug file has no `PT_INTERP` and an empty dynamic section, and passes
-as a library with nothing to resolve.
+ELF files, and files of another machine. Fedora's gcc, for one, ships
+32-bit start files beside the 64-bit ones.
+
+The check skips a program's separate debug file, in the
+`/usr/lib/debug` of a `-dbg` package. Such a file keeps the headers but
+not the bytes they map, so its `PT_INTERP` is empty in the file. The
+kernel refuses to execute it (`ENOEXEC`, as for any interpreter path
+under two bytes), and nothing loads it. A library's debug file has no
+`PT_INTERP` and an empty dynamic section, and passes as a library with
+nothing to resolve.
 
 **Dynamic.** `exclave check EXCLAVE LOG...` reads `EXCLAVE_LOG` files
 that a workload wrote and verifies that every library it opened
 resolved inside the exclave.
 
 - A library under a working directory the launcher gave to the host is
-  noted as the workload's own output, not an error, since a build that
-  runs what it built is the ordinary case (10.2). The launcher gives the
+  noted as the workload's own output, not an error. A build that runs
+  what it built is the ordinary case (10.2). The launcher gives the
   working directory to the host by 8.1 rule 4 and logs it as a `cwd
-  given to the host` line; `/` is never given. A working directory under
-  a volatile prefix is the host's by rule 3 with nothing to give, and is
-  treated the same way when the plain `cwd` line names it (`/tmp/build`,
-  say); otherwise the plain `cwd` line is a diagnostic and gives
-  nothing. This test comes before the ownership test, as giving the
-  working directory to the host comes before ownership at run time.
+  given to the host` line. It never gives `/`. A working directory
+  under a volatile prefix is the host's by rule 3, with nothing to
+  give. The check treats it the same way when the plain `cwd` line
+  names it (`/tmp/build`, say). Otherwise the plain `cwd` line is a
+  diagnostic and gives nothing. This test comes before the ownership
+  test, as giving the working directory to the host comes before
+  ownership at run time.
 - Any other library opened at a path the host owns is an error.
 - The check warns about NSS modules that the checking host's
   `nsswitch.conf` names and the exclave lacks.
 
-The static graph cannot see `dlopen` with computed names: gcc's LTO
-plugin, `libcc1`, NSS and gconv modules. The dynamic check covers what
-a workload actually loaded; choosing and running the workload is the
-exclave maker's job.
+The static graph cannot see `dlopen` with computed names, such as gcc's
+LTO plugin, `libcc1`, and NSS and gconv modules. The dynamic check
+covers what a workload actually loaded. Choosing and running the
+workload is the exclave maker's job.
 
 ### 10.4 Trace pruning
 
@@ -4566,47 +4577,54 @@ workloads used. It reads `EXCLAVE_LOG` files and keeps:
   host owns;
 - the entries of any directory a program opened, because a `getdents`
   means any of them may be used later. Only the directory's own files
-  and symlinks are kept, not the contents of its subdirectories unless
-  those were opened too: a listing shows names, nothing below them.
-  Keeping whole subtrees would keep all of `/usr/share` for one `ls`;
+  and symlinks are kept. Its subdirectories' contents are kept only if
+  those were opened too, since a listing shows names and nothing below
+  them. Keeping whole subtrees would keep all of `/usr/share` for one
+  `ls`;
 - the symlink chains that reach kept files, and every symlink that
   reaches a directory;
 - the loader and every library a kept ELF file needs, by the loader's
   own search (10.3);
 - the identity files, and what the tree ships in the identity
-  directories with what its links there lead to in the tree, which
-  answer on a host that lacks them however the checking host traced
-  them (8.4), and `ld.so.cache`;
+  directories with what its links there lead to in the tree. These
+  answer on a host that lacks them, however the checking host traced
+  them (8.4);
+- `ld.so.cache`;
 - the packages' licence texts.
 
-The licence texts are the files under every `usr/share/` of the tree,
-including one inside a data directory: Debian's
-`usr/share/doc/PKG/copyright` and the `usr/share/common-licenses` those
-cite, and `usr/share/licenses/`, where RPM's `%license` files and the
-few of Alpine's `-doc` packages that hold one put theirs; and apk's
-database, `/lib/apk/db/installed`, where an Alpine tree records its
-packages' licences by name (10.1). An exclave that is passed on
-carries its packages' terms, and a workload never reads them, so a
-trace alone would drop them.
+The licence texts are these files:
 
-Every other file and symlink is removed, and with it a shortcut (6.1)
-to a file removed, which `prune` names, so that the pruned exclave
-passes `check`. Directories are never removed, so ownership (8.1) and
-what `ls` shows (8.3) do not change. A log that
-names no program in the exclave, because it is empty, belongs to
+- Debian's `usr/share/doc/PKG/copyright`, and the
+  `usr/share/common-licenses` those cite;
+- `usr/share/licenses/`, where RPM's `%license` files put theirs, as do
+  the few of Alpine's `-doc` packages that hold one;
+- apk's database, `/lib/apk/db/installed`, where an Alpine tree records
+  its packages' licences by name (10.1).
+
+The first two are kept under every `usr/share/` of the tree, including
+one inside a data directory. An exclave that is passed on carries its
+packages' terms. A workload never reads them, so a trace alone would
+drop them.
+
+`prune` removes every other file and symlink. With them it removes a
+shortcut (6.1) to a removed file, and names it, so that the pruned
+exclave passes `check`. It never removes a directory, so ownership
+(8.1) and what `ls` shows (8.3) do not change.
+
+`prune` refuses a log that names no program in the exclave, since
+obeying it would empty the exclave. Such a log is empty, belongs to
 another exclave, or comes from a workload that died before its first
-`exec`, is refused rather than obeyed, since obeying it would empty the
-exclave.
+`exec`.
 
 The log names canonical paths. That is why symlinks are kept by what
 they reach rather than by what the log says: the `cc` that a program
 ran appears in the log as the gcc it resolved to.
 
-Afterwards the hashes file's tree hash is rewritten and the static
-check runs. On the gcc 13 exclave that `scripts/inputs` makes, a
+Afterwards `prune` rewrites the hashes file's tree hash and runs the
+static check. On the gcc 13 exclave that `scripts/inputs` makes, a
 hello-world compile keeps a few hundred of its files and symlinks,
-originals and licence texts included, and the pruned exclave compiles
-the same program and passes the static check.
+originals and licence texts included. The pruned exclave compiles the
+same program and passes the static check.
 
 Failed opens in a later `EXCLAVE_LOG` show what pruning removed, by
 name, including a missing intermediate directory. The cycle is: prune,
@@ -4614,113 +4632,146 @@ run the whole workload, add back from an unpruned copy.
 
 ### 10.5 The command as one file
 
-The command is one statically linked executable for each architecture,
-`build/exclave` for the machine's own and `build/exclave-aarch64` from
-the cross compiler, with nothing beside it to run: no interpreter, no
-library, no file of the checkout, and no network code. Beside it,
-`build/exclave-fetch` and `build/exclave-fetch-aarch64` are the
-fetchers (10.1), built the same way. The command carries its
-architecture's launcher and the text of every exclave's `README` as data
-(`tool/blob_*.go`, the launcher copied beside them by `scripts/build`),
-so `wrap` and `relink` install the launcher it carries unless given
-another. The launcher's machine is the exclave's:
-the checks read the tree as that machine's loader would, so an exclave
-of either architecture is wrapped on either (10.1).
+The command is one statically linked executable for each
+architecture: `build/exclave` for the machine's own, and
+`build/exclave-aarch64` from the cross compiler. It needs nothing
+beside it to run: no interpreter, no library, no file of the checkout,
+and no network code. Beside it, `build/exclave-fetch` and
+`build/exclave-fetch-aarch64` are the fetchers (10.1), built the same
+way.
 
-It is Go, built by the pinned toolchain with cgo off, its paths trimmed
-and no version-control stamp (`scripts/lib.sh`), unlike the launcher,
-which is freestanding C because it runs inside other programs'
-processes (7.1) and the command never does. Its parsers, the ELF
-reader, the `ld.so.cache` reader, the log reader and the grammar, answer
-a hostile file with a refusal and never a crash: the gate's unit step
-runs `check` on hand-made trees whose ELF files, `ld.so.cache` and logs
-lie about themselves (`test/readers_test.py`) and the grammar's
-properties (`test/grammar_test.py`), and the packages' own tests and
-fuzz targets (`tool/*_test.go`, `tool/format/format_test.go`) hold each
-reader to its answers (17).
-Its BLAKE3 is `lukechampine.com/blake3`'s, which hashes each write of a
-large file on several goroutines, 16 KB apiece, so one file is hashed on
-many cores; Go runs on eight threads at most, these goroutines too, since
-the machine may be in use beside the command. The tree hash (6.4) lists the
-tree's directories on up to eight goroutines, takes the entries from
-that listing in the walk's order, and then hashes the files' contents
-on as many, the largest first, so that no large file starts last; each
-goroutine writes only its own entry, so the hash is the walk's whatever
-they do, and a file or directory it cannot read is named as the walk
-meets it. `check`, and `wrap` before it wraps, read the tree several
-times over without changing it, so they list it once and run
-every pass on that listing, which answers as the disk would; the tree
-hash notes which files begin with the ELF magic, so the static check
-opens only those, and a directory with no `.real/` needs no look for
-an original. `unpack` (10.1) is its subcommand, the package `unpack/`:
-the command and `exclave-fetch` carry every step from the repository
-to a wrapped exclave, and only the second opens a connection.
+The command carries its architecture's launcher (`tool/blob_*.go`,
+which embeds the copy `scripts/build` puts beside them) and the text
+of every exclave's `README` (`tool/README.txt`, embedded by
+`tool/main.go`) as data. `wrap` and `relink` install the
+launcher it carries unless given another. The launcher's machine is
+the exclave's. The checks read the tree as that machine's loader
+would, so an exclave of either architecture is wrapped on either
+(10.1).
 
-**The launcher built inside an exclave.** `scripts/reproduce EXCLAVE DIR` builds the
-launcher inside a gcc exclave, from a copy of the sources under `DIR`,
-with the exclave's compiler, binutils and shell alone on `PATH`:
-nothing of the machine takes part, so the file is the same bytes
-wherever the exclave runs. Then it builds the command here, with the
-pinned Go, from that launcher: the toolchain gives the same bytes from
-the same sources anywhere, so the two files follow from the sources
-and that exclave alone.
-The launcher's build was already free of its checkout's path and of
-time; what the machine supplied was its gcc, which the exclave now
-supplies. Every x86-64 row of the kernel matrix builds the launcher
-again inside its copy of the gate's gcc exclave, with no Go in the VM,
-and compares it with the reference machine's (12.1). The bytes are
-the same for whoever holds that exclave and for no one else: it is
-made from the archive as it stood, a release neither ships it nor
-records the package files it held, and the archive moves on, so a
-release's launcher is built again only from the exclave it was built
-in.
+The command is Go, built by the pinned toolchain with cgo off, its
+paths trimmed and no version-control stamp (`scripts/lib.sh`). The
+launcher is freestanding C instead, because it runs inside other
+programs' processes (7.1), and the command never does.
+
+The command's parsers answer a hostile file with a refusal and never a
+crash. They are the ELF reader, the `ld.so.cache` reader, the log
+reader and the grammar. The gate's unit step runs `check` on hand-made
+trees whose ELF files, `ld.so.cache` and logs lie about themselves
+(`test/readers_test.py`), and tests the grammar's properties
+(`test/grammar_test.py`). The packages' own tests and fuzz targets
+(`tool/*_test.go`, `tool/format/format_test.go`) hold each reader to
+its answers (17).
+
+The command's BLAKE3 is `lukechampine.com/blake3`'s. It hashes each
+write of a large file on several goroutines, 16 KB apiece, so one file
+is hashed on many cores. Go runs on eight threads at most, these
+goroutines included, since the machine may be in use beside the
+command.
+
+The tree hash (6.4) lists the tree's directories on up to eight
+goroutines, and takes the entries from that listing in the walk's
+order. It then hashes the files' contents on as many goroutines, the
+largest first, so that no large file starts last. Each goroutine
+writes only its own entry, so the hash is the walk's whatever they do.
+A file or directory the hash cannot read is named as the walk meets
+it.
+
+`check`, and `wrap` before it wraps, read the tree several times over
+without changing it. They list it once and run every pass on that
+listing, which answers as the disk would. The tree hash notes which
+files begin with the ELF magic, so the static check opens only those.
+A directory with no `.real/` needs no look for an original.
+
+`unpack` (10.1) is a subcommand of the command, the package `unpack/`.
+The command and `exclave-fetch` carry every step from the repository
+to a wrapped exclave, and only `exclave-fetch` opens a connection.
+
+**The launcher built inside an exclave.**
+`scripts/reproduce EXCLAVE DIR` builds the launcher inside a gcc
+exclave, from a copy of the sources under `DIR`. Only the exclave's
+compiler, binutils and shell are on `PATH`. Nothing of the machine
+takes part, so the file is the same bytes wherever the exclave runs.
+The script then builds the command here, with the pinned Go, from
+that launcher. The toolchain gives the same bytes from the same
+sources anywhere, so the two files follow from the sources and that
+exclave alone.
+
+The launcher's build is free of its checkout's path and of time. The
+one input the machine would supply is its gcc, and the exclave
+supplies that instead. The CentOS 7 row of the kernel matrix builds
+the launcher again inside its copy of the gate's gcc exclave, with no
+Go in the VM, and compares it with the reference machine's (12.1).
+
+The bytes are the same for whoever holds that exclave and for no one
+else. The exclave is made from the archive as it stood, and the
+archive moves on. A release neither ships the exclave nor records the
+package files it held, so a release's launcher is built again only
+from the exclave it was built in.
 
 **A release.** `scripts/release DIR TOOLCHAIN [EXCLAVE...]` builds
 the launcher inside `TOOLCHAIN`, a gcc exclave, and the command from
-it, by `scripts/reproduce`, and puts under `DIR`
-`exclave-ARCH.tar.gz`, `ARCH` the machine's as `uname -m` names it,
-made on x86-64 while aarch64 is experimental (13 item 66), a name
-without a version, so that every release's names are the same: an
-archive of the directory `exclave-ARCH` holding the command and
-`exclave-fetch`, executable as they unpack, since an archive keeps
-the mode a download loses, with `VERSION`, the line `exclave version`
-prints, so that the version is the archive's own, `LICENSE`, exclave's
-own, and `NOTICES`, the licence texts of Go, whose library and
-runtime the commands link, and of the Go modules they link, written at
-the build from the pinned toolchain and module cache, since their BSD
-licences ask a binary distribution to carry them; gzip's, which every
-host's `tar` unpacks, and the same bytes from the same files, names
-sorted, without owners and at the commit's time; each exclave named as
-`NAME.exclave.tar.zst`, zstd's level 19, the same bytes on any number
-of threads (on the Alpine exclave, 6% larger than xz's and unpacked in
-a tenth of its time, 0.19 s against 1.98 s, November 2026), an archive
-that keeps the hard links, sorted
-and without owners, made only after the exclave passes `check` and
-only if it is wrapped with that launcher. With no exclave named the
-release is the commands' archive, which is all a person needs to make
-an exclave of their own (10.1). A release is of a commit and of nothing
-else: `DIR` must be empty, since every file in it is released,
-and a tree with changes its commit does not hold is refused,
-since the build would name itself `-dirty` (6.7); the release test
-and the matrix, which run the recipe on the tree as it stands, say so
-with `EXCLAVE_RELEASE_UNCOMMITTED=1`. A consumer needs nothing of the
-checkout: the archives are unpacked, which gzip's and zstd's own
-checks hold whole; and the release's own `exclave check` compares the
-tree with the hashes file and runs the static check. A release carries
-no signature and no sums file of its own: an archive's check tells a
-damaged file, and that a file is the releaser's is the channel's to
-say, a release page served over HTTPS that gives each file's SHA-256.
-`docs/RELEASE.md` gives the commands, and
-`test/release_test.py`, a step of `scripts/extra`, runs them on a
-release of the gcc exclave and on one of the commands alone, with a
-changed archive failing to unpack, and `NOTICES`
-naming Go and every module `go.mod` requires (17). A release of the
-commands alone is made by two scripts in turn (`docs/RELEASE.md`):
-`scripts/release-prepare N`, on the reference machine, commits
-`VERSION` set to `N`, runs every step of the gate and makes and
-checks the files; `scripts/release-publish N` pushes, waits for the
-workflow with the kernel matrix to pass on that commit, and tags and
-publishes it, with no text of its own beside the files.
+it, by `scripts/reproduce`. It puts two kinds of archive under `DIR`:
+
+- `exclave-ARCH.tar.gz`, where `ARCH` is the machine's as `uname -m`
+  names it. It is made on x86-64 while aarch64 is experimental (13
+  item 66). The name carries no version, so that every release's names
+  are the same. It is an archive of the directory `exclave-ARCH`, which
+  holds:
+  - the command and `exclave-fetch`, executable as they unpack, since
+    an archive keeps the mode a download loses;
+  - `VERSION`, the line `exclave version` prints, so that the version
+    is the archive's own;
+  - `LICENSE`, exclave's own;
+  - `NOTICES`, the licence texts of Go, whose library and runtime the
+    commands link, and of the Go modules they link. The build writes
+    it from the pinned toolchain and module cache, since their BSD
+    licences ask a binary distribution to carry them.
+
+  The archive is gzip's, which every host's `tar` unpacks. It is the
+  same bytes from the same files: names sorted, without owners and at
+  the commit's time.
+- each exclave named, as `NAME.exclave.tar.zst`. It is zstd's level
+  19, the same bytes on any number of threads. On the Alpine exclave it
+  is 6% larger than xz's and unpacks in a tenth of its time, 0.19 s
+  against 1.98 s (November 2026). The archive keeps the hard links, and
+  is sorted and without owners. It is made only after the exclave
+  passes `check`, and only if the exclave is wrapped with that
+  launcher.
+
+With no exclave named, the release is the commands' archive. That is
+all a person needs to make an exclave of their own (10.1).
+
+A release is of a commit and of nothing else. `DIR` must be empty or
+absent, since every file in it is released. A tree with changes its
+commit does not hold is refused, since the build would name itself
+`-dirty` (6.7). The release test and the matrix run the recipe on the
+tree as it stands, and say so with `EXCLAVE_RELEASE_UNCOMMITTED=1`.
+
+A consumer needs nothing of the checkout. The archives are unpacked,
+and gzip's and zstd's own checks hold them whole. The release's own
+`exclave check` compares the tree with the hashes file and runs the
+static check.
+
+A release carries no signature and no sums file of its own. An
+archive's check tells a damaged file. Whether a file is the releaser's
+is the channel's to say: a release page served over HTTPS that gives
+each file's SHA-256.
+
+`docs/RELEASE.md` gives the commands. `test/release_test.py`, a step of
+`scripts/extra`, runs them on a release of the gcc exclave and on one
+of the commands alone (17). It checks that a changed archive fails to
+unpack, and that `NOTICES` names Go and every module `go.mod` requires.
+
+Two scripts in turn make a release of the commands alone
+(`docs/RELEASE.md`):
+
+- `scripts/release-prepare N`, on the reference machine, commits
+  `VERSION` set to `N`, runs every step of the gate, and makes and
+  checks the files;
+- `scripts/release-publish N` pushes, waits for the workflow with the
+  kernel matrix to pass on that commit, then tags and publishes it,
+  with no text of its own beside the files.
 
 
 ## 11. Layers
@@ -4729,29 +4780,50 @@ exclave has no layers. An exclave is one tree, and nothing is unioned
 beneath it at run time.
 
 A record that unioned another exclave's tree beneath this one at `/`,
-or attached it at a prefix, would need a second root in the translator
-(7.4), a rule that the two libcs be equal, relative paths that name
-another exclave's location, and an answer to whether `getdents64`
-merges the two listings, which no choice gets right for every program.
+or attached it at a prefix, would need:
+
+- a second root in the translator (7.4);
+- a rule that the two libcs be equal;
+- relative paths that name another exclave's location;
+- an answer to whether `getdents64` merges the two listings, which no
+  choice gets right for every program.
 
 Composition happens at build time instead, which the unwrapped exclave
-of 10.1 makes easy: unpack two package sets as one, copy one tree into
-another, or copy a sysroot into a data directory (9). The cost is disk space.
+of 10.1 makes easy. A maker unpacks two package sets as one, copies one
+tree into another, or copies a sysroot into a data directory (9). The
+cost is disk space.
 
 ## 12. Portability envelope
 
 | Dimension | Requirement or behaviour |
 |---|---|
-| Kernel | A seccomp filter with `SECCOMP_RET_TRAP` (Linux 3.5), installed with `seccomp(2)` or `prctl(PR_SET_SECCOMP)`. `SECCOMP_RET_KILL_PROCESS` (Linux 4.14) degrades to killing the thread on older kernels. `/proc` mounted. `process_vm_readv` for speed, with a pipe keeping `EFAULT` fidelity where it is refused (7.5.6). `PR_SET_MM_MAP` (3.18, `CONFIG_CHECKPOINT_RESTORE`) and `getrandom` (3.17) for a program's image and break where the kernel's exec puts them, without which they lie where `mmap` and the launcher's exec left them (7.3, 13 item 59). Measured from 3.10 to 7.3 (12.1) |
-| Ubuntu 23.10+ desktops, Docker and CI default profiles, RHEL 7, HPC, hardened kernels | Designed to work: no privilege, user namespace or mount is needed. Docker's default seccomp profile was checked syscall by syscall, and a workload runs under it, twice: as assembled for the running kernel and as Docker installs it before Linux 4.8, where `process_vm_readv` is refused (17) |
+| Kernel | A seccomp filter with `SECCOMP_RET_TRAP` (Linux 3.5), and `/proc` mounted. The list below the table gives what else the launcher uses, and what an older kernel's lack of it costs. Measured from 3.10 to 7.3 (12.1) |
+| Ubuntu 23.10+ desktops, Docker and CI default profiles, RHEL 7, HPC, hardened kernels | Designed to work: no privilege, user namespace or mount is needed. Docker's default seccomp profile was checked syscall by syscall. A workload runs under it twice (17): as assembled for the running kernel, and as Docker installs it before Linux 4.8, where `process_vm_readv` is refused |
 | Read-only media, NFS, FUSE homes | Work: nothing is written |
 | `noexec` media, including a `noexec` `/tmp` in CI | Not supported: neither `execve` nor `mmap(PROT_EXEC)` of a file is allowed there |
-| A policy against memory made executable: systemd's `MemoryDenyWriteExecute=`, SELinux's `deny_execmem` | Works: the syscall page is a page of the launcher's own file, never writable (7.4.2). Under the first, `prctl(PR_SET_MDWE)`, programs start as they do natively (`mem_policy`, 17); under the second, on Fedora 42 with SELinux enforcing, a wrapper, a compile and its output ran and that test passed (November 2026) |
-| Snap-confined terminals, gVisor-based CI, WSL1 | Untested. snapd and gVisor install their own filters; WSL1 has no seccomp |
-| `no_new_privs` | The filter requires it, and it also disables file capabilities and AppArmor transitions on exec: `sudo`, `su`, `pkexec`, `ping` and setcap binaries fail inside an exclave, including when run from build scripts |
-| Media without symlinks or hard links (FAT) | `cp -rL` copies the launcher once per wrapper and replaces symlinks with copies; the copy works, since whether a file is a wrapper is read from the file (7.4.4) |
-| Architectures | x86-64, and aarch64 as experimental (13 item 66), from one source as two launchers (7.1). An exclave runs programs of its launcher's machine only. aarch64 is tested in the emulated matrix rows (12.1), on kernels with 4 KB and with 64 KB pages (Ubuntu's 64k kernel); kernels with 16 KB pages (Asahi's) are untested (13 item 43). Another 64-bit little-endian machine would need the same list: the syscall table, `_start`, the signal frame offsets, a restorer, the relocation type and the CPU check |
+| A policy against memory made executable: systemd's `MemoryDenyWriteExecute=`, SELinux's `deny_execmem` | Works: the syscall page is a page of the launcher's own file, never writable (7.4.2). Under the first, `prctl(PR_SET_MDWE)`, programs start as they do natively (`mem_policy`, 17). Under the second, on Fedora 42 with SELinux enforcing, a wrapper, a compile and its output ran, and that test passed (November 2026) |
+| Snap-confined terminals, gVisor-based CI, WSL1 | Untested. snapd and gVisor install their own filters. WSL1 has no seccomp |
+| `no_new_privs` | The filter requires it. It also disables file capabilities and AppArmor transitions on exec, so `sudo`, `su`, `pkexec`, `ping` and setcap binaries fail inside an exclave, including when run from build scripts |
+| Media without symlinks or hard links (FAT) | `cp -rL` copies the launcher once per wrapper and replaces symlinks with copies. The copy works, since whether a file is a wrapper is read from the file (7.4.4) |
+| Architectures | x86-64, and aarch64 as experimental (13 item 66), from one source as two launchers (7.1). An exclave runs programs of its launcher's machine only. aarch64 is tested natively on GitHub's aarch64 runner and in the emulated matrix rows (12.1), on kernels with 4 KB and with 64 KB pages (Ubuntu's 64k kernel). Kernels with 16 KB pages (Asahi's) are untested (13 item 43). Another 64-bit little-endian machine would need the list given below the table |
 | Overhead | Within noise on a compute-bound compile; a tenth to two fifths more on small compiles; about twice native per `posix_spawn`; 6 to 11 times native on a tight `stat` loop (16) |
+
+On the kernel:
+
+- The launcher installs the filter with `seccomp(2)` or
+  `prctl(PR_SET_SECCOMP)`.
+- `SECCOMP_RET_KILL_PROCESS` (Linux 4.14) degrades to killing the
+  thread on older kernels.
+- `process_vm_readv` gives speed. Where it is refused, a pipe keeps
+  `EFAULT` fidelity (7.5.6).
+- `PR_SET_MM_MAP` (3.18, `CONFIG_CHECKPOINT_RESTORE`) and `getrandom`
+  (3.17) put a program's image and break where the kernel's exec puts
+  them. Without them, the image and break lie where `mmap` and the
+  launcher's exec left them (7.3, 13 item 59).
+
+Another 64-bit little-endian machine would need the same list as
+aarch64: the syscall table, `_start`, the signal frame offsets, a
+restorer, the relocation type and the CPU check.
 
 What remains host-dependent is the same set that static linking leaves:
 the kernel ABI, the CPU level (7.7), and the host's identity files
@@ -4760,21 +4832,25 @@ and directories (8.4).
 ### 12.1 The kernel matrix
 
 `test/matrix.py` runs one gcc exclave, built on the reference machine,
-in a virtual machine of each distribution's own cloud image, with the
-suite's named regressions a kernel can change and every oracle its
-kernel can run; 17 describes the procedure. The rows are chosen so
-that each stands for a host of its own, an old kernel, a kernel either
-side of a version the tests tell answers by, a distribution's
-backports, a musl host, enforcing SELinux or the newest kernel, and no
-two stand for the same. The CentOS 7 row also builds the launcher
-inside its copy of the exclave (`scripts/reproduce`, 10.5) and
-compares its bytes with the reference machine's build, "reproduced"
-in its notes when they are the same; the bytes are the exclave's
-toolchain's, so one host shows it. The oracles' results are
-from the reference machine in October 2026, the 64 KB-page row's in
-November 2026; GitHub's hosted runner, where the suite passes on every
-x86-64 row too, fetches Fedora's newest image, release 44 with kernel
-6.19:
+in a virtual machine of each distribution's own cloud image. It runs
+the suite's named regressions a kernel can change, and every oracle
+the VM's kernel can run. Section 17 describes the procedure.
+
+Each row stands for a host of its own, and no two stand for the same.
+A row stands for an old kernel, a kernel either side of a version the
+tests tell answers by, a distribution's backports, a musl host,
+enforcing SELinux or the newest kernel.
+
+The CentOS 7 row also builds the launcher inside its copy of the
+exclave (`scripts/reproduce`, 10.5). It compares the bytes with the
+reference machine's build, and its notes say "reproduced" when they
+are the same. The bytes are the exclave's toolchain's, so one host
+shows it.
+
+The oracles' results are from the reference machine in October 2026,
+and the 64 KB-page row's from November 2026. GitHub's hosted runner,
+where the suite passes on every x86-64 row too, fetches Fedora's
+newest image, release 44 with kernel 6.19:
 
 | Distribution | Kernel | Oracles | Notes |
 |---|---|---|---|
@@ -4783,31 +4859,31 @@ x86-64 row too, fetches Fedora's newest image, release 44 with kernel
 | Rocky Linux 8 | 4.18 | all pass | |
 | Ubuntu 20.04 | 5.4 | namespace, probe and Docker profile pass; no `openat2` | |
 | Alpine 3.20 | 6.6 | all pass | musl host, busybox userland; the exclave's outputs run inside it only (9) |
-| Fedora 42 | 6.14 | all pass | SELinux enforcing; a btrfs root, where the one-step host check is off (7.4.4) and the walk goes from the root |
+| Fedora 42 | 6.14 | all pass | SELinux enforcing. A btrfs root, where the one-step host check is off (7.4.4) and the walk goes from the root |
 | Ubuntu 26.10 | 7.3 | all pass | glibc 2.44 |
-| Ubuntu 24.04 arm64 | 6.8 | all pass | aarch64: natively on GitHub's aarch64 runner, where the gate runs on a kernel with 4 KB pages (17), and under TCG on the reference machine, `-cpu max`, 4 vCPUs and a translation cache of 256 MB, at about a tenth of native speed; the exclave is made on the reference machine and only run here (10.1) |
-| Ubuntu 24.04 arm64, 64 KB pages | 6.8 (`generic-64k`) | all pass | aarch64 under TCG: the VM installs the 64 KB kernel and reboots into it, and runs when asked (17) |
+| Ubuntu 24.04 arm64 | 6.8 | all pass | aarch64. Natively on GitHub's aarch64 runner, where the gate runs on a kernel with 4 KB pages (17). Under TCG on the reference machine, with `-cpu max`, 4 vCPUs and a translation cache of 256 MB, at about a tenth of native speed. The exclave is made on the reference machine and only run here (10.1) |
+| Ubuntu 24.04 arm64, 64 KB pages | 6.8 (`generic-64k`) | all pass | aarch64 under TCG. The VM installs the 64 KB kernel and reboots into it. The row runs when asked (17) |
 | reference machine | 7.0 | all pass | Ubuntu 24.04, AppArmor |
 
-Every row passes the suite's groups a kernel can change, all but the
-command's own (`test/run.py --kernel`, 17), and every oracle that its
-kernel can run passes; the x86-64 rows pass the same way on GitHub's
-hosted x86-64 runner (17). Three checks outside the suite run
+Every row passes the suite's groups a kernel can change, which are all
+but the command's own (`test/run.py --kernel`, 17). Every oracle that
+the row's kernel can run passes. The x86-64 rows pass the same way on
+GitHub's hosted x86-64 runner (17). Three checks outside the suite run
 natively on each row:
 
-- **The release's recipe.** A release of the commands, made on the
-  reference machine by `scripts/release` (10.5), is taken in the VM
-  as `docs/RELEASE.md` gives it, with the host's own `tar`: the
-  commands' archive unpacked, the commands runnable as they unpack,
-  the release's own `exclave version`, and its `exclave check` of the
-  row's exclave, a program of which then runs. The unpacking, the
-  version, the check and the program pass on every row.
+- **The release's recipe.** The reference machine makes a release of
+  the commands by `scripts/release` (10.5). The VM takes it as
+  `docs/RELEASE.md` gives it, with the host's own `tar`. It unpacks the
+  commands' archive, finds the commands runnable as they unpack, runs
+  the release's own `exclave version`, and runs its `exclave check` of
+  the row's exclave. A program of that exclave then runs. The
+  unpacking, the version, the check and the program pass on every row.
 
 - **`noexec`.** A program built by the exclave's gcc, placed on a
-  `noexec` tmpfs, is refused with status 126, permission denied, by the
-  VM's own shell, by the launcher's positional entry and by an
-  exclave's shell; the launcher asks the kernel for `X_OK` before it
-  loads anything (7.2, 7.4.5).
+  `noexec` tmpfs, is refused with status 126, permission denied. The
+  VM's own shell, the launcher's positional entry and an exclave's
+  shell all refuse it. The launcher asks the kernel for `X_OK` before
+  it loads anything (7.2, 7.4.5).
 - **A sysroot build.** The output of `test/sysroot.py`, a hello program
   linked inside the Ubuntu 24.04 gcc exclave against the CentOS 7
   sysroot (9), runs natively. Measured October 2026, it prints its line
@@ -4816,23 +4892,26 @@ natively on each row:
   records as the musl host's answer rather than a failure.
 
 Hosts differ in ways the matrix exposes, and the rules account for
-each. A host's libc may be unable to load the exclave's outputs, so
-only the run inside is meaningful there (9). A setgid home directory
-makes every extracted directory inherit the bit, so `install -d` on an
-existing directory asks for a `chmod` that the read-only rule refuses,
-exactly as a read-only mount would (8.2). `openat2` may answer `EAGAIN`
-for a `..` under `RESOLVE_IN_ROOT`, which openat2(2) defines as
-"retry", and the resolution oracle retries. Ubuntu 24.04's image denies
-unprivileged user namespaces through AppArmor, as the reference
-machine's plain terminal does, so the matrix lifts that restriction in
-its own VM before the oracles.
+each:
+
+- A host's libc may be unable to load the exclave's outputs, so only
+  the run inside is meaningful there (9).
+- A setgid home directory makes every extracted directory inherit the
+  bit. `install -d` on an existing directory then asks for a `chmod`
+  that the read-only rule refuses, exactly as a read-only mount would
+  (8.2).
+- `openat2` may answer `EAGAIN` for a `..` under `RESOLVE_IN_ROOT`,
+  which openat2(2) defines as "retry". The resolution oracle retries.
+- Ubuntu 24.04's image denies unprivileged user namespaces through
+  AppArmor, as the reference machine's plain terminal does. The matrix
+  lifts that restriction in its own VM before the oracles.
 
 ## 13. Limitations and risks
 
 Each item states a limitation, what happens, why, and the workaround
-where there is one. The numbers are cited from the source and tests,
-and stay fixed, so the items stand in the order they were found; by
-what they concern:
+where there is one. The source and tests cite the items by number, so
+the numbers stay fixed and the items stand in the order they were
+found. By what they concern:
 
 | Concern | Items |
 |---|---|
@@ -4849,29 +4928,35 @@ what they concern:
 1. **gdb sees an exclave's libraries only through the launcher's
    script.** External debugging works once the exclave is in gdb's
    auto-load safe-path (7.6, 13.1). gdb's own `info sharedlibrary`
-   stays empty, and a `dlopen` between two traps is seen at the next
-   `r_brk` call. A program built inside an exclave is debugged with a
-   gdb in the exclave, since the host's gdb runs in the host's world
-   without the exclave's libraries. From inside, breakpoints hit
-   whether gdb is given the program, `gdb PROGRAM`, or runs it through
-   the positional entry by its host path, `gdb --args
-   <exclave>/.exclave/launcher PROGRAM`, as 13.1 gives for the host:
-   gdb reads the launcher at an exec past its start, for a program it
-   was given the launcher's second (7.6), and the carried script loads,
-   which passes the translated calls' `SIGSYS`; gdb prints that exec as
-   the process "executing new program", the launcher. The second exec
-   needs gdb's own start, a `vfork` child's `PTRACE_TRACEME`. With `set
-   exec-wrapper` gdb counts one exec more, the wrapper's, which the
-   second then ends, and the script loads only after the wrapper's first
-   `SIGSYS`; that stop, and every one of a run without the script, the
-   exclave outside the auto-load safe-path, is passed by `handle SIGSYS
-   nostop noprint pass`, on the command line or in `.gdbinit` (item 54
-   for strace and others that start a program by `fork`). From the
-   host, a breakpoint in a musl program hits and one in the exclave's
-   libc does not.
+   stays empty, and gdb sees a `dlopen` between two traps at the next
+   `r_brk` call.
+
+   A program built inside an exclave is debugged with a gdb in the
+   exclave, since the host's gdb runs in the host's world without the
+   exclave's libraries. From inside, breakpoints hit whether gdb is
+   given the program, `gdb PROGRAM`, or runs it through the positional
+   entry by its host path, as 13.1 gives for the host:
+   `gdb --args <exclave>/.exclave/launcher PROGRAM`. gdb reads the
+   launcher at an exec past its start. For a program gdb was given,
+   that exec is the launcher's second (7.6). The carried script then
+   loads, and passes the translated calls' `SIGSYS`. gdb prints that
+   exec as the process "executing new program", the launcher. The
+   second exec needs gdb's own start, a `vfork` child's
+   `PTRACE_TRACEME`.
+
+   With `set exec-wrapper`, gdb counts one exec more, the wrapper's,
+   which the second exec then ends. The script loads only after the
+   wrapper's first `SIGSYS`. `handle SIGSYS nostop noprint pass`, on
+   the command line or in `.gdbinit`, passes that stop. It also passes
+   every stop of a run without the script, when the exclave is outside
+   the auto-load safe-path. Item 54 covers strace and others that start
+   a program by `fork`.
+
+   From the host, a breakpoint in a musl program hits, and one in the
+   exclave's libc does not.
 
 2. **Translated syscalls cost more than native ones.** Every trapped
-   syscall pays for a signal, the handler and its fixed syscalls; an
+   syscall pays for a signal, the handler and its fixed syscalls. An
    untrapped one pays only for the filter. A compile makes several
    times the host's syscalls, so path-heavy work is slower than
    native, while compute-bound work is within noise of it. The
@@ -4888,40 +4973,49 @@ what they concern:
 5. **`io_uring` and `clone3` are refused, and a program's own seccomp
    filter is honoured only in part.** `io_uring_setup` and `clone3`
    answer `ENOSYS` (libcs fall back to `clone`), since either would let
-   a program act past the translator. A program's own filter whose
-   actions are `ALLOW`, `LOG`, `ERRNO`, `KILL_PROCESS` and `KILL_THREAD`
-   is installed for it and judges every call as the kernel would, the
-   translated ones through the judge slot (7.4.2): the sandboxes of
-   `sshd`'s privilege separation, `qemu -sandbox on` and
+   a program act past the translator.
+
+   The launcher's handler installs a program's own filter whose actions
+   are among `ALLOW`, `LOG`, `ERRNO`, `KILL_PROCESS` and `KILL_THREAD`.
+   That filter judges every call as the kernel would, the translated ones
+   through the judge slot (7.4.2). Such filters include the sandboxes
+   of `sshd`'s privilege separation, `qemu -sandbox on`, and
    libseccomp-built `ERRNO` and `KILL` filters generally. Measured on
-   the reference machine with Ubuntu 24.04's packages: `sshd` (OpenSSH
-   9.6), run as the user on a high port, attaches its pre-authentication
-   sandbox and logs a client of the tree's `ssh` in by key, as under
-   `bwrap` on the unwrapped tree; and `qemu-system-x86_64` 8.2 with
-   `-sandbox on` and every deny option installs its filter, which
-   `/proc/<pid>/status` counts beside the launcher's, and runs and quits
-   over QMP. The differences:
+   the reference machine with Ubuntu 24.04's packages:
+   - `sshd` (OpenSSH 9.6), run as the user on a high port, attaches its
+     pre-authentication sandbox. It logs a client of the tree's `ssh`
+     in by key, as under `bwrap` on the unwrapped tree.
+   - `qemu-system-x86_64` 8.2 with `-sandbox on` and every deny option
+     installs its filter, which `/proc/<pid>/status` counts beside the
+     launcher's. It runs, and quits over QMP.
+
+   The differences:
    - **A program's own sandbox inside an exclave confines the program's
      own calls, not an attacker who has gained code execution in it.**
      The syscall page at a fixed address holds `syscall; ret`, and the
-     program's filter lets every call from it through, so code that
-     jumps there escapes the filter as it escapes the translation. An
-     exclave is not a security boundary (3), and anyone who runs a
-     sandboxed daemon in one gives up the containment that sandbox
-     exists for.
-   - Refused with `ENOSYS` at install, visibly: strict mode; the `TRAP`
-     action, whose `SIGSYS` is the launcher's (item 23); `TRACE` and
-     `USER_NOTIF`, which need a supervisor, and the `NEW_LISTENER` and
-     `WAIT_KILLABLE_RECV` flags; a return of A; an `ERRNO` of 4094,
-     the judge's own answer; `LOG` on a kernel before 4.14, which kills
-     on it; a read of the instruction pointer, which a judged call would
-     see as the judge slot's; and a body longer than
-     the room the filter built around it leaves, 4 072 instructions
-     less two per distinct action other than `ALLOW`. So Chromium's and
-     tor's sandboxes, container runtimes and bubblewrap still fail at
-     install, or before it.
+     program's filter lets every call from it through. Code that jumps
+     there escapes the filter as it escapes the translation. An exclave
+     is not a security boundary (3). Anyone who runs a sandboxed daemon
+     in one gives up the containment that sandbox exists for.
+   - The launcher's handler refuses these with `ENOSYS` at install,
+     visibly:
+     - strict mode;
+     - the `TRAP` action, whose `SIGSYS` is the launcher's (item 23);
+     - `TRACE` and `USER_NOTIF`, which need a supervisor, and the
+       `NEW_LISTENER` and `WAIT_KILLABLE_RECV` flags;
+     - a return of A;
+     - an `ERRNO` of 4094, the judge's own answer;
+     - `LOG` on a kernel before 4.14, which kills on it;
+     - a read of the instruction pointer, which a judged call would see
+       as the judge slot's;
+     - a body longer than the room the filter built around it leaves,
+       4 072 instructions less two per distinct action other than
+       `ALLOW`.
+
+     As a result, Chromium's and tor's sandboxes, container runtimes
+     and bubblewrap still fail at install, or before it.
    - `LOG` writes no audit line for a translated call, whose final
-     action is the launcher's trap; a judge call that the program's
+     action is the launcher's trap. A judge call that the program's
      filter refuses under `SECCOMP_FILTER_FLAG_LOG` is logged as the
      original would be.
    - Each filter built around a program's takes 24 instructions and the
@@ -4929,29 +5023,29 @@ what they concern:
    - An install succeeds where natively it would be `EACCES`, without
      `no_new_privs` or `CAP_SYS_ADMIN`, since the launcher set
      `no_new_privs` at the border (item 3).
-   - A `vfork` child's install marks its parent's memory too, which
-     then makes a judge call per trap that answers that no filter
-     refuses: a cost, not a difference.
-   - After an `execve` under the filter, the new launcher's bootstrap,
-     `mmap` and `mremap`, is judged by it, as a native program's first
-     calls would be, so a filter that kills `mmap` kills the new image
-     at its start, and one that refuses `mremap`, which a native
-     program's start does not call, stops a launcher's with its message;
-     the version probe is the prologue's to allow.
+   - A `vfork` child's install marks its parent's memory too. The
+     parent then makes a judge call per trap, whose answer is that no
+     filter refuses the call. This is a cost, not a difference.
+   - After an `execve` under the filter, the filter judges the new
+     launcher's bootstrap, `mmap` and `mremap`, as it would a native
+     program's first calls. A filter that kills `mmap` kills the new
+     image at its start. One that refuses `mremap`, which a native
+     program's start does not call, stops the launcher's start with its
+     message. The version probe is the prologue's to allow.
 
-   Programs that depend on the rest, container runtimes, browsers'
-   sandboxes, `rr`, are out of scope. `strace` inside an exclave works
-   but shows a `SIGSYS` for every translated call. `valgrind`'s memcheck
-   runs, its report the same as the kernel's (17).
+   Programs that depend on the rest are out of scope: container
+   runtimes, browsers' sandboxes and `rr`. `strace` inside an exclave
+   works but shows a `SIGSYS` for every translated call. `valgrind`'s
+   memcheck runs, its report the same as the kernel's (17).
 
 6. **Listings differ from the host's.** A directory listing omits
-   host-owned files inside exclave-owned directories (8.3); a `.real/`
+   host-owned files inside exclave-owned directories (8.3). A `.real/`
    of the tree is listed nowhere inside, though it opens by name.
 
 7. **Host tools are not found by name inside an exclave.** `PATH` is
    the exclave's, and a host program whose libraries are not in the
    exclave does not run. A symlink in the exclave's `/usr/local/bin`
-   fixes the first; copying the libraries into the tree fixes the
+   fixes the first. Copying the libraries into the tree fixes the
    second.
 
 8. **One libc per exclave.** A tree that needs two is two exclaves, or
@@ -4966,10 +5060,10 @@ what they concern:
 10. **Loader-path programs look different from outside.** For built
     outputs and host-path programs, `/proc/<pid>/exe` and
     `/proc/<pid>/maps` read from outside the exclave name the launcher
-    and `.real/` files; read from inside, by the process itself or by
-    another exclave process, `exe` is the program's (7.6), but for the
-    process's tracer, which reads the launcher, and `maps` names
-    `.real/` files still.
+    and `.real/` files. Read from inside, by the process itself or by
+    another exclave process, `exe` is the program's (7.6). The
+    exception is the process's tracer, which reads the launcher. `maps`
+    names `.real/` files from inside too.
 
 11. **`/proc/mounts` shows the host's mounts.** The exclave is not a
     mount. Its read-only answers (8.2) are the kernel's own for every
@@ -4978,85 +5072,95 @@ what they concern:
 
 12. **Executable but unreadable files cannot run.** The loader reads
     what the kernel would only map, and a `#!` line must be read to be
-    followed; the `EACCES` is the kernel's own answer to the read.
-    Executable stacks are honoured as the kernel honours them. An exec
-    from a program that has lowered its hard descriptor limit to the
-    number it holds answers `EMFILE`, since the handler must open the
-    file to read it where the kernel's exec needs no descriptor. A
-    lowered soft limit is raised to the hard one for the launcher's
-    own opens (7.4.5), and a child launcher under a full soft limit of
-    16 or more needs one free descriptor, as a dynamically linked
-    program's loader does natively.
+    followed. The `EACCES` is the kernel's own answer to the read.
+    Executable stacks are honoured as the kernel honours them.
+
+    An exec from a program that has lowered its hard descriptor limit
+    to the number it holds answers `EMFILE`. The handler must open the
+    file to read it, where the kernel's exec needs no descriptor. A
+    lowered soft limit is raised to the hard one for the launcher's own
+    opens (7.4.5). A child launcher under a full soft limit of 16 or
+    more needs one free descriptor, as a dynamically linked program's
+    loader does natively.
 
 13. **A path too long to re-issue answers `ENAMETOOLONG`.** An exclave
     path whose real spelling, the tree's prefix followed by the virtual
     path, would not fit `PATH_MAX` answers `ENAMETOOLONG`, since the
-    re-issued syscall could not name it; it is never cut to a shorter
-    name, which would answer for a different file. A relative path from
-    a working directory so deep that the two together pass `PATH_MAX`
-    answers `ENAMETOOLONG` too, where the kernel, walking relatively,
-    succeeds, because the handler resolves in virtual space and
-    re-issues absolutely. So does an exec from inside of a path within
-    15 bytes of `PATH_MAX`, which the child launcher reads from
-    `EXCLAVE_EXECFN` and `EXCLAVE_EXEC` in its environment (7.4.5).
+    re-issued syscall could not name it. It is never cut to a shorter
+    name, which would answer for a different file.
+
+    A relative path from a working directory so deep that the two
+    together pass `PATH_MAX` answers `ENAMETOOLONG` too, where the
+    kernel, walking relatively, succeeds, because the handler resolves
+    in virtual space and re-issues absolutely. An exec from inside of a
+    path within 15 bytes of `PATH_MAX` answers `ENAMETOOLONG` as well.
+    The child launcher reads that path from `EXCLAVE_EXECFN` and
+    `EXCLAVE_EXEC` in its environment (7.4.5).
 
 14. **A concurrent `chdir` can race a relative path.** If another
     thread changes directory during a relative-path syscall, the
-    syscall can resolve against the older directory, and a rename of
-    an ancestor of the working directory meanwhile can make it fail
-    where the kernel, resolving from the directory itself, would not.
-    A create relative to a working directory that another thread moves
-    back and forth between a host directory and an exclave one answers
-    as one or the other, success or `EROFS`, and never writes the tree
-    (`test/progs/cwd_race.c`). With a thread renaming the
-    working directory's parent back and forth without pause, a share of
-    four threads' million relative lookups fails under the launcher,
-    which varies with the machine's load, and none natively;
-    `scripts/exercise` with `test/progs/cwd_rename.c` measures it in
-    both worlds.
+    syscall can resolve against the older directory. A rename of an
+    ancestor of the working directory meanwhile can make it fail, where
+    the kernel, resolving from the directory itself, would not.
+
+    Another thread may switch the working directory back and forth
+    between a host directory and an exclave one. A create relative to
+    it then answers as one or the other, success or `EROFS`, and never
+    writes the tree (`test/progs/cwd_race.c`).
+
+    Suppose a thread renames the working directory's parent back and
+    forth without pause. Under the launcher, a share of four threads'
+    million relative lookups then fails, and the share varies with the
+    machine's load. Natively none fails. `scripts/exercise` with
+    `test/progs/cwd_rename.c` measures it in both worlds.
+
     A path relative to a descriptor has neither problem: one whose walk
     never touched the exclave is re-issued as given (7.4.3). `..` above
     a working directory that was handed to the host stays in the
     exclave.
 
-15. **Without `process_vm_readv`, copies go through a pipe.** Where it
-    is refused, `EPERM` under a seccomp profile that gates it on a
-    capability as Docker's does before kernel 4.8, every copy from or
-    into program memory goes through a pipe: five syscalls for the
-    first 4 KB page of the source and two for each page after. `EFAULT`
-    is still answered as the kernel would, at the page where the
-    kernel's own copy would fault (7.5.6, `mem_edge`); the cost is the
-    limitation.
+15. **Without `process_vm_readv`, copies go through a pipe.** It is
+    refused, with `EPERM`, under a seccomp profile that gates it on a
+    capability, as Docker's does before kernel 4.8. There every copy
+    from or into program memory goes through a pipe: five syscalls for
+    the first 4 KB page of the source, and two for each page after.
+    `EFAULT` is still answered as the kernel would, at the page where
+    the kernel's own copy would fault (7.5.6, `mem_edge`). The cost is
+    the limitation.
 
 16. **From the host, every executable in an exclave is the launcher.**
     `ldd`, `file`, `debsums`, IDE indexers, antivirus and gdb see the
     same small static binary at every executable path, and the
-    originals in `.real/`. Endpoint security may flag the pattern. A
-    copy of an original that a program inside makes at a host path, as
-    `python3 -m venv --copies` copies `python3.12`, is the original
-    itself: run from outside it is a host program, which reads the
-    tree's executable files as the launcher (the venv's `pip` dies on
-    the standard library's executable `platform.py` with a syntax
-    error), and it runs inside through `.exclave/launcher` (7.2).
+    originals in `.real/`. Endpoint security may flag the pattern.
+
+    A program inside may copy an original to a host path, as
+    `python3 -m venv --copies` copies `python3.12`. The copy is the
+    original itself. Run from outside, it is a host program, which
+    reads the tree's executable files as the launcher. The venv's
+    `pip`, for one, dies on the standard library's executable
+    `platform.py` with a syntax error. The copy runs inside through
+    `.exclave/launcher` (7.2).
 
 17. **Directory-service users are unknown inside without the
     module.** On a host whose users come from LDAP, SSSD or
     `systemd-homed`, `getpwuid` inside an exclave finds them only
-    through the lookup module the host's `nsswitch.conf` names, which a
-    glibc exclave ships from its own distribution: `libnss-sss`,
-    `libnss-systemd` or `libnss-ldapd` on Debian and Ubuntu. The
-    daemons' sockets are the host's (8.4), and `exclave check` names
-    the package a module lacks. Debian's `libnss-systemd` and
-    `libnss-ldapd` depend on the daemons themselves, 38 and 51 packages
-    on Ubuntu 24.04 as `exclave-fetch debs --no-essential` resolves
-    their closures, which `prune` removes again; `libnss-sss` needs
-    only libc. A musl exclave loads no modules and finds the users only
-    where the host runs `nscd`.
+    through the lookup module the host's `nsswitch.conf` names. A
+    glibc exclave ships that module from its own distribution:
+    `libnss-sss`, `libnss-systemd` or `libnss-ldapd` on Debian and
+    Ubuntu. The daemons' sockets are the host's (8.4), and
+    `exclave check` names the package a module lacks.
+
+    Debian's `libnss-systemd` and `libnss-ldapd` depend on the daemons
+    themselves. Their closures are 38 and 51 packages on Ubuntu 24.04,
+    as `exclave-fetch debs --no-essential` resolves them, and `prune`
+    removes them again. `libnss-sss` needs only libc. A musl exclave
+    loads no modules and finds the users only where the host runs
+    `nscd`.
 
 18. **Which identity files and directories are the host's is decided
     at startup.** One the host lacks then is the exclave's for the
-    process's life, even once the host makes it, and one the host
-    removes later is absent inside rather than the exclave's again. Its
+    process's life, even once the host makes it. One the host removes
+    later is absent inside, rather than the exclave's again. Its
     contents and its links are the host's at each call (8.4).
 
 19. **Per-user state under an exclave path has no target.** The tree is
@@ -5066,46 +5170,57 @@ what they concern:
 
 20. **`SIGSYS` is never blocked, whatever a mask says.** The handler
     removes `SIGSYS` from every mask a program sets, since a blocked
-    `SIGSYS` would kill the process at its next trap (7.5.1), so a
-    handler runs with it unblocked whatever its `sa_mask`, and a query
-    of the thread's mask, `sigprocmask(SIG_BLOCK, NULL, &old)`, reports
-    it unblocked. A query of an action, `sigaction(sig, NULL, &old)`,
-    which passes to the kernel, reports the launcher's installation: the
-    stub as the handler, the restorer installed with it (on aarch64,
-    where the program gave none, the launcher's, with `SA_RESTORER`
-    set), and the mask without `SIGSYS` (7.5.7). The stub, called
-    directly, runs the program's handler, so Go's forwarding and a
-    chain of handlers that call the one a query returned work, but a
-    program that compares the handler a query returns with its own sees
-    another. The old action an install replaces reports the handler and
-    the mask as the program wrote them, but for the default or ignored
-    installed with a mask that held `SIGSYS`, and a handler past the 256
-    slots, which no slot keeps. An install of an address among the stubs
-    that is no published slot's is refused with `EINVAL`, where the
-    kernel would install it: a program reaches such an address only by
-    computing it, a query handing out published stubs alone. A handler
-    whose signal lands outside any trap and that blocks `SIGSYS` in its
-    own frame, as a `sigfillset` on `uc_sigmask` does, returns through
-    the program's restorer unseen, and the process is killed at its next
-    trap; one that lands during a trap has `SIGSYS` cleared from what it
-    leaves.
+    `SIGSYS` would kill the process at its next trap (7.5.1). A handler
+    runs with it unblocked whatever its `sa_mask`. A query of the
+    thread's mask, `sigprocmask(SIG_BLOCK, NULL, &old)`, reports it
+    unblocked.
+
+    A query of an action, `sigaction(sig, NULL, &old)`, passes to the
+    kernel and reports the launcher's installation (7.5.7):
+    - the stub as the handler;
+    - the restorer installed with it, which on aarch64, where the
+      program gave none, is the launcher's, with `SA_RESTORER` set;
+    - the mask without `SIGSYS`.
+
+    The stub, called directly, runs the program's handler, so Go's
+    forwarding and a chain of handlers that call the one a query
+    returned work. A program that compares the handler a query returns
+    with its own sees another.
+
+    The old action an install replaces reports the handler and the mask
+    as the program wrote them. There are two exceptions: the default or
+    ignored action installed with a mask that held `SIGSYS`, and a
+    handler past the 256 slots, which no slot keeps. An install of an
+    address among the stubs that is no published slot's is refused with
+    `EINVAL`, where the kernel would install it. A program reaches such
+    an address only by computing it, since a query hands out published
+    stubs alone.
+
+    Take a handler whose signal lands outside any trap and that blocks
+    `SIGSYS` in its own frame, as a `sigfillset` on `uc_sigmask` does.
+    It returns through the program's restorer unseen, and the process
+    is killed at its next trap. A handler whose signal lands during a
+    trap has `SIGSYS` cleared from what it leaves.
 
 21. **Kernels without seccomp filter support cannot run exclaves.**
-    The translator is a seccomp filter; there is no fallback.
+    The translator is a seccomp filter. There is no fallback.
 
 22. **`name_to_handle_at` and parts of `openat2` differ.**
     `name_to_handle_at` answers `ENOSYS` (7.4.3). An `openat2` walk
     that never touches the exclave is the kernel's own, with every
-    `resolve` flag, on the host's real mounts. One that starts in the
-    exclave, enters it, or restarts at the root, which is the tree's,
-    through an absolute path, a link target or `..`, sees two mounts
+    `resolve` flag, on the host's real mounts.
+
+    A walk that touches the exclave does so by starting in it, or by
+    entering it or restarting at the root, the tree's, through an
+    absolute path, a link target or `..`. Such a walk sees two mounts
     under `RESOLVE_NO_XDEV`, the exclave and the host, and not the
     host's own mount boundaries (7.4.3). `RESOLVE_CACHED` is dropped
-    where the kernel would look the path up. A scoped `..` under
-    `RESOLVE_IN_ROOT` or `RESOLVE_BENEATH` never answers `EAGAIN`,
-    which the kernel returns when a rename or a mount
-    anywhere on the system raced its walk (`handle_dots` in
-    `fs/namei.c`): the launcher walks in user space and sees no such
+    where the kernel would look the path up.
+
+    A scoped `..` under `RESOLVE_IN_ROOT` or `RESOLVE_BENEATH` never
+    answers `EAGAIN`. The kernel returns `EAGAIN` when a rename or a
+    mount anywhere on the system raced its walk (`handle_dots` in
+    `fs/namei.c`). The launcher walks in user space and sees no such
     race, so a program that retries gets the retry's answer at once.
 
 23. **A program's own `SIGSYS` handler is never installed.** The
@@ -5113,26 +5228,28 @@ what they concern:
     must receive every trap (7.5.2).
 
 24. **The syscall page's address, `0x7fe00000`, must be free.** The
-    launcher maps its syscall page there in every process; a program
+    launcher maps its syscall page there in every process. A program
     whose image covers it cannot run in an exclave, and the loader dies
     naming the segment it could not map. Images start low and grow
-    upward, so only an image of almost 2 GB reaches it, a
+    upward, so only an image of almost 2 GB reaches it. That is a
     small-code-model program with nearly 2 GB of static data, or one
     linked there on purpose. A Go aarch64 program linked from `0x10000`
     runs, and the `low_image` test runs a C program laid out the same
     way on every exclave kind.
-    A break that starts below the page grows only up to it: a program
+
+    A break that starts below the page grows only up to it. A program
     linked at a low address, as one built without `-pie` is at
     `0x400000`, has 2 016 MB of break, grown in 16 MB steps and
-    untouched (November 2026, the reference machine), where natively
-    it has the address space up to its libraries. The loader keeps
-    such a break within 32 MB of its image, not the kernel's 1 GB, so
-    that the room does not vary with the draw (7.3). At the page `brk`
-    answers `ENOMEM`: glibc's and musl's `malloc` then take memory from
-    `mmap`, as they do natively when the break meets a mapping, and a
-    program that takes its memory from the break alone is out of
-    memory. A position-independent program's break lies far above the
-    page.
+    untouched (November 2026, the reference machine). Natively it has
+    the address space up to its libraries. The loader keeps such a
+    break within 32 MB of its image, not the kernel's 1 GB, so that the
+    room does not vary with the draw (7.3).
+
+    At the page, `brk` answers `ENOMEM`. glibc's and musl's `malloc`
+    then take memory from `mmap`, as they do natively when the break
+    meets a mapping. A program that takes its memory from the break
+    alone is out of memory. A position-independent program's break
+    lies far above the page.
 
 25. **A program run from a descriptor with no path cannot re-open
     itself.** `fexecve` of a `memfd` or of an unlinked file runs on the
@@ -5153,134 +5270,158 @@ what they concern:
     are the only known shape, and none has been seen.
 
 28. **`/proc/<pid>/exe` of a wrapped script names its interpreter**, as
-    natively; the original's path in `.real/` never appears. Another
+    natively. The original's path in `.real/` never appears. Another
     process reading the link resolves a relative `#!` interpreter from
-    its own working directory, where the kernel's answer is the
-    interpreter as the script's exec resolved it and does not depend on
-    the reader: a reader elsewhere may get a path that does not exist,
-    or the script itself where the name does not resolve. A relative
-    `#!` line is rare.
+    its own working directory. The kernel's answer is the interpreter
+    as the script's exec resolved it, and does not depend on the
+    reader. A reader elsewhere may get a path that does not exist, or
+    the script itself where the name does not resolve. A relative `#!`
+    line is rare.
 
 29. **A write-open without `O_TRUNC` of an exclave file another
     process is executing answers `EROFS`.** The kernel would answer
-    `ETXTBSY` first; the handler refuses the write by its read-only rule
-    (8.2) without opening the file, so it never learns that the file is
-    running (17 items 1 and 7). With `O_TRUNC` the kernel answers
-    `EROFS` as well. The loader-path program's own process gets
-    `ETXTBSY` (7.4.3), after the permission, `EACCES` where the file's
-    mode forbids the access, and ahead of any read-only answer, so an
-    `O_TRUNC` open or a `truncate` of its own file on an exclave path,
-    such as a `.real/` original run directly, answers `ETXTBSY` where
-    the kernel would answer `EROFS`.
+    `ETXTBSY` first. The handler refuses the write by its read-only
+    rule (8.2) without opening the file, so it never learns that the
+    file is running (17 items 1 and 7). With `O_TRUNC` the kernel
+    answers `EROFS` as well.
+
+    The loader-path program's own process gets `ETXTBSY` (7.4.3). That
+    answer comes after the permission check, `EACCES` where the file's
+    mode forbids the access, and ahead of any read-only answer. As a
+    result, an `O_TRUNC` open or a `truncate` of the process's own file
+    on an exclave path answers `ETXTBSY` where the kernel would answer
+    `EROFS`. A `.real/` original run directly is one such file.
 
 30. **Small alternate signal stacks overflow.** The handler runs on
-    whatever stack the trap lands on, and needs the kernel's frame
-    (`AT_MINSIGSTKSZ`, 3 376 bytes on the reference machine, whose
-    glibc 2.39 reports 13 504 for `sysconf(_SC_MINSIGSTKSZ)`, the CPU's
+    whatever stack the trap lands on. It needs room for the kernel's
+    frame, which `AT_MINSIGSTKSZ` bounds (3 376 bytes on the reference
+    machine), plus its own 3 KB budget (7.5.4). That machine's glibc
+    2.39 reports 13 504 for `sysconf(_SC_MINSIGSTKSZ)`, the CPU's
     largest XSAVE area whether or not the kernel enables every part of
-    it) plus its own
-    3 KB budget (7.5.4). Rust's 8 KB stack is enough; a stack of exactly
+    it. Rust's 8 KB stack is enough. A stack of exactly
     `MINSIGSTKSZ` is not. `adversarial` runs the deepest paths on
-    Rust's layout, a guard page below, on every row of the matrix: on
-    the reference machine they pass on 5 KB and fail on 4.4 KB. The
-    install of a handler is itself a trap (7.5.7), which lands on an
-    alternate stack once one is armed: on x86-64 it takes 672 bytes
-    beyond the kernel's frame, 3 624 bytes of the stack on the
-    reference machine, whose frame is 2 952, so a handler that does
-    nothing passes on a 4 KB stack there with 472 bytes to spare and
-    is killed where the kernel's frame is that much larger;
+    Rust's layout, a guard page below, on every row of the matrix. On
+    the reference machine they pass on 5 KB and fail on 4.4 KB.
+
+    The install of a handler is itself a trap (7.5.7), which lands on
+    an alternate stack once one is armed. On x86-64 it takes 672 bytes
+    beyond the kernel's frame. On the reference machine, where the
+    frame the kernel writes is 2 952 bytes, that is 3 624 bytes of the
+    stack. A handler that does nothing passes on a 4 KB stack there
+    with 472 bytes to spare, and is killed where the kernel's frame is
+    that much larger.
     `alternate_stacks` judges such a stack by the frame of the machine
-    it runs on, `AT_MINSIGSTKSZ`. A
-    handler on the alternate stack that traps adds the kernel's frame
-    a second time, its own, and a program's handler whose signal lands
-    during a trap adds the kernel's frame, the presented frame and its
-    block, 1 152 bytes on x86-64 and 4 800 on aarch64, whose presented
-    frame holds the 4 KB of floating-point records whole, and the
-    trampoline's C below them, 208 and 320 bytes (7.5.7): `test/progs/sigstack.c` passes on 8 KB and
-    is killed on 6 KB on the reference machine, where the kernel alone
-    passes on `MINSIGSTKSZ`. An overrun that lands in mapped memory
-    below the alternate stack, not a guard page, is no fault: a signal
-    delivered there is placed at the stack's top again, over the frame
-    in use, and the program can loop rather than die, as `sigstack.c`
-    did on musl, whose `raise` traps around its `tkill`, on a stack of
-    `MINSIGSTKSZ` at the top of a page. A `clone(CLONE_VM)` child's own
-    stack is held to the same, since a thread has no alternate stack
-    until it arms one: a child trapping on 8 KB passes and on 4 KB is
-    killed, where the kernel needs no user stack for a syscall
-    (`test/progs/clones.c`). Before 5.16 that death takes the whole
-    program: the kernel's core dump of a process killed every process
-    sharing its memory (`fs/coredump.c`, `zap_threads`), each ending
-    with the child's signal, so on the matrix's 5.15 and older rows a
-    `clone(CLONE_VM)` child's overflow ends the program that made it.
-    musl's least thread stack, its `PTHREAD_STACK_MIN` of 2 KB, is such
-    a stack: a thread made with it that traps is killed, and its program
-    with it, where glibc's least, 16 KB, passes.
+    it runs on, `AT_MINSIGSTKSZ`.
+
+    A handler on the alternate stack that traps adds the kernel's frame
+    a second time, its own. A program's handler whose signal lands
+    during a trap adds three things (7.5.7):
+    - the kernel's frame;
+    - the presented frame and its block, 1 152 bytes on x86-64 and
+      4 800 on aarch64, whose presented frame holds the 4 KB of
+      floating-point records whole;
+    - the trampoline's C below them, 208 and 320 bytes.
+
+    On the reference machine `test/progs/sigstack.c` passes on 8 KB and
+    is killed on 6 KB, where the kernel alone passes on `MINSIGSTKSZ`.
+
+    An overrun that lands in mapped memory below the alternate stack,
+    rather than in a guard page, is no fault. A signal delivered there
+    is placed at the stack's top again, over the frame in use, and the
+    program can loop rather than die. `sigstack.c` did so on musl,
+    whose `raise` traps around its `tkill`, on a stack of `MINSIGSTKSZ`
+    at the top of a page.
+
+    A `clone(CLONE_VM)` child's own stack is held to the same, since a
+    thread has no alternate stack until it arms one. A child trapping
+    on 8 KB passes, and on 4 KB is killed, where the kernel needs no
+    user stack for a syscall (`test/progs/clones.c`). Before 5.16 that
+    death takes the whole program. The kernel's core dump of a process
+    killed every process sharing its memory, each ending with the
+    child's signal (`fs/coredump.c`, `zap_threads`). On the matrix's
+    5.15 and older rows, a `clone(CLONE_VM)` child's overflow therefore
+    ends the program that made it. musl's least thread stack, its
+    `PTHREAD_STACK_MIN` of 2 KB, is such a stack. A thread made with it
+    that traps is killed, and its program with it. glibc's least,
+    16 KB, passes.
 
 31. **Some paths inside structures are not translated.** A datagram
     destination in `sendto`, `sendmsg` or `sendmmsg` reaches the kernel
-    as written: the filter cannot see the address family, and trapping
+    as written. The filter cannot see the address family, and trapping
     every datagram send would tax every UDP program for a case no
     program has been seen to use. The visibility rule makes the
     untranslated path right for `/tmp`, `/run` and `/var/run` and wrong
-    for a socket under an exclave path. `bpf` object pins, `quotactl`
-    and `swapon` are likewise untranslated (`test/syscalls.py` lists
-    them); `fsconfig` is refused with the rest of the mount API. `bind`
-    and `connect` translate their `sockaddr_un` (7.4.3) with three
-    visible differences: `getsockname` on a host socket whose real path
-    passes `sun_path`'s 107 bytes answers `/proc/self/fd/N/NAME`; one
-    bound by a name whose walk touched the exclave, a relative name from
-    a working directory in the tree, a path through a host symlink or
-    through a magic link, answers the resolved real path rather than the
-    name as given, since that is what the handler bound; and a socket
-    file in the tree bound by a listener outside the exclave answers
-    `ECONNREFUSED`.
+    for a socket under an exclave path.
+
+    `bpf` object pins, `quotactl` and `swapon` are likewise
+    untranslated (`test/syscalls.py` lists them). `fsconfig` is refused
+    with the rest of the mount API.
+
+    `bind` and `connect` translate their `sockaddr_un` (7.4.3), with
+    three visible differences:
+    - `getsockname` on a host socket whose real path passes
+      `sun_path`'s 107 bytes answers `/proc/self/fd/N/NAME`.
+    - `getsockname` on one bound by a name whose walk touched the
+      exclave answers the resolved real path rather than the name as
+      given, since that is what the handler bound. Such a name is a
+      relative name from a working directory in the tree, or a path
+      through a host symlink or through a magic link.
+    - A socket file in the tree bound by a listener outside the exclave
+      answers `ECONNREFUSED`.
 
 32. **The tool trusts its input files, and the fetchers trust their
     keys.** The tool records its inputs' hashes and checks nothing
     about their origin, which it cannot know. `fetch debs`,
-    `fetch apks` and `fetch rpms` verify every download against
-    its index's digest and the index against the archive's signature
-    (10): the `InRelease` file's, the `APKINDEX`'s, and every rpm's own,
-    with `repomd.xml`'s where the repository signs it. The keys are
-    the ones the fetchers carry for Ubuntu, Debian and Alpine, the
-    files those distributions' own keyring packages ship, or the ones
-    given, and never fetched; a key given is trusted as given, so a
-    wrong key file is trusted as a right one would be, the carried
-    keys are as old as the build that carries them, and the fetchers
-    consult neither a key's expiry nor its revocation, as `gpgv` does
-    not; `scripts/inputs` pins each rpm key it gives by its
-    hash. A repository that
-    does not sign `repomd.xml`, as Fedora's do not, leaves which
-    versions it offers to the mirror, every package still verified.
-    Alpine signs its indexes with RSA over SHA-1, so an Alpine index is
-    held to a weaker digest than the others. Nothing of a package runs
-    on the host: `unpack` writes the cache the tree's `ldconfig` would
-    write (10.1) and the static check reads the loader's directories
-    from its file (10.3), so what a package's programs do, they do
-    inside an exclave.
+    `fetch apks` and `fetch rpms` verify every download against its
+    index's digest, and the index against the archive's signature
+    (10). That signature is the `InRelease` file's, the `APKINDEX`'s,
+    or every rpm's own, with `repomd.xml`'s where the repository signs
+    it.
+
+    The keys are the ones the fetchers carry for Ubuntu, Debian and
+    Alpine, the files those distributions' own keyring packages ship,
+    or the ones given. The fetchers never fetch a key. A key given is
+    trusted as given, so a wrong key file is trusted as a right one
+    would be. `scripts/inputs` pins each rpm key it gives by its hash.
+    The carried keys are as old as the build that carries them. The
+    fetchers consult neither a key's expiry nor its revocation, as
+    `gpgv` does not.
+
+    A repository that does not sign `repomd.xml`, as Fedora's do not,
+    leaves to the mirror which versions it offers, though every package
+    is still verified. Alpine signs its indexes with RSA over SHA-1, so
+    an Alpine index is held to a weaker digest than the others.
+
+    Nothing of a package runs on the host. `unpack` writes the cache
+    the tree's `ldconfig` would write (10.1), and the static check
+    reads the loader's directories from its file (10.3). What a
+    package's programs do, they do inside an exclave.
 
 33. **The launcher's tables are fixed in size** (8.1). A manifest or a
     tree beyond them is refused, by `exclave wrap` before it is made
     and by the launcher at startup.
 
 34. **`EXCLAVE_LOG` writes a path's bytes from `0x80` up as they
-    are**: control bytes are escaped (6.2), but a name that is not
-    UTF-8 reads as the bytes it is, and a terminal in an 8-bit mode
-    may take some of them as controls. A trailing
-    slash, or an empty, `.` or `..` component, in an `own`, `host` or
-    `data` path is refused by both the tool's and the launcher's
-    manifest parser, since the visibility rule matches a path by its
-    one spelling and would silently match nothing else.
+    are.** Control bytes are escaped (6.2), but a name that is not
+    UTF-8 reads as the bytes it is. A terminal in an 8-bit mode may
+    take some of them as controls.
+
+    Both the tool's and the launcher's manifest parser refuse a
+    trailing slash, or an empty, `.` or `..` component, in an `own`,
+    `host` or `data` path. The visibility rule matches a path by its
+    one spelling, and would silently match nothing else.
 
 35. **The locale and the shell are the exclave's, and the time zone is
-    the host's whatever `TZ` says outside**: `C.UTF-8` and `/bin/sh`,
-    not the user's, and the zone of the host's `/etc/localtime` (6.2,
-    8.4). Messages are in English, collation is by code point, and a
-    `TZ` set outside is dropped, since the zone it names needs data
-    under `/usr/share/zoneinfo` that the exclave may lack; a program
+    the host's whatever `TZ` says outside.** They are `C.UTF-8` and
+    `/bin/sh`, not the user's, and the zone of the host's
+    `/etc/localtime` (6.2, 8.4). Messages are in English, and
+    collation is by code point.
+
+    A `TZ` set outside is dropped, since the zone it names needs data
+    under `/usr/share/zoneinfo` that the exclave may lack. A program
     inside may set it for its children, with the data in the tree. An
     exclave that wants another locale or shell ships the data and a
-    wrapper script; one that wants a fixed zone takes `/etc/localtime`
+    wrapper script. One that wants a fixed zone takes `/etc/localtime`
     back with `own` and ships the zone there.
 
 36. **What still varies under a reproducible build.** The launcher does
