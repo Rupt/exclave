@@ -87,6 +87,15 @@ const (
 	TagObsoleteVersion   = 1115
 	TagPayloadCompressor = 1125
 	TagPosttrans         = 1152
+
+	// the signed header's payload digest and its algorithm, and the signature header's tags: a
+	// signature over the header alone (RSA, DSA) and over header and payload (PGP, GPG)
+	TagPayloadDigest     = 5092
+	TagPayloadDigestAlgo = 5093
+	SigTagDSA            = 267
+	SigTagRSA            = 268
+	SigTagPGP            = 1002
+	SigTagGPG            = 1005
 )
 
 // RPMSENSE_LESS, GREATER and EQUAL, in the order their spelling joins them; RPMSENSE_RPMLIB

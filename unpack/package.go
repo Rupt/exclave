@@ -64,16 +64,14 @@ func safeRel(name string) (string, error) {
 	return strings.Join(parts, "/"), nil
 }
 
-// readers are the formats, by name.
-var readers = map[string]reader.Reader{"deb": deb.Reader, "apk": apk.Reader, "rpm": rpm.Reader}
-
-// packageFormat returns a package file's format, by its name: "apk", "rpm", or else "deb".
-func packageFormat(p string) string {
+// packageFormat returns a package file's format, by its name, "apk", "rpm", or else "deb", and its
+// reader.
+func packageFormat(p string) (string, reader.Reader) {
 	switch path.Ext(p) {
 	case ".apk":
-		return "apk"
+		return "apk", apk.Reader
 	case ".rpm":
-		return "rpm"
+		return "rpm", rpm.Reader
 	}
-	return "deb"
+	return "deb", deb.Reader
 }

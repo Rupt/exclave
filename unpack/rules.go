@@ -1291,24 +1291,29 @@ func synthesise(rootPath string, packages []*Package, log logger) error {
 // texNote is the note for what TeX's triggers would have built.
 const texNote = "TeX's file index and formats are not generated (mktexlsr, fmtutil); exclave caches makes them"
 
+// fontNote, gioNote and pixbufNote are the notes several patterns share.
+const (
+	fontNote   = "font caches are not built (/var/cache/fontconfig); exclave caches builds them"
+	gioNote    = "GIO's module cache is not generated (giomodule.cache); exclave caches makes it"
+	pixbufNote = "gdk-pixbuf's loader cache is not generated (loaders.cache); exclave caches makes it"
+)
+
 var interests = [][2]string{
 	{"/usr/lib/python3*", "Python bytecode: __pycache__ is not generated, so Python compiles each module on import; " +
 		"exclave caches makes it"},
 	{"/usr/share/glib-2.0/schemas", "GSettings schemas are not compiled (gschemas.compiled); " +
 		"exclave caches compiles them"},
 	{"/usr/share/mime*", "the MIME database is not built (mime.cache and the index files); exclave caches builds it"},
-	{"/usr/share/fonts*", "font caches are not built (/var/cache/fontconfig); exclave caches builds them"},
-	{"/etc/fonts*", "font caches are not built (/var/cache/fontconfig); exclave caches builds them"},
-	{"/usr/share/texmf/fonts", "font caches are not built (/var/cache/fontconfig); exclave caches builds them"},
-	{"/usr/share/ghostscript/fonts", "font caches are not built (/var/cache/fontconfig); exclave caches builds them"},
+	{"/usr/share/fonts*", fontNote},
+	{"/etc/fonts*", fontNote},
+	{"/usr/share/texmf/fonts", fontNote},
+	{"/usr/share/ghostscript/fonts", fontNote},
 	{"/usr/share/icons*", "icon caches are not built (icon-theme.cache); exclave caches builds them"},
 	{"/usr/share/applications", "the desktop database is not built (mimeinfo.cache); exclave caches builds it"},
-	{"/usr/lib/*/gio/modules", "GIO's module cache is not generated (giomodule.cache); exclave caches makes it"},
-	{"/usr/lib/gio/modules", "GIO's module cache is not generated (giomodule.cache); exclave caches makes it"},
-	{"/usr/lib/*/gdk-pixbuf-2.0*", "gdk-pixbuf's loader cache is not generated (loaders.cache); " +
-		"exclave caches makes it"},
-	{"/usr/lib/gdk-pixbuf-2.0*", "gdk-pixbuf's loader cache is not generated (loaders.cache); " +
-		"exclave caches makes it"},
+	{"/usr/lib/*/gio/modules", gioNote},
+	{"/usr/lib/gio/modules", gioNote},
+	{"/usr/lib/*/gdk-pixbuf-2.0*", pixbufNote},
+	{"/usr/lib/gdk-pixbuf-2.0*", pixbufNote},
 	{"/usr/share/texmf*", texNote},
 	{"/usr/share/texlive*", texNote},
 	{"texmf-format", texNote},
@@ -1337,9 +1342,11 @@ var interests = [][2]string{
 	{"/usr/lib/*/pkgconfig", ""},
 }
 
-// notes is what the packages' trigger interests say the tree lacks, one line each.
-func notes(packages []*Package) ([]string, error) {
+// notes is what the packages' trigger interests say the tree lacks, one line each, and whether
+// exclave caches makes any of it, as its note then says.
+func notes(packages []*Package) ([]string, bool, error) {
 	var out []string
+	caches := false
 	for _, pkg := range packages {
 		for _, path := range pkg.Reader.Interests(pkg.Fields, pkg.Scripts) {
 			what := "a cache or index its trigger would have built; the tree lacks it"
@@ -1351,8 +1358,9 @@ func notes(packages []*Package) ([]string, error) {
 			}
 			if what != "" {
 				out = append(out, fmt.Sprintf("note: %s triggers on %s: %s", pkg.Name, path, what))
+				caches = caches || strings.Contains(what, "exclave caches")
 			}
 		}
 	}
-	return out, nil
+	return out, caches, nil
 }

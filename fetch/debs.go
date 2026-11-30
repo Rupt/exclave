@@ -295,7 +295,7 @@ func (r *debRepo) resolve(wanted []string, essential bool, choose map[string]str
 			continue
 		}
 		selected[st["Package"]] = st
-		for _, field := range []string{"Pre-Depends", "Depends"} {
+		for _, field := range deb.DependsFields {
 			groups, err := deb.ParseDeps(st[field])
 			if err != nil {
 				return nil, err

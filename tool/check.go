@@ -761,7 +761,7 @@ func cmdCheck(args []string) int {
 	l := launcherOf(ex)
 	root, hashes := pathJoin(ex, format.TreeDir), pathJoin(ex, format.HashesFile)
 	ls := listTree(root) // the tree is read five times over and not changed: listed once
-	problems := append(append(wrapperProblems(ex, data, ls), locatedLinks(ex, ls)...), shortcutProblems(ex)...)
+	problems := structuralProblems(ex, data, ls)
 	ls.walkFiles(root, func(real, v string, st *unix.Stat_t) {
 		if !isReg(st) || st.Mode&0o111 == 0 || underAny(v, data) || isWrapper(real, st, &l) {
 			return
@@ -808,4 +808,10 @@ func cmdCheck(args []string) int {
 		}
 	}
 	return rc
+}
+
+// structuralProblems are what wrap refuses and check reports alike in an exclave's layout: the
+// wrappers and originals, the links whose targets lie elsewhere, and the shortcuts (10.3).
+func structuralProblems(ex string, data []string, ls *listing) []string {
+	return append(append(wrapperProblems(ex, data, ls), locatedLinks(ex, ls)...), shortcutProblems(ex)...)
 }

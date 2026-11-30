@@ -73,13 +73,13 @@ func unpack(out string, paths []string, log logger) error {
 	}
 	formats := map[string]bool{}
 	for _, p := range paths {
-		formats[packageFormat(p)] = true
+		kind, _ := packageFormat(p)
+		formats[kind] = true
 	}
 	if len(formats) > 1 {
 		return refuse("the package files mix formats %s: one format per exclave", pylist(keys(formats)))
 	}
-	kind := packageFormat(paths[0])
-	rd := readers[kind]
+	kind, rd := packageFormat(paths[0])
 	var packages []*Package
 	seen := map[string]string{}
 	for _, p := range paths {
@@ -126,14 +126,14 @@ func unpack(out string, paths []string, log logger) error {
 		if err := synthesise(rootPath, packages, log); err != nil {
 			return err
 		}
-		lines, err := notes(packages)
+		lines, generated, err := notes(packages)
 		if err != nil {
 			return err
 		}
 		for _, line := range lines {
 			log(line)
-			caches = caches || strings.Contains(line, "exclave caches")
 		}
+		caches = caches || generated
 		if err := stripVolatile(rootPath); err != nil {
 			return err
 		}

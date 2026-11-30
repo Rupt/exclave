@@ -522,8 +522,8 @@ func (r *rpmRepo) verifyPackage(name string, data []byte) error {
 		return verifyErrorf("the header runs past the end of the file")
 	}
 	payload := data[parts.Payload:]
-	headerSig := sigValue(parts.Signature, 268, 267)
-	wholeSig := sigValue(parts.Signature, 1002, 1005)
+	headerSig := sigValue(parts.Signature, rpm.SigTagRSA, rpm.SigTagDSA)
+	wholeSig := sigValue(parts.Signature, rpm.SigTagPGP, rpm.SigTagGPG)
 	if headerSig != nil {
 		if err := r.keyring.detached(parts.HeaderBytes, headerSig); err != nil {
 			return err
@@ -535,11 +535,12 @@ func (r *rpmRepo) verifyPackage(name string, data []byte) error {
 	if headerSig == nil {
 		return verifyErrorf("the package carries no signature")
 	}
-	digests, ok := parts.Header[5092]
+	digests, ok := parts.Header[rpm.TagPayloadDigest]
 	if !ok || len(digests.Strs) == 0 {
 		return verifyErrorf("the signed header records no payload digest, and no signature covers the payload")
 	}
-	if algo, ok := parts.Header.Int(5093); ok && algo != 8 { // PGPHASHALGO_SHA256, the one rpm writes
+	// PGPHASHALGO_SHA256, the one rpm writes
+	if algo, ok := parts.Header.Int(rpm.TagPayloadDigestAlgo); ok && algo != 8 {
 		return verifyErrorf("the payload digest uses algorithm %d, not SHA-256", algo)
 	}
 	if sha256hex(payload) != digests.Strs[0] {

@@ -19,6 +19,10 @@ import (
 	"exclave/unpack/reader"
 )
 
+// DependsFields are the fields whose packages a package needs installed, in the order apt reads
+// them; the fetcher's closure and unpack's report both follow them.
+var DependsFields = []string{"Pre-Depends", "Depends"}
+
 // Format is the reader of .deb files.
 type Format struct{}
 

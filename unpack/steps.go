@@ -24,6 +24,7 @@ import (
 	"lukechampine.com/blake3"
 
 	"exclave/tool/format"
+	"exclave/unpack/deb"
 	"exclave/unpack/reader"
 	"exclave/unpack/root"
 )
@@ -559,7 +560,7 @@ func dependencyReport(packages []*Package, rd reader.Reader, rootPath string) ([
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
 	var out []string
 	for _, p := range sorted {
-		for _, field := range []string{"Pre-Depends", "Depends"} {
+		for _, field := range deb.DependsFields {
 			groups, err := rd.ParseDeps(p.Fields[field])
 			if err != nil {
 				return nil, err
