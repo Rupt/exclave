@@ -40,8 +40,8 @@ def exec_modes(ctx: Ctx) -> None:
     for mode in ("fexecve", "fexecve_opath", "seccomp"):
         rc, out, err = inside(ctx, p, [mode])
         expect(rc == 0, f"{mode}: rc={rc} {out!r} {err!r}")
-    # an original's descriptor is mapped back to its wrapper (7.4.5): the shell runs as a wrapper,
-    # whose environment as the kernel holds it has no EXCLAVE_EXEC, which the loader path's has
+    # an original's descriptor maps back to its wrapper (7.4.5). The shell runs as a wrapper, so the
+    # kernel's copy of its environment has no EXCLAVE_EXEC, which the loader path's has.
     payload = "/" + os.path.relpath(ctx.payload("sh"), ctx.root)
     rc, out, err = inside(
         ctx,
@@ -55,9 +55,10 @@ def exec_modes(ctx: Ctx) -> None:
         ],
     )
     expect(out == "0\n", f"fexecve of {payload} runs its wrapper: {out!r} {err!r}")
-    # the persona an exec keeps (begin_new_exec clears only PER_CLEAR_ON_SETID, on a setid exec):
-    # ADDR_NO_RANDOMIZE on the loader path, where two runs then place the program alike, and
-    # through a wrapper; PER_LINUX32's machine as the kernel reports it natively
+    # the persona an exec keeps. begin_new_exec clears only PER_CLEAR_ON_SETID, on a setid exec.
+    # - ADDR_NO_RANDOMIZE on the loader path, where two runs then place the program alike;
+    # - ADDR_NO_RANDOMIZE through a wrapper;
+    # - PER_LINUX32's machine, as the kernel reports it natively.
     runs = [
         inside(ctx, p, ["personality", "0x40000", "/proc/self/exe", "persona"]) for _ in range(2)
     ]
@@ -113,8 +114,8 @@ def exec_modes(ctx: Ctx) -> None:
         env=ctx.env,
     )
     expect(rc == 0, f"execvp past non-executable: rc={rc} {err!r}")
-    # files executable for others but not for this user, and a plain data file, are refused as the
-    # kernel refuses them
+    # a file executable for others but not for this user is refused as the kernel refuses it, and
+    # so is a plain data file
     perm = os.path.join(ctx.work, "perm")
     os.makedirs(perm, exist_ok=True)
     victims = []
@@ -182,10 +183,11 @@ def scripts(ctx: Ctx) -> None:
 def script_argv0_as_given(ctx: Ctx) -> None:
     """7.4.5: a script's interpreter gets the script path as the caller spelt it.
 
-    The launcher passes it as the kernel does: for a host script run inside by a relative path, and
-    through the positional entry; a wrapped script run from outside by a relative path likewise, and
-    a wrapped script exec'd from inside, since the handler carries the spelling to the wrapper it
-    execs.
+    The launcher passes it as the kernel does, for:
+    - a host script run inside by a relative path, and through the positional entry;
+    - a wrapped script run from outside by a relative path;
+    - a wrapped script exec'd from inside, since the handler carries the spelling to the wrapper
+      it execs.
     """
     d = os.path.join(ctx.work, "argv0")
     os.makedirs(d, exist_ok=True)
@@ -228,11 +230,11 @@ def script_argv0_as_given(ctx: Ctx) -> None:
 def wrapped_script_from_outside(ctx: Ctx) -> None:
     """A wrapped script run from outside gets a virtual path as $0 (13 item 39).
 
-    Its own, by a host symlink to it or a relative spelling; through a link in the tree, by the
-    link's tree path, a relative spelling, a host symlink to the link or the positional entry, the
-    link's virtual path: the launcher's rule (13 item 39), whose last component is the name the
-    kernel gives a script reached by a link, on which postgresql-common's pg_wrapper, behind
-    /usr/bin/psql and the rest, dispatches.
+    Run by a host symlink to it or by a relative spelling, it gets its own. Run through a link in
+    the tree, it gets the link's virtual path, by the link's tree path, a relative spelling, a host
+    symlink to the link or the positional entry. That is the launcher's rule (13 item 39). Its last
+    component is the name the kernel gives a script reached by a link. postgresql-common's
+    pg_wrapper, behind /usr/bin/psql and the rest, dispatches on that name.
     """
     link = os.path.join(ctx.work, f"shortcut-{os.getpid()}")
     os.symlink(os.path.join(ctx.root, "usr", "bin", "exclave-test-script2"), link)
@@ -276,11 +278,14 @@ def wrapped_script_from_outside(ctx: Ctx) -> None:
 def inherited_identity_dropped(ctx: Ctx) -> None:
     """7.4.5: an exec from inside drops every inherited copy of the launcher's own variables.
 
-    It drops them before it adds its own, so the program's environment as the kernel holds it
-    (/proc/PID/environ, 13 item 46) has one EXCLAVE_EXECFN and one EXCLAVE_COMM, the handler's,
-    EXCLAVE_EXEC only on the loader path, and one EXCLAVE_CWD, the run's working directory (8.1
-    rule 4). The batch of 16-byte heads is what sees EXCLAVE_EXECFN=; with 12 an inherited copy
-    would survive beside the handler's.
+    It drops them before it adds its own. The program's environment as the kernel holds it
+    (/proc/PID/environ, 13 item 46) then has:
+    - one EXCLAVE_EXECFN and one EXCLAVE_COMM, the handler's;
+    - EXCLAVE_EXEC only on the loader path;
+    - one EXCLAVE_CWD, the run's working directory (8.1 rule 4).
+
+    The batch of 16-byte heads is what sees EXCLAVE_EXECFN=. With 12, an inherited copy would
+    survive beside the handler's.
     """
     sh = ctx.vbin("sh")
     original = os.path.join(
@@ -356,10 +361,10 @@ def shebang_buffer_rules(ctx: Ctx) -> None:
     """A #! line is read as the kernel's load_script reads it, from its 256-byte buffer.
 
     With no newline in the buffer, an interpreter path that runs past the first 255 bytes is
-    ENOEXEC, never a shorter path; an argument may be cut, and trailing blanks go. A newline in the
-    256th byte still ends the line, and only a space or a tab is a blank, so a CR stays in the name.
-    The interpreter must be executable, as any file an exec runs. Both the handler's exec and the
-    launcher's own entry hold.
+    ENOEXEC, never a shorter path. An argument may be cut, and trailing blanks go. A newline in the
+    256th byte still ends the line. Only a space or a tab is a blank, so a CR stays in the name. The
+    interpreter must be executable, as any file an exec runs. The handler's exec and the launcher's
+    own entry both hold to these rules.
     """
     exe = os.path.join(ctx.progs, "exec")
     noexec = os.path.join(ctx.work, "shebang-interp644")
@@ -394,7 +399,7 @@ def shebang_buffer_rules(ctx: Ctx) -> None:
 def executable_stack(ctx: Ctx) -> str | None:
     """7.4.5: a program whose PT_GNU_STACK asks for an executable stack runs inside.
 
-    It is built by the exclave's gcc.
+    The exclave's gcc builds it.
     """
     if not os.path.exists(os.path.join(ctx.progs, "execstack")):
         skip(f"{ctx.gcc} has no nested functions: no trampoline program")
@@ -407,8 +412,8 @@ def executable_stack(ctx: Ctx) -> str | None:
 def exec_vectors(ctx: Ctx) -> None:
     """7.5.6 for argument vectors: NULL is empty, a bad pointer is EFAULT.
 
-    For a wrapper, a host ELF and a host script; a NULL argv reaches the program and the script's
-    interpreter as the kernel makes it.
+    The cases run for a wrapper, a host ELF and a host script. A NULL argv reaches the program and
+    the script's interpreter as the kernel makes it.
     """
     p = os.path.join(ctx.progs, "exec")
     hs = os.path.join(ctx.work, "vec-script.sh")
@@ -417,11 +422,10 @@ def exec_vectors(ctx: Ctx) -> None:
     tree.make_executable(hs)
     rc, out, err = inside(ctx, p, ["vectors", ctx.vbin("true"), p, hs], timeout=60)
     expect(rc == 0 and "FAIL" not in out, out + err)
-    # a NULL argv reaches the program as this kernel makes it, one empty string since 5.18 and in
-    # the stable trees that took the change, none before (fs/exec.c), which only a run on the
-    # kernel tells, and a script's interpreter is given the script's path: the native run of the
-    # same cases is the expectation, by a static build of the program, since the host's libc is
-    # not the tree's
+    # a NULL argv reaches the program as this kernel makes it (fs/exec.c): one empty string since
+    # 5.18 and in the stable trees that took the change, none before. Only a run on the kernel tells
+    # which. A script's interpreter is given the script's path. The native run of the same cases is
+    # the expectation, by a static build of the program, since the host's libc is not the tree's.
     ps = os.path.join(ctx.work, "vec-exec-static")
     gcc = wrapper(ctx, ctx.gcc)
     src = os.path.join(ctx.work, "src", "exec.c")
@@ -450,11 +454,14 @@ def exec_vectors(ctx: Ctx) -> None:
 def memfd_exec_permission(ctx: Ctx) -> None:
     """7.4.5, 13 item 25: exec of a memfd, the kernel's exec permission before the header.
 
-    A memfd sealed against execution (MFD_NOEXEC_SEAL) is EACCES whatever it holds, an executable
-    one runs the ELF copied into it and refuses an empty one with ENOEXEC; a memfd made with no
-    flag is the host's vm.memfd_noexec to decide, and the last line prints the host's facts.
-    Measured under bwrap on 7.0, where the launcher agrees; Ubuntu 26.10's 7.3 refuses the plain
-    memfd where the launcher does not (the probe's open defect).
+    - A memfd sealed against execution (MFD_NOEXEC_SEAL) is EACCES whatever it holds.
+    - An executable one runs the ELF copied into it, and refuses an empty one with ENOEXEC.
+    - A memfd made with no flag is the host's vm.memfd_noexec to decide. The last line prints the
+      host's facts.
+
+    Measured under bwrap on 7.0, where the launcher agrees. On Ubuntu 26.10 an AppArmor profile
+    confines bwrap's child and refuses every exec of a memfd (tree.memfd_exec_under_bwrap). The
+    launcher answers there as the kernel does natively.
     """
     rc, out, err = inside(ctx, os.path.join(ctx.progs, "memfd_exec"))
     expect(rc == 0 and not kernel_answers.memfd_exec_wrong(out), out + err)
@@ -465,10 +472,10 @@ def another_process_exe_link(ctx: Ctx) -> None:
     """7.6, 13 item 10: another exclave process's /proc/<pid>/exe names the program it runs.
 
     A loader-path process is the launcher exec'd by its own path, so the kernel's link names the
-    launcher; a forked child reading, stating, opening or running its parent's link, by the pid
-    or through a descriptor on the parent's /proc/self, reaches the program the parent runs, the
-    one its EXCLAVE_EXEC names (13 item 46), as the kernel's link does natively. Measured under
-    bwrap; the launcher once named itself, and running the link ran it without a program.
+    launcher. A forked child reads, stats, opens or runs its parent's link, by the pid or through a
+    descriptor on the parent's /proc/self. Each reaches the program the parent runs, the one its
+    EXCLAVE_EXEC names (13 item 46), as the kernel's link does natively. Measured under bwrap. The
+    launcher once named itself, and running the link ran it without a program.
     """
     bad = exerciser_wrong(ctx, "exe_link")
     expect(not bad, "; ".join(bad))
@@ -478,8 +485,8 @@ def another_process_exe_link(ctx: Ctx) -> None:
 def another_process_exe_relative_interpreter(ctx: Ctx) -> None:
     """7.6: another process's exe link, where it runs a wrapped script with a relative interpreter.
 
-    The reader resolves the script's #! interpreter to name what the process runs; from a working
-    directory where it resolves, the answer is the interpreter, the kernel's; from one where its
+    The reader resolves the script's #! interpreter to name what the process runs. From a working
+    directory where it resolves, the answer is the interpreter, the kernel's. From one where its
     walk fails, the answer is the script's virtual path, never what the walk left behind.
     """
     ex2 = os.path.join(ctx.work, f"exe-relinterp-{os.getpid()}.exclave")
@@ -533,15 +540,19 @@ def another_process_exe_relative_interpreter(ctx: Ctx) -> None:
 def exec_identity(ctx: Ctx) -> None:
     """7.4.5, 7.6: the identity a program exec'd from inside gets, as the kernel gives it.
 
-    comm and AT_EXECFN from the path the program was exec'd by, not from argv[0]; a script's $0,
-    AT_EXECFN and comm spelt /dev/fd/N/name relative to a descriptor and /dev/fd/N through one, comm
-    then the name of the file finally run, an ELF's own and a script's interpreter's (the kernel
-    takes it from the file it loads when the name was empty, comm_from_dentry in fs/exec.c since
-    6.12, which the handler answers on every kernel), for a wrapped script of the tree too, whose
-    interpreter the child launcher resolves; a close-on-exec script descriptor refused with ENOENT
-    before anything runs; a header the loader cannot load, of the 32-bit class or another machine,
-    ENOEXEC and a loader the exclave lacks ENOENT from execve itself, rather than a child that dies
-    after a successful exec. The kernel under bwrap measured these answers (test/exercise.py).
+    - comm and AT_EXECFN come from the path the program was exec'd by, not from argv[0].
+    - A script's $0 and AT_EXECFN are spelt /dev/fd/N/name relative to a descriptor, and
+      /dev/fd/N through one. comm follows the first spelling.
+    - Through a descriptor, comm is the name of the file finally run: an ELF's own, a script's
+      interpreter's. That holds for a wrapped script of the tree too, whose interpreter the child
+      launcher resolves. The kernel takes the name from the file it loads when the name was empty
+      (comm_from_dentry in fs/exec.c, since 6.12), and the handler answers so on every kernel.
+    - A close-on-exec script descriptor is refused with ENOENT before anything runs.
+    - execve itself answers ENOEXEC for a header the loader cannot load, of the 32-bit class or
+      another machine, and ENOENT for a loader the exclave lacks, rather than a child that dies
+      after a successful exec.
+
+    The kernel under bwrap measured these answers (test/exercise.py).
     """
     d = os.path.join(ctx.work, "identhost")
     shutil.rmtree(d, ignore_errors=True)
@@ -581,9 +592,9 @@ def exec_identity(ctx: Ctx) -> None:
 def fexec(ctx: Ctx) -> None:
     """13 item 25, 7.4.5: exec of a descriptor that has no path.
 
-    A memfd holding an ELF and an unlinked file run on the loader path through the child launcher,
-    which names the program by its descriptor and answers the link's text for /proc/self/exe as the
-    kernel does; a script in a memfd or an unlinked file reaches its interpreter as /dev/fd/N, and a
+    A memfd holding an ELF and an unlinked file run on the loader path through the child launcher.
+    It names the program by its descriptor and answers the link's text for /proc/self/exe as the
+    kernel does. A script in a memfd or an unlinked file reaches its interpreter as /dev/fd/N. A
     close-on-exec script is ENOENT, as natively. The kernel under bwrap measured these answers.
     """
     d = os.path.join(ctx.work, "fexechost")
@@ -617,14 +628,19 @@ def fexec(ctx: Ctx) -> None:
 def exec_script(ctx: Ctx) -> None:
     """7.4.5: what execve makes of a #! line and of a file that is no program, as the kernel does.
 
-    Lines of 127, 128, 255 and 256 bytes with and without a newline, blanks, an argument with
-    spaces, a NUL in the line, an empty interpreter, "#!" alone, chains of three to six (the sixth
-    ELOOP), an interpreter that is a wrapper of the tree, a symlink, a directory, a FIFO or absent,
-    a script through a descriptor opened O_PATH, O_RDONLY and O_CLOEXEC, relative to a directory
-    descriptor and through a symlink, and execve of a directory, a FIFO, a socket, /dev/null, an
-    empty file, a file of one byte and files without an execute bit; an executable but unreadable
-    file is EACCES, the launcher's own answer (13 item 12). The kernel under bwrap measured these
-    answers (test/kernel_answers.py, checked again by the namespace oracle).
+    The cases:
+    - lines of 127, 128, 255 and 256 bytes, with and without a newline;
+    - blanks, an argument with spaces, a NUL in the line, an empty interpreter, "#!" alone;
+    - chains of three to six, the sixth ELOOP;
+    - an interpreter that is a wrapper of the tree, a symlink, a directory, a FIFO or absent;
+    - a script through a descriptor opened O_PATH, O_RDONLY and O_CLOEXEC, relative to a directory
+      descriptor and through a symlink;
+    - execve of a directory, a FIFO, a socket, /dev/null, an empty file, a file of one byte and
+      files without an execute bit.
+
+    An executable but unreadable file is EACCES, the launcher's own answer (13 item 12). The kernel
+    under bwrap measured these answers (test/kernel_answers.py, checked again by the namespace
+    oracle).
     """
     bad = exerciser_wrong(ctx, "exec_script")
     expect(not bad, "; ".join(bad))
@@ -634,19 +650,22 @@ def exec_script(ctx: Ctx) -> None:
 def exec_elf(ctx: Ctx) -> None:
     """7.3, 7.4.5: an ELF image is judged as load_elf_binary judges it.
 
-    Before the kernel's point of no return, execve itself answers: ENOEXEC for a type, a machine or
-    program headers it cannot load (the class byte is not read: the machine decides), for an
-    interpreter path without its NUL, empty, of zero size or longer than PATH_MAX, EIO for one the
-    file does not hold whole, and for the interpreter the first PT_INTERP names, its own open's
-    error, ENOENT or EACCES, EIO for a header it does not hold whole and ELIBBAD for one that is not
-    this machine's ELF. Past it the kernel kills the new image with SIGSEGV, and so does the
-    loader, naming what it could not map: no PT_LOAD, overlapping segments, more file than memory
-    in a segment, an address and an offset that differ within a page, a segment
-    at address zero; a bss segment is given memory at its page whatever its offset, as the kernel
-    gives it (elf_load, 6.7). An ET_EXEC interpreter the kernel loads; one that is not the
-    exclave's own file the child launcher refuses by name (7.3). Static, static-pie and
-    fixed-address programs the tree's compiler builds run. The kernel under bwrap measured these
-    answers.
+    Before the kernel's point of no return, execve itself answers:
+    - ENOEXEC for a type, a machine or program headers it cannot load. The class byte is not read,
+      since the machine decides.
+    - ENOEXEC for an interpreter path without its NUL, empty, of zero size or longer than
+      PATH_MAX, and EIO for one the file does not hold whole.
+    - For the interpreter the first PT_INTERP names, its own open's error (ENOENT or EACCES), EIO
+      for a header it does not hold whole, and ELIBBAD for one that is not this machine's ELF.
+
+    Past that point the kernel kills the new image with SIGSEGV. So does the loader, naming what it
+    could not map: no PT_LOAD, overlapping segments, more file than memory in a segment, an address
+    and an offset that differ within a page, a segment at address zero. A bss segment is given
+    memory at its page whatever its offset, as the kernel gives it (elf_load, 6.7).
+
+    The kernel loads an ET_EXEC interpreter. The child launcher refuses by name one that is not the
+    exclave's own file (7.3). Static, static-pie and fixed-address programs the tree's compiler
+    builds run. The kernel under bwrap measured these answers.
     """
     bad = exerciser_wrong(ctx, "exec_elf")
     expect(not bad, "; ".join(bad))
@@ -656,16 +675,22 @@ def exec_elf(ctx: Ctx) -> None:
 def exec_auxv(ctx: Ctx) -> str | None:
     """7.3: the initial stack and the auxiliary vector are the kernel's, from the entry and an exec.
 
-    Every AT_ entry against the program's own header, entry and loader, AT_RANDOM fresh at each
-    exec, the vectors and strings placed as create_elf_tables places them, the program's
-    environment strings contiguous after its arguments with the launcher's own variables after
-    them, cmdline and comm the program's, a setuid and a setgid copy (no_new_privs: AT_SECURE 0),
-    and the descriptors an exec'd static program finds open under soft limits of 3, 4 and 8
-    lowered below its open descriptors, which the launcher borrows against; the kernel's record of
-    the image in /proc/self/stat, its code and its first stack pointer the program's where the
-    kernel takes the record from the loader (7.3), the launcher's where it does not; 13 item 50 for
-    the environment's end there and item 12 for a hard limit of 3. The kernel under bwrap measured
-    these answers.
+    The cases:
+    - every AT_ entry, against the program's own header, entry and loader;
+    - AT_RANDOM fresh at each exec;
+    - the vectors and strings placed as create_elf_tables places them;
+    - the program's environment strings contiguous after its arguments, with the launcher's own
+      variables after them;
+    - cmdline and comm the program's;
+    - a setuid and a setgid copy (no_new_privs: AT_SECURE 0);
+    - the descriptors an exec'd static program finds open under soft limits of 3, 4 and 8, lowered
+      below its open descriptors, which the launcher borrows against;
+    - the kernel's record of the image in /proc/self/stat, with its code and its first stack
+      pointer: the program's where the kernel takes the record from the loader (7.3), the
+      launcher's where it does not.
+
+    13 item 50 covers the environment's end in that record, and 13 item 12 a hard limit of 3. The
+    kernel under bwrap measured these answers.
     """
     static_libc = tree.has_static_libc(ctx.root)
     bad = exerciser_wrong(ctx, "exec_auxv")
@@ -677,11 +702,17 @@ def exec_auxv(ctx: Ctx) -> str | None:
 def exec_state(ctx: Ctx) -> None:
     """7.4.5: what a process keeps and loses across an exec is what the kernel keeps and loses.
 
-    The signal mask, ignored dispositions and pending signals kept, handlers and the alternate
-    stack reset, interval timers kept and a POSIX timer gone, the umask, the working directory,
-    nice, the affinity and the prctl settings exec keeps and clears, comm set anew, and an exec by
-    a second thread, with the thread's own mask and pending signals and the process's; SIGSYS is
-    the launcher's (7.5.1, 13 item 23). The kernel under bwrap measured these answers.
+    The cases:
+    - the signal mask, ignored dispositions and pending signals kept;
+    - handlers and the alternate stack reset;
+    - interval timers kept and a POSIX timer gone;
+    - the umask, the working directory, nice, the affinity, and the prctl settings exec keeps and
+      clears;
+    - comm set anew;
+    - an exec by a second thread, with the thread's own mask and pending signals and the
+      process's.
+
+    SIGSYS is the launcher's (7.5.1, 13 item 23). The kernel under bwrap measured these answers.
     """
     bad = exerciser_wrong(ctx, "exec_state")
     expect(not bad, "; ".join(bad))
@@ -691,18 +722,25 @@ def exec_state(ctx: Ctx) -> None:
 def mem_layout(ctx: Ctx) -> None:
     """7.3: a program's memory lies where the kernel's exec puts it and grows as the kernel lets it.
 
-    The break lies above the image, within 1 GB of its end, and grows a [heap] the program's; the
-    image lies below its loader and the stack, with [vdso] and [vvar]; the kernel's record of the
-    image, /proc/self/stat's data and break, is the program's; /proc/self/exe and AT_EXECFN open the
-    program's own file; two runs place it apart, and one without randomization places it at the
-    kernel's own base with the break at its end; and an exec under RLIMIT_AS of 16 MB and
-    RLIMIT_DATA of 1 MB runs, since the launcher maps its tables as they fill rather than in its
-    image (7.3). On a kernel that takes no record of an image from a process the launcher places
-    nothing, and what it places is not judged there (13 item 59). 128 KB of RLIMIT_DATA is less
-    than the launcher's image charges, so the kernel kills its exec (13 item 60), the launcher's
-    variables take room from the argument area (13 item 61), and the kernel's copy of the auxiliary
-    vector, /proc/self/auxv and PR_GET_AUXV, is the launcher's (13 item 62). The kernel under
-    bwrap measured these answers.
+    The cases:
+    - the break lies above the image, within 1 GB of its end, and grows a [heap] the program's;
+    - the image lies below its loader and the stack, with [vdso] and [vvar];
+    - the kernel's record of the image, /proc/self/stat's data and break, is the program's;
+    - /proc/self/exe and AT_EXECFN open the program's own file;
+    - two runs place it apart, and one without randomization places it at the kernel's own base
+      with the break at its end;
+    - an exec under RLIMIT_AS of 16 MB and RLIMIT_DATA of 1 MB runs, since the launcher maps its
+      tables as they fill rather than in its image (7.3).
+
+    On a kernel that takes no record of an image from a process, the launcher places nothing, and
+    what it places is not judged there (13 item 59). The limitations:
+    - 128 KB of RLIMIT_DATA is less than the launcher's image charges, so the kernel kills its exec
+      (13 item 60);
+    - the launcher's variables take room from the argument area (13 item 61);
+    - the kernel's copy of the auxiliary vector, /proc/self/auxv and PR_GET_AUXV, is the
+      launcher's (13 item 62).
+
+    The kernel under bwrap measured these answers.
     """
     bad = exerciser_wrong(ctx, "mem_layout")
     expect(not bad, "; ".join(bad))
@@ -715,11 +753,11 @@ def mem_policy(ctx: Ctx) -> None:
     Under prctl(PR_SET_MDWE), which systemd's MemoryDenyWriteExecute sets and execve inherits, the
     kernel refuses a mapping both writable and executable and an mprotect that makes a page
     executable. The launcher's syscall page is a page of its own file's text moved into place,
-    never writable, so a program and a shell that runs one start under the policy as they do
-    natively, a handler runs, and what the policy refuses the process itself is refused inside as
-    outside. The launcher once wrote the page and made it executable, and every program run under
-    the policy died of SIGSEGV with no message. The kernel under bwrap measured these answers; one
-    without the policy refuses nothing.
+    never writable. A program and a shell that runs one then start under the policy as they do
+    natively. A handler runs, and what the policy refuses the process itself is refused inside
+    as outside. The launcher once wrote the page and made it executable, and every program run
+    under the policy died of SIGSEGV with no message. The kernel under bwrap measured these
+    answers. A kernel without the policy refuses nothing.
     """
     bad = exerciser_wrong(ctx, "mem_policy")
     expect(not bad, "; ".join(bad))
@@ -728,8 +766,8 @@ def mem_policy(ctx: Ctx) -> None:
 def refusing(name: str, first: int | None, err: int) -> Callable[[], None]:
     """A function a child runs before its exec: a seccomp filter that answers err to one call.
 
-    The call is the syscall named name, prctl, getrandom or process_vm_readv, with first as its
-    first argument where one is given; every other call is allowed. The filter stays around
+    The call is the syscall named name (prctl, getrandom or process_vm_readv), with first as its
+    first argument where one is given. Every other call is allowed. The filter stays around
     whatever the child execs, as a container's profile stays around a launcher.
     """
     number = machines.nr(name)
@@ -739,7 +777,7 @@ def refusing(name: str, first: int | None, err: int) -> Callable[[], None]:
     tests = [(4, machines.HERE.audit), (0, number)] + ([(16, first)] if first is not None else [])
     prog = b""
     for i, (at, value) in enumerate(tests):
-        # on a mismatch, past the tests that remain and the refusal, to the allow
+        # on a mismatch, jump past the tests that remain and the refusal, to the allow
         prog += struct.pack("HBBI", ld, 0, 0, at)
         prog += struct.pack("HBBI", jeq, 0, 2 * (len(tests) - 1 - i) + 1, value)
     prog += struct.pack("HBBI", ret, 0, 0, 0x00050000 | err)  # SECCOMP_RET_ERRNO
@@ -766,12 +804,13 @@ def layout_without_the_record(ctx: Ctx) -> None:
     """7.3, 13 item 59: a program runs where mmap puts it when the kernel takes no record of it.
 
     A seccomp filter around the launcher answers EPERM to prctl(PR_SET_MM), as a kernel built
-    without PR_SET_MM_MAP answers it, and in a second run ENOSYS to getrandom, as a kernel before
-    3.17 does. The loader then gives up the place it reserved two thirds up the address space, or
-    reserves none, maps the image where mmap puts it and leaves the break where the kernel put the
-    launcher's, and the program runs as it did before the loader placed anything: the break grows a
-    [heap], the exec under lowered limits runs, two runs lie apart. mem_layout says the kernel has
-    neither, so what the loader places is not judged and its every other answer is.
+    without PR_SET_MM_MAP answers it. In a second run it answers ENOSYS to getrandom, as a kernel
+    before 3.17 does. The loader then gives up the place it reserved two thirds up the address
+    space, or reserves none. It maps the image where mmap puts it and leaves the break where the
+    kernel put the launcher's. The program runs as it did before the loader placed anything: the
+    break grows a [heap], the exec under lowered limits runs, and two runs lie apart. mem_layout
+    says the kernel has neither, so what the loader places is not judged, and its every other
+    answer is.
     """
     prog = os.path.join(ctx.progs, "mem_layout")
     for name, first, err in (("prctl", 35, errno.EPERM), ("getrandom", None, errno.ENOSYS)):
@@ -791,15 +830,19 @@ def mem_edge(ctx: Ctx) -> None:
     """7.5.6, 13 item 15: what ends where its mapping does is read as the kernel reads it.
 
     test/progs/mem_edge.c gives calls a path, an attribute's name, an argument vector, an
-    environment vector and a variable whose last byte is the last of a mapping, and a buffer that
-    ends there: the kernel reads a string to its NUL and a vector to its NULL, so each call answers
-    as anywhere else, where the handler reads a window past them, 256 bytes of a path and a page
-    of a vector. Twice: with process_vm_readv, which gives what it could read, and with it refused
-    by a seccomp filter around the launcher, as Docker's profile refuses it before kernel 4.8,
-    where the copy goes through a pipe, which gives nothing of a write that faults partway, so the
-    copy steps by the source's pages. A program's vectors lie within a page of its stack's end in
-    some starts when its environment is small, where a copy that took the window whole or not at
-    all answered its exec EFAULT. The kernel under bwrap measured the answers.
+    environment vector and a variable whose last byte is the last of a mapping. It also gives a
+    buffer that ends there. The kernel reads a string to its NUL and a vector to its NULL, so each
+    call answers as anywhere else. The handler reads a window past them: 256 bytes of a path and a
+    page of a vector.
+
+    The test runs twice. The first run copies with process_vm_readv, which gives what it could
+    read. In the second a seccomp filter around the launcher refuses it, as Docker's profile does
+    before kernel 4.8. The copy then goes through a pipe, which gives nothing of a write that
+    faults partway, so the copy steps by the source's pages.
+
+    When its environment is small, a program's vectors lie within a page of its stack's end in some
+    starts. There a copy that took the window whole or not at all answered its exec EFAULT. The
+    kernel under bwrap measured the answers.
     """
     bad = exerciser_wrong(ctx, "mem_edge")
     expect(not bad, "; ".join(bad))
@@ -826,15 +869,19 @@ def mem_edge(ctx: Ctx) -> None:
 def fd_procs(ctx: Ctx) -> None:
     """7.4.3, 7.4.5, 7.5.4: descriptors and processes are the kernel's around trapped calls.
 
-    A program starts with the kernel's descriptors and a trapped open returns the lowest free
-    number, in a hole, at a soft limit's edge (the last number, then EMFILE, with the limit kept),
-    after close_range with and without CLOSE_RANGE_UNSHARE and CLOEXEC and after dup2 onto every
-    low number; another process's fd, cwd and task links read virtual; a clone(CLONE_VM) child's
-    chdir leaves its parent's directory alone and a CLONE_FS child's and a thread's move it;
-    posix_spawn's chdir and open actions act in the child alone; a tree descriptor passed by
-    SCM_RIGHTS or taken by pidfd_getfd is the tree's; wait statuses and sessions of children that
-    exec'd wrappers, and the first open of a program exec'd with 0, 1 and 2 closed, are the
-    kernel's. The kernel under bwrap measured these answers.
+    - A program starts with the kernel's descriptors.
+    - A trapped open returns the lowest free number: in a hole, at a soft limit's edge (the last
+      number, then EMFILE, with the limit kept), after close_range with and without
+      CLOSE_RANGE_UNSHARE and CLOEXEC, and after dup2 onto every low number.
+    - Another process's fd, cwd and task links read virtual.
+    - A clone(CLONE_VM) child's chdir leaves its parent's directory alone. A CLONE_FS child's and a
+      thread's move it.
+    - posix_spawn's chdir and open actions act in the child alone.
+    - A tree descriptor passed by SCM_RIGHTS or taken by pidfd_getfd is the tree's.
+    - Wait statuses and sessions of children that exec'd wrappers are the kernel's, and so is the
+      first open of a program exec'd with 0, 1 and 2 closed.
+
+    The kernel under bwrap measured these answers.
     """
     bad = exerciser_wrong(ctx, "fd_procs")
     expect(not bad, "; ".join(bad))
@@ -844,10 +891,9 @@ def fd_procs(ctx: Ctx) -> None:
 def low_image(ctx: Ctx) -> None:
     """13 item 24: a program whose image starts at 0x10000 runs in an exclave.
 
-    A program whose image starts at 0x10000 and reaches past 0x3f0000, as Go's aarch64 linker lays
-    one out, runs in an exclave; at 0x3f0000, the syscall page's former address that 13 item 24
-    records, such a program died unmapped. Built here by the exclave's compiler -no-pie from that
-    address, so every exclave kind and both architectures run it.
+    Its image reaches past 0x3f0000, as Go's aarch64 linker lays one out. The exclave's compiler
+    builds it here, -no-pie from 0x10000, so every exclave kind and both architectures run it
+    (13 item 24).
     """
     exe = os.path.join(ctx.work, "low_image")
     rc, out, err = run(
@@ -875,9 +921,10 @@ def low_image(ctx: Ctx) -> None:
 def data_directory(ctx: Ctx) -> None:
     """6.2, 7.3, 7.4.5: nothing under a data directory runs: a program, a loader or an interpreter.
 
-    A program there is EACCES from inside and 126 through the entry; a program whose PT_INTERP names
-    a loader there is refused by name with 127 before anything runs, from inside and through the
-    entry; a script whose #! names an interpreter there is EACCES, as the interpreter itself is.
+    - A program there is EACCES from inside and 126 through the entry.
+    - A program whose PT_INTERP names a loader there is refused by name with 127 before anything
+      runs, from inside and through the entry.
+    - A script whose #! names an interpreter there is EACCES, as the interpreter itself is.
     """
     dp = os.path.join(ctx.work, "data-dir.exclave")
     copy_exclave(ctx.mini, dp)

@@ -2,11 +2,14 @@
 
     test/affected_test.py
 
-A change to what a built program is made from reaches the steps whose drivers run that program, a
-launcher source reaches every step and the VMs, a document reaches none, and a path nothing names
-reaches every step. The steps scripts/gate runs are the ones test/affected.py lists, which is
-where the gate takes their names from. Prints one line per case; the exit status is the number
-that fail.
+Cases:
+- A change to what a built program is made from reaches the steps whose drivers run that program.
+- A launcher source reaches every step and the VMs.
+- A document reaches none.
+- A path nothing names reaches every step.
+
+The steps scripts/gate runs are the ones test/affected.py lists, which is where the gate takes
+their names from. Prints one line per case. The exit status is the number that fail.
 """
 
 import os
@@ -28,7 +31,7 @@ CASES: tuple[tuple[str, frozenset[str], frozenset[str]], ...] = (
 
 
 def gate_steps() -> set[str]:
-    """The steps scripts/gate runs when a change reaches them, by its `has NAME` tests."""
+    """Return the steps scripts/gate runs when a change reaches them, by its `has NAME` tests."""
     with open(os.path.join(affected.REPO, "scripts", "gate"), encoding="utf-8") as f:
         steps = {str(s) for s in re.findall(r"\bhas (\w+)(?: &&|; then)", f.read())}
     return steps - {"every", "matrix"}

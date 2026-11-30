@@ -24,10 +24,10 @@ PATH_MAX = 4096
 def isolation(ctx: Ctx) -> str | None:
     """8.1: a compile under strace names no path of the exclave's to the kernel untranslated.
 
-    Every syscall strace counts as taking a file name is judged, failed ones too, since a leaked
-    lookup that fails on the host (a compiler probing its directories) is a leak all the same: a
+    Every syscall strace counts as taking a file name is judged, failed ones too. A leaked lookup
+    that fails on the host, such as a compiler probing its directories, is a leak all the same. A
     path the program gave is the exclave's own only in the trapped call, which its SIGSYS line
-    marks, and the handler's re-issue names the tree's real path.
+    marks. The handler's re-issue names the tree's real path.
     """
     if shutil.which("strace") is None:
         skip("no strace")
@@ -56,9 +56,10 @@ def isolation(ctx: Ctx) -> str | None:
         skip("this strace has no %file class")
     expect(rc == 0, "compile under strace failed: " + err)
     bad, seen = [], 0
-    # 8.1 as the launcher computes it: a top-level name outside it is the host's
+    # 8.1 as the launcher computes it, where a top-level name outside it is the host's
     owned = tree.owned(ctx.exclave)
-    # and the identity directories, each of which the launcher looks at once at startup
+    # the identity files, and the identity directories, each of which the launcher looks at once
+    # at startup
     allowed_files = set(tree.IDENTITY_FILES) | set(tree.IDENTITY_DIRS)
     # the launcher resolves each identity file's host symlink chain at startup
     for f in tree.IDENTITY_FILES:
@@ -70,10 +71,10 @@ def isolation(ctx: Ctx) -> str | None:
             p = os.path.normpath(t if t.startswith("/") else os.path.join(os.path.dirname(p), t))
             allowed_files.add(p)
     # A trapped syscall appears in the trace too, at its exit stop, with the registers the kernel
-    # rolled back (x86-64 shows the number as its result, aarch64 the first argument); its SIGSYS
+    # rolled back. x86-64 shows the number as its result, aarch64 the first argument. Its SIGSYS
     # line, naming it, follows. That call is the one the kernel skipped and the handler re-issued,
     # so a line followed by its own SIGSYS is not judged. A trapped syscall outside the traced set
-    # prints no line, only the SIGSYS, hence the name.
+    # prints no line, only the SIGSYS, hence the match on the name.
     lines: list[str] = []
     pending: dict[str, str] = {}
     with open(tr, encoding="utf-8") as trace:
@@ -171,10 +172,11 @@ def host_walk_one_step(ctx: Ctx) -> None:
     """DESIGN.md 16.6 item 4: one openat2 stands in for a host walk's lstats.
 
     Where the directories ahead of a walk are all the host's, one openat2 with RESOLVE_NO_SYMLINKS
-    stands in for their lstats, and anything it cannot vouch for is the walk's. A host symlink into
-    /usr deep in the chain still reaches the exclave's /usr; a file where a directory should be is
-    ENOTDIR and a missing directory ENOENT, as the walk answers; a plain deep path reads as it does
-    natively.
+    stands in for their lstats. Anything it cannot vouch for is the walk's.
+    - A host symlink into /usr deep in the chain still reaches the exclave's /usr.
+    - A file where a directory should be is ENOTDIR, and a missing directory ENOENT, as the walk
+      answers.
+    - A plain deep path reads as it does natively.
     """
     base = os.path.join(ctx.work, f"deephost-{os.getpid()}")
     deep = os.path.join(base, "h1", "h2", "h3", "h4")
@@ -218,8 +220,8 @@ def host_walk_one_step(ctx: Ctx) -> None:
         [cat, os.path.join(base, "h1", "missing", "h3", "f")], cwd=ctx.work, env=ctx.env
     )
     expect(rc != 0 and "No such file" in err, f"a missing directory in the middle: {err!r}")
-    # these answers hold with or without the one-step check; where the launcher would use it, it
-    # must have run
+    # these answers hold with or without the one-step check. Where the launcher would use it, it
+    # must have run.
     if shutil.which("strace") is not None and kernel.has("openat2") and mounted_once(ctx.root):
         trace = os.path.join(ctx.work, f"deephost-{os.getpid()}.trace")
         run(
@@ -234,10 +236,10 @@ def host_walk_one_step(ctx: Ctx) -> None:
 
 
 def mounted_once(path: str) -> bool:
-    """The one-step check's condition (canon.c tree_mounted_once).
+    """Return the one-step check's condition (canon.c tree_mounted_once).
 
-    The mount holding path is its filesystem's only one in /proc/self/mountinfo, with path's own
-    device number.
+    The condition is that the mount holding path is its filesystem's only one in
+    /proc/self/mountinfo, with path's own device number.
     """
     real = os.path.realpath(path)
     dev = os.stat(real).st_dev
@@ -256,14 +258,19 @@ def mounted_once(path: str) -> bool:
 def rename_dots_order(ctx: Ctx) -> None:
     """7.4.3, 8.2: a rename whose last name is . or .., in do_renameat2's order.
 
-    The parents are looked up, then the two mounts compared, EXDEV, then such a name refused,
-    EBUSY, or EEXIST for the new name under RENAME_NOREPLACE, then the mount wanted writable,
-    EROFS. Two names the host owns are the kernel's own, the name kept after its resolved parent,
-    so a parent on another of the host's mounts, /proc or a tmpfs, is EXDEV before EBUSY; the
-    launcher once answered EBUSY from the exclave's boundary alone. The other directory is a
-    writable one on a different mount from the work directory where the host has one (/dev/shm,
-    /tmp, /run/user/UID), and the answers follow it. Measured under bwrap, where /tmp is a mount
-    of its own.
+    The order:
+    1. the parents are looked up;
+    2. the two mounts are compared, EXDEV;
+    3. such a name is refused, EBUSY, or EEXIST for the new name under RENAME_NOREPLACE;
+    4. the mount is wanted writable, EROFS.
+
+    Two names the host owns are the kernel's own, the name kept after its resolved parent. A parent
+    on another of the host's mounts, /proc or a tmpfs, is then EXDEV before EBUSY. The launcher
+    once answered EBUSY from the exclave's boundary alone.
+
+    The other directory is a writable one on a different mount from the work directory, where the
+    host has one (/dev/shm, /tmp, /run/user/UID), and the answers follow it. Measured under bwrap,
+    where /tmp is a mount of its own.
     """
     d = os.path.join(ctx.work, "rename_dots")
     os.makedirs(d, exist_ok=True)
@@ -288,10 +295,10 @@ def rename_dots_order(ctx: Ctx) -> None:
 def casefold_alias(ctx: Ctx) -> str | None:
     """The tree's other spellings on a case-insensitive filesystem stay the tree's.
 
-    On a case-insensitive filesystem the tree's root has other spellings, x.exclave/TREE for
-    X.exclave/tree, on the same mount; a host walk that stood in for its lstats with one openat2
-    must still see the tree there, read-only. Made on a casefold tmpfs (6.13) in a user namespace;
-    skipped where either is missing.
+    On a case-insensitive filesystem the tree's root has other spellings on the same mount, such as
+    x.exclave/TREE for X.exclave/tree. A host walk that stood in for its lstats with one openat2
+    must still see the tree there, read-only. Made on a casefold tmpfs (6.13) in a user namespace,
+    and skipped where either is missing.
     """
     if not tree.user_namespaces():
         skip("no user namespaces")
@@ -362,8 +369,8 @@ def cwd_rules(ctx: Ctx) -> str | None:
     expect(out == "42\n", f"built output run inside: {out!r} {err!r}")
     if not ctx.cwd_given:
         return "work dir under a volatile prefix; the cwd given to the host is not exercised"
-    # a directory on the way to the working directory is the host's in every spelling: a trailing
-    # slash names the same directory
+    # a directory on the way to the working directory is the host's in every spelling, and a
+    # trailing slash names the same directory
     top = "/" + ctx.work.split("/")[1]
     rc, out, err = run(
         [wrapper(ctx, "sh"), "-c", f"stat -L -c %i {top} {top}/ {top}/."], cwd=ctx.work, env=ctx.env
@@ -372,9 +379,9 @@ def cwd_rules(ctx: Ctx) -> str | None:
         out.split() == [str(os.stat(top).st_ino)] * 3,
         f"{top}, {top}/ and {top}/. on the way to the working directory: {out!r} {err!r}",
     )
-    # the launcher's line for rule 4 and the dynamic check's reading of it, both spellings at once:
-    # a library the workload opened under that directory is its own output, a warning, where without
-    # the line it would pass unseen
+    # the launcher's line for rule 4 and the dynamic check's reading of it, both spellings at once.
+    # A library the workload opened under that directory is its own output, a warning. Without the
+    # line it would pass unseen.
     log = os.path.join(ctx.work, f"cwd-given-{os.getpid()}.log")
     rc, out, err = run([wrapper(ctx, "true")], cwd=ctx.work, env=dict(ctx.env, EXCLAVE_LOG=log))
     expect(
@@ -398,16 +405,20 @@ def cwd_given_for_the_run(ctx: Ctx) -> str | None:
 
     The suite's exclave owns the top-level name its work directory lies under, so a program started
     there has the directory from the host by rule 4. A shell started there that changes to / starts
-    its programs elsewhere, and each still sees the directory as the shell does: it reads a file in
-    it, runs a program without a wrapper that lies in it, and so does a shell started from that
-    shell, a program run through the launcher's positional entry, and a wrapper the entry execs.
+    its programs elsewhere. Each still sees the directory as the shell does. It reads a file in it
+    and runs a program without a wrapper that lies in it. So do a shell started from that shell, a
+    program run through the launcher's positional entry, and a wrapper the entry execs.
+
     Each launcher is told the directory by the one that exec'd it, in EXCLAVE_CWD, which no program
     finds in its environment. A view of each process's own start answered ENOENT and exit 127 here.
-    The directory is the one the run starts in and no other: a start from / is given nothing,
-    whatever variable its caller sets, and stays so when its shell moves into the work directory,
-    which it can as a directory on the way to the exclave's own (rule 6), and starts programs
-    there. A run is one exclave's: a program of this exclave started by another exclave's shell,
-    whose own run was given another directory, starts a run of this one and has the directory it
+
+    The directory is the one the run starts in and no other. A start from / is given nothing,
+    whatever variable its caller sets. It stays so when its shell moves into the work directory and
+    starts programs there, which the shell can do as the directory is on the way to the exclave's
+    own (rule 6).
+
+    A run is one exclave's. Another exclave's shell, whose own run was given another directory, may
+    start a program of this exclave. That program starts a run of this one and has the directory it
     starts in.
     """
     if not ctx.cwd_given:
@@ -496,8 +507,8 @@ def real_root_is_the_tree(ctx: Ctx) -> None:
         "the tree was written through its real path",
     )
     # other spellings of the same path, which the walk resolves rather than the shortcut for the
-    # exact one: relative from a host working directory, and with a doubled slash (a mutant without
-    # the walk's refusal of the root's name wrote)
+    # exact one. One is relative from a host working directory, the other has a doubled slash. A
+    # mutant without the walk's refusal of the root's name wrote through the doubled-slash spelling.
     relp = os.path.relpath(os.path.join(root, "usr", "zz2"), ctx.work)
     slashed = root.replace("/", "//", 1) + "/usr/zz3"
     _rc, out, err = run(
@@ -520,7 +531,7 @@ def real_root_is_the_tree(ctx: Ctx) -> None:
 def readlink_as_stored(ctx: Ctx) -> None:
     """7.4.3: a link's text is returned as stored, even when it names the tree's real location.
 
-    Only /proc links and identity files answer in virtual terms; a host link made from outside
+    Only /proc links and identity files answer in virtual terms. A host link made from outside
     toward the tree's real path reads as the kernel reads it, and still leads to the tree's file.
     """
     link = os.path.join(ctx.work, "to-tree-link")
@@ -542,19 +553,24 @@ def readlink_as_stored(ctx: Ctx) -> None:
 def magic_links_to_pathless(ctx: Ctx) -> None:
     """7.4.3: a magic link to an object with no path reaches the object, as the kernel's walk does.
 
-    stat, statx and faccessat2 through /proc/self/fd/N find the pipe, memfd, inotify descriptor or
-    unlinked file fstat finds, /dev/stdin is the caller's pipe, and an O_TMPFILE file is linked by
-    its magic link; a call fails only where the kernel itself, asked here, fails it. linkat with
-    AT_EMPTY_PATH on such a descriptor is the kernel's own: an O_TMPFILE file is linked, an
-    unlinked file is ENOENT, a memfd, a pipe and a socket are EXDEV, a removed directory EPERM,
-    and a name in the tree EROFS. A tree directory named "... (deleted)" is a path all the same:
-    creating under a descriptor on it is EROFS.
+    - stat, statx and faccessat2 through /proc/self/fd/N find the pipe, memfd, inotify descriptor
+      or unlinked file fstat finds.
+    - /dev/stdin is the caller's pipe.
+    - An O_TMPFILE file is linked by its magic link.
+    - A call fails only where the kernel itself, asked here, fails it.
+
+    linkat with AT_EMPTY_PATH on such a descriptor is the kernel's own. An O_TMPFILE file is
+    linked, and an unlinked file is ENOENT. A memfd, a pipe and a socket are EXDEV, a removed
+    directory EPERM, and a name in the tree EROFS.
+
+    A tree directory named "... (deleted)" is a path all the same, so creating under a descriptor
+    on it is EROFS.
     """
     prog = os.path.join(ctx.progs, "magic_links")
     rc, out, err = inside(ctx, prog, ["pathless", ctx.work], inp=b"piped\n")
     bad = kernel_answers.magic_links_wrong(out, kernel_answers.magic_links_missing(ctx.work))
     expect(rc == 0 and out and not bad, f"magic links: rc={rc} {bad!r} {err!r}")
-    # linkat with AT_EMPTY_PATH on a descriptor whose file has no path: the kernel's own, as given
+    # linkat with AT_EMPTY_PATH on a descriptor whose file has no path is the kernel's own, as given
     rc, out, err = inside(ctx, prog, ["link-empty", ctx.work])
     bad = kernel_answers.magic_links_wrong(out, kernel_answers.link_empty_allowed(ctx.work))
     expect(
@@ -643,8 +659,8 @@ def bind_mount_alias(ctx: Ctx) -> str | None:
         not os.path.exists(os.path.join(ctx.root, "usr", "zz-alias")),
         "the tree was written through a bind mount",
     )
-    # relative names from a working directory inside the alias: the walk that starts from the
-    # kernel's name of the directory (DESIGN.md 16.6 item 5) must still see the tree there
+    # relative names from a working directory inside the alias. The walk that starts from the
+    # kernel's name of the directory (DESIGN.md 16.6 item 5) must still see the tree there.
     cmd = (
         "mount --bind {} {} && cd {}/tree/usr && {} -c 'touch zz-alias; echo rc=$?; "
         "cat share/exclave-test-marker'"
@@ -666,7 +682,7 @@ def bind_mount_alias(ctx: Ctx) -> str | None:
 @test
 def readlink_bad_buffer(ctx: Ctx) -> None:
     """7.5.6: an unwritable readlink buffer answers EFAULT, not SIGSEGV."""
-    # a link in the tree; a directory would be EINVAL before the copy
+    # a link in the tree, since a directory would be EINVAL before the copy
     lib = "/lib" if os.path.islink(os.path.join(ctx.root, "lib")) else ctx.vbin("sh")
     rc, out, err = inside(
         ctx,
@@ -681,8 +697,8 @@ def protection_keys(ctx: Ctx) -> None:
     """7.5.6: a syscall into a buffer under a protection key answers as the program's own would.
 
     A key the program opened for itself is written, by a call the handler issues (stat,
-    getdents64) and by one it copies out (readlink, getcwd); a key whose writes it denied is
-    EFAULT for all four.
+    getdents64) and by one it copies out (readlink, getcwd). A key whose writes it denied is EFAULT
+    for all four.
     """
     bindir = os.path.dirname(ctx.vbin("sh"))
     links = sorted(
@@ -705,7 +721,7 @@ def protection_keys(ctx: Ctx) -> None:
 
 
 def fs_type(path: str) -> str:
-    """The filesystem type of the mount path is on, from /proc/self/mountinfo."""
+    """Return the filesystem type of the mount path is on, from /proc/self/mountinfo."""
     path, best, kind = os.path.realpath(path), "", ""
     with open("/proc/self/mountinfo", encoding="utf-8") as f:
         for line in f:
@@ -722,8 +738,9 @@ def fs_type(path: str) -> str:
 def directory_stats_hide_real(ctx: Ctx) -> None:
     """8.3: a directory of the tree stats as upstream's, without its .real/, by every stat call.
 
-    One link fewer where links count subdirectories, and on ZFS, btrfs and tmpfs, whose directory
-    sizes count entries, a size without .real's entry; a host directory's own .real/ stays counted.
+    It has one link fewer where links count subdirectories. On ZFS, btrfs and tmpfs, whose
+    directory sizes count entries, its size lacks .real's entry. A host directory's own .real/
+    stays counted.
     """
     bindir = os.path.dirname(ctx.vbin("sh"))
     hostdir = os.path.join(ctx.work, "host-real")
@@ -739,7 +756,7 @@ def directory_stats_hide_real(ctx: Ctx) -> None:
         "fstat O_PATH",
     )
     rc, out, err = inside(ctx, os.path.join(ctx.progs, "dirstat"), [bindir, hostdir])
-    # statx is 4.11's: on a kernel without it both worlds fail it
+    # statx is 4.11's, and on a kernel without it both worlds fail it
     old = not kernel.has("statx")
 
     def line(d: str, c: str, nlink: int, size: int) -> str:
@@ -762,15 +779,18 @@ def directory_stats_hide_real(ctx: Ctx) -> None:
 def listings_hide_real(ctx: Ctx) -> None:
     """8.3: a listing of a wrapped directory is upstream's, as the kernel would give it.
 
-    .real is in none, at any buffer size, through getdents64 and getdents: a buffer of the longest
-    record, which holds .real alone when the names are short, too; the count is the unsigned int the
-    kernel reads; a buffer the kernel can write only part of holds the records that fit, and one it
-    can write none of is EFAULT, or the directory's end once .real alone is left; a record's d_off
-    resumes the listing after it. The directory is the tree's wrapped one with the fewest bytes of
-    records, where .real most often stands alone.
+    - .real is in none, at any buffer size, through getdents64 and getdents. That includes a
+      buffer of the longest record, which holds .real alone when the names are short.
+    - The count is the unsigned int the kernel reads.
+    - A buffer the kernel can write only part of holds the records that fit. One it can write none
+      of is EFAULT, or the directory's end once .real alone is left.
+    - A record's d_off resumes the listing after it.
+
+    The directory is the tree's wrapped one with the fewest bytes of records, where .real most
+    often stands alone.
     """
 
-    def record(name: str) -> int:  # getdents64's record: the header, the name and its NUL, in 8s
+    def record(name: str) -> int:  # getdents64's record, the header, name and NUL rounded to 8
         return (19 + len(os.fsencode(name)) + 1 + 7) & ~7
 
     best: tuple[int, str, list[str]] | None = None
@@ -799,8 +819,8 @@ def listings_hide_real(ctx: Ctx) -> None:
         "count with upper bits: read as 32",
         "into a buffer that meets a read-only page: some records 0",
     ]
-    # the second read into an unwritable buffer: the end once every record fit in the first 100
-    # bytes, EFAULT while one is left, and either near the edge, where padding decides
+    # the second read into an unwritable buffer is the end once every record fit in the first 100
+    # bytes, and EFAULT while one is left. Near the edge padding decides, and either is accepted.
     second = "into a read-only buffer, after those:"
     after = "0 0" if total <= 93 else "-1 14" if total > 100 else None
     cases += [f"{second} {after}"] if after else []
@@ -827,11 +847,14 @@ def host_symlink_into_usr(ctx: Ctx) -> None:
 def openat2_resolve(ctx: Ctx) -> str | None:
     """7.4.3: openat2 in the exclave's world.
 
-    RESOLVE_IN_ROOT and RESOLVE_BENEATH scope the walk to the descriptor's directory,
-    RESOLVE_NO_SYMLINKS refuses the tree's own links as a bind mount would, a magic link is ELOOP
-    under RESOLVE_NO_MAGICLINKS and EXDEV under the scoped flags, RESOLVE_NO_XDEV refuses the
-    exclave-to-host crossing, the read-only rule holds, and the struct's own rules answer EINVAL
-    before any lookup. Skips on a kernel without openat2.
+    - RESOLVE_IN_ROOT and RESOLVE_BENEATH scope the walk to the descriptor's directory.
+    - RESOLVE_NO_SYMLINKS refuses the tree's own links as a bind mount would.
+    - A magic link is ELOOP under RESOLVE_NO_MAGICLINKS and EXDEV under the scoped flags.
+    - RESOLVE_NO_XDEV refuses the exclave-to-host crossing.
+    - The read-only rule holds.
+    - The struct's own rules answer EINVAL before any lookup.
+
+    Skips on a kernel without openat2.
     """
     if not kernel.has("openat2"):
         skip("no openat2 on this kernel (5.6 and later)")
@@ -846,11 +869,14 @@ def openat2_resolve(ctx: Ctx) -> str | None:
 def openat2_scoped_from_pathless(ctx: Ctx) -> str | None:
     """7.4.3: a scoped openat2 from a descriptor whose file has no path is the kernel's own.
 
-    With RESOLVE_BENEATH or RESOLVE_IN_ROOT the kernel walks from the descriptor itself: a removed
-    directory is its own "." and ".." in root, "" beyond it beneath, EISDIR for a write and ENOENT
-    for a name in it, and a memfd, an O_TMPFILE file or a pipe is ENOTDIR. The handler cannot name
-    such a scope, which the walk could never leave, and re-issues the call as given; it once
-    answered ENOENT. Measured under bwrap. Skips on a kernel without openat2.
+    With RESOLVE_BENEATH or RESOLVE_IN_ROOT the kernel walks from the descriptor itself:
+    - a removed directory is its own "." and ".." in root, and "" beyond it beneath;
+    - it is EISDIR for a write and ENOENT for a name in it;
+    - a memfd, an O_TMPFILE file or a pipe is ENOTDIR.
+
+    The handler cannot name such a scope, which the walk could never leave, so it re-issues the
+    call as given. It once answered ENOENT. Measured under bwrap. Skips on a kernel without
+    openat2.
     """
     d = os.path.join(ctx.work, "o2pathless")
     os.makedirs(d, exist_ok=True)
@@ -865,11 +891,11 @@ def openat2_scoped_from_pathless(ctx: Ctx) -> str | None:
 def openat2_xdev(ctx: Ctx) -> str | None:
     """13 item 22, 7.4.3: an openat2 whose walk never touches the exclave is re-issued as given.
 
-    It keeps its resolve flags, so the kernel enforces RESOLVE_NO_XDEV across the host's own mounts,
-    and the other flags, on host-only walks. The kernel's answers come from this harness itself,
-    natively, for the same cases with the same descriptors (bwrap rebuilds /dev and cannot be the
-    oracle for the host's mounts); the walks that touch the exclave assert the crossing rule. Skips
-    on a kernel without openat2.
+    It keeps its resolve flags. On host-only walks the kernel then enforces RESOLVE_NO_XDEV across
+    the host's own mounts, and the other flags too. The kernel's answers come from this harness
+    itself, natively, for the same cases with the same descriptors. bwrap rebuilds /dev, so it
+    cannot be the oracle for the host's mounts. The walks that touch the exclave assert the
+    crossing rule. Skips on a kernel without openat2.
     """
     d = os.path.join(ctx.work, "xdevhost")
     shutil.rmtree(d, ignore_errors=True)
@@ -941,13 +967,15 @@ def openat2_xdev(ctx: Ctx) -> str | None:
 def path_length(ctx: Ctx) -> str | None:
     """13 item 13, 7.4.4: an exclave path too long for PATH_MAX is ENAMETOOLONG.
 
-    An exclave path whose real spelling, the root prefix and the virtual path, would not fit
-    PATH_MAX is refused with ENAMETOOLONG and never cut to a shorter name, which would answer
-    ENOENT for the cut; its parent, and a sibling whose real spelling is a byte shorter and so
-    fits with its terminating NUL, are fine. And a relative path from a working directory so deep
-    that the two together pass PATH_MAX is ENAMETOOLONG too, where the kernel, walking
-    relatively, succeeds: the stated limitation. On a private copy of the exclave, since the chain
-    is made in the tree.
+    The real spelling of an exclave path is the root prefix and the virtual path. Where it would
+    not fit PATH_MAX, the path is refused with ENAMETOOLONG. It is never cut to a shorter name,
+    which would answer ENOENT for the cut. Its parent is fine, and so is a sibling whose real
+    spelling is a byte shorter and so fits with its terminating NUL.
+
+    A relative path from a working directory so deep that the two together pass PATH_MAX is
+    ENAMETOOLONG too, where the kernel, walking relatively, succeeds. That is the stated
+    limitation. The test runs on a private copy of the exclave, since the chain is made in the
+    tree.
     """
     copy = os.path.join(ctx.work, "lengthexclave")
     shutil.rmtree(copy, ignore_errors=True)
@@ -963,7 +991,7 @@ def path_length(ctx: Ctx) -> str | None:
     os.close(fd)
     fd = nfd
     v = base
-    for _i in range(19):  # 19 components of 200: 3839 characters
+    for _i in range(19):  # 19 components of 200, 3839 characters
         os.mkdir("a" * 200, dir_fd=fd)
         nfd = os.open("a" * 200, os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
         os.close(fd)
@@ -987,8 +1015,8 @@ def path_length(ctx: Ctx) -> str | None:
         and rootlen + len(fits) == PATH_MAX - 1,
         f"the window: root {rootlen}, dir {len(deep)}, file {len(dfile)}",
     )
-    # the deep working directory on the host: 14 components of 200 below the work directory, then 7
-    # more reached relatively
+    # the deep working directory on the host is 14 components of 200 below the work directory, and
+    # 7 more are reached relatively
     d = "d" * 200
     hostdeep = os.path.join(ctx.work, "deepcwd")
     os.makedirs(hostdeep)
@@ -1056,11 +1084,15 @@ def unix_socket(ctx: Ctx) -> None:
     """7.4.3, 13 item 31: a sockaddr_un's path is a path.
 
     bind and connect at a path of every class answer what the kernel answers on a read-only bind
-    mount, as the namespace oracle asserts of the kernel: a bind on an exclave path is EADDRINUSE
-    for an existing name and EROFS otherwise, from a working directory inside the tree too; a
-    connect to an exclave path is ENOENT, ENOTDIR or ECONNREFUSED; host paths and abstract names
-    work; the structure's own limits are EINVAL. A datagram destination in sendto stays as
-    written (13), so only its host case is asserted.
+    mount, as the namespace oracle asserts of the kernel:
+    - a bind on an exclave path is EADDRINUSE for an existing name and EROFS otherwise, from a
+      working directory inside the tree too;
+    - a connect to an exclave path is ENOENT, ENOTDIR or ECONNREFUSED;
+    - host paths and abstract names work;
+    - the structure's own limits are EINVAL.
+
+    A datagram destination in sendto stays as written (13 item 31), so only its host case is
+    asserted.
     """
     # absolute host names a program can write in sun_path's 108 bytes
     d = f"/tmp/exclave-sockhost-{os.getpid()}"
@@ -1092,12 +1124,14 @@ def unix_socket(ctx: Ctx) -> None:
 def open_flags_order(ctx: Ctx) -> None:
     """7.4.3: the open flags the kernel judges before the walk, and the directory it wants after it.
 
-    build_open_flags refuses O_DIRECTORY with O_CREAT and O_TMPFILE without O_DIRECTORY or write
-    access before getname, so before EFAULT and the read-only rules, and open's O_PATH drops every
-    companion but its own; O_DIRECTORY on what is not a directory is ENOTDIR (do_open,
-    path_lookupat) before may_open's answers and the write access a read-only mount refuses, the
-    loaded program's ETXTBSY and an identity symlink's ELOOP included. Measured under bwrap; the
-    launcher once answered these from its walk and its read-only rules.
+    - build_open_flags refuses O_DIRECTORY with O_CREAT, and O_TMPFILE without O_DIRECTORY or
+      write access, before getname, so before EFAULT and the read-only rules.
+    - open's O_PATH drops every companion but its own.
+    - O_DIRECTORY on what is not a directory is ENOTDIR (do_open, path_lookupat). That comes before
+      may_open's answers and the write access a read-only mount refuses, the loaded program's
+      ETXTBSY and an identity symlink's ELOOP included.
+
+    Measured under bwrap. The launcher once answered these from its walk and its read-only rules.
     """
     bad = exerciser_wrong(ctx, "open_flags")
     expect(not bad, "; ".join(bad))
@@ -1108,11 +1142,13 @@ def program_perm_order(ctx: Ctx) -> None:
     """7.4.3, 13 item 29: the permission before the loaded program's ETXTBSY.
 
     The launcher protects the program it loaded from its own write-open or truncate, as the
-    kernel protects the programs it executes, and in the kernel's order: may_open's permission
-    check, EACCES on a file whose mode forbids writing, with O_TRUNC asking for write access under
-    any access mode, comes before the ETXTBSY of do_dentry_open and handle_truncate, and
-    vfs_truncate's before its own. The program makes its own file on a host path unwritable and
-    puts it back. Measured under bwrap; the launcher once answered ETXTBSY first.
+    kernel protects the programs it executes, and in the kernel's order. may_open's permission
+    check comes before the ETXTBSY of do_dentry_open and handle_truncate. It is EACCES on a file
+    whose mode forbids writing, with O_TRUNC asking for write access under any access mode.
+    vfs_truncate's check likewise comes before its own ETXTBSY.
+
+    The program makes its own file on a host path unwritable and puts it back. Measured under
+    bwrap. The launcher once answered ETXTBSY first.
     """
     bad = exerciser_wrong(ctx, "program_perm")
     expect(not bad, "; ".join(bad))
@@ -1123,9 +1159,9 @@ def create_through_a_slashed_link(ctx: Ctx) -> None:
     """8.1: a slash ending the text of a final symlink is the path's trailing slash.
 
     The kernel walks the link's text as the rest of the path, so open with O_CREAT through a link
-    whose text ends in a slash is EISDIR before any lookup, whether the target is missing or a
-    directory; a plain open through it finds nothing, and O_EXCL does not follow the link.
-    Measured natively and under bwrap; the launcher once answered EROFS or ELOOP.
+    whose text ends in a slash is EISDIR before any lookup. That holds whether the target is
+    missing or a directory. A plain open through it finds nothing, and O_EXCL does not follow the
+    link. Measured natively and under bwrap. The launcher once answered EROFS or ELOOP.
     """
     bad = exerciser_wrong(ctx, "creat_slash")
     expect(not bad, "; ".join(bad))
@@ -1136,12 +1172,15 @@ def create_through_a_slashed_host_link(ctx: Ctx) -> None:
     """7.4.3: a trailing slash after a final symlink, for a call on the parent.
 
     A create, a delete, a rename, link's new name and open with O_CREAT walk the parent and look
-    the last name up in it (filename_parentat), never following a symlink there, so mkdir of a
-    dangling host link with a slash is EEXIST and creates nothing, rmdir and unlink of a link with
-    a slash ENOTDIR, a rename onto it ENOTDIR or EEXIST under RENAME_NOREPLACE, and openat2 with
-    O_CREAT EISDIR before RESOLVE_NO_SYMLINKS meets the link; a plain open follows the link, as
-    lookup_last does. Measured under bwrap; the launcher once followed the link, mkdir made the
-    dangling link's target and openat2 said ELOOP.
+    the last name up in it (filename_parentat), never following a symlink there. With a slash
+    after a link:
+    - mkdir of a dangling host link is EEXIST and creates nothing;
+    - rmdir and unlink of a link are ENOTDIR;
+    - a rename onto it is ENOTDIR, or EEXIST under RENAME_NOREPLACE;
+    - openat2 with O_CREAT is EISDIR before RESOLVE_NO_SYMLINKS meets the link.
+
+    A plain open follows the link, as lookup_last does. Measured under bwrap. The launcher once
+    followed the link, mkdir made the dangling link's target, and openat2 said ELOOP.
     """
     d = os.path.join(ctx.work, "slashed_host")
     shutil.rmtree(d, ignore_errors=True)

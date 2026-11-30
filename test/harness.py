@@ -1,14 +1,19 @@
 """The harness the test drivers share: a registry, a runner and the checks a test makes.
 
-A test is a function of one fixture, registered with `@test`. It fails by raising AssertionError,
-through `expect`; it skips through `skip`, which raises Skip with the reason it cannot run here (a
-missing tool, a tree or a kernel that cannot answer); otherwise it returns a note for its PASS line
-or None. A test that asserted part of what it states and cannot run the rest passes, with a note
-naming the rest.
-`run_tests` prints one PASS, SKIP or FAIL line per test, any other exception a FAIL, and returns
-the failures. test/run.py, test/unpack_test.py, test/readers_test.py and test/fetch_test.py run
-on it, each with its own fixture; a driver that is one run of checks prints each through `step`. A
-driver that cannot run at all says so through `cannot_run` and exits with its status.
+A test is a function of one fixture, registered with `@test`:
+- it fails by raising AssertionError, through `expect`;
+- it skips through `skip`, which raises Skip with the reason it cannot run here, such as a missing
+  tool, or a tree or a kernel that cannot answer;
+- otherwise it returns a note for its PASS line, or None.
+
+A test that asserted part of what it states and cannot run the rest passes, with a note naming the
+rest.
+
+`run_tests` prints one PASS, SKIP or FAIL line per test, and any other exception is a FAIL. It
+returns the failures. test/run.py, test/unpack_test.py, test/readers_test.py and
+test/fetch_test.py run on it, each with its own fixture. A driver that is one run of checks prints
+each through `step`. A driver that cannot run at all says so through `cannot_run` and exits with
+its status.
 """
 
 import contextlib
@@ -34,19 +39,19 @@ TESTS: list[Test[Any]] = []
 
 
 # The exit status of a driver that cannot run here at all, for want of a tool, a kernel feature or
-# an input: the step runner prints its step as SKIP, not ok (scripts/steps.sh), and the matrix does
+# an input. The step runner prints its step as SKIP, not ok (scripts/steps.sh), and the matrix does
 # not fail the row for it.
 CANNOT_RUN = 77
 
 
 def cannot_run(what: str, why: str) -> int:
-    """Say that what cannot run here and why; the status a driver then exits with."""
+    """Say that what cannot run here and why, and return the status a driver then exits with."""
     print(f"{why}; {what} cannot run here")
     return CANNOT_RUN
 
 
-# The checks of a driver that is one run and not a list of tests (the release and caches tests):
-# each is printed as it is made, and the names of those that failed are kept.
+# The checks of a driver that is one run and not a list of tests (the release and caches tests).
+# Each is printed as it is made, and the names of those that failed are kept.
 FAILED: list[str] = []
 
 
@@ -73,9 +78,10 @@ def test[T: Test[Any]](f: T) -> T:
 
 
 def select[T: Test[Any]](tests: Sequence[T], k: str) -> list[T]:
-    """The test named k, or else every test whose name contains k; every test for the empty k.
+    """Return the test named k, or else every test whose name contains k.
 
-    An exact name runs alone, so that `-k spawn` does not also run spawn_threads.
+    The empty k selects every test. An exact name runs alone, so that `-k spawn` does not also run
+    spawn_threads.
     """
     return [t for t in tests if t.__name__ == k] or [t for t in tests if k in t.__name__]
 
@@ -96,9 +102,9 @@ def run_tests[T: Test[Any]](
 ) -> list[T]:
     """Run each test by call(test), print a PASS, SKIP or FAIL line for it and return the failures.
 
-    A test over budget seconds fails (DESIGN.md 17): a program run() starts is killed, with its
-    process group, when the test's budget runs out, and a test that returns late fails here.
-    after(test), when given, runs whether the test passed, skipped or failed, and a message from it
+    A test over budget seconds fails (DESIGN.md 17). When the test's budget runs out, a program
+    run() starts is killed with its process group, and a test that returns late fails here.
+    after(test), when given, runs whether the test passed, skipped or failed. A message from it
     fails the test too. The tests that skip are added to skipped.
     """
     width = max((len(t.__name__) for t in order), default=0)
@@ -161,9 +167,9 @@ def run(
 
     Its standard input is inp through a pipe, or the file stdin, or else this process's own.
 
-    It runs in a session of its own, and when timeout seconds pass (None: no limit), or the running
-    test's budget runs out first, its whole process group is killed, so that a launcher's children
-    die with it, and TimeoutExpired is raised.
+    It runs in a session of its own. When timeout seconds pass (None: no limit), or the running
+    test's budget runs out first, its whole process group is killed and TimeoutExpired is raised.
+    Killing the group makes a launcher's children die with it.
     """
     if _Clock.deadline is not None:
         left = _Clock.deadline - time.monotonic()
@@ -184,8 +190,8 @@ def run(
         except subprocess.TimeoutExpired as e:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(p.pid, signal.SIGKILL)
-            # what it had written goes with the exception, for the line that reports the kill; a
-            # program that left the group may still hold the pipes: not waited for
+            # what it had written goes with the exception, for the line that reports the kill. A
+            # program that left the group may still hold the pipes, so it is not waited for.
             with contextlib.suppress(subprocess.TimeoutExpired):
                 e.output, e.stderr = p.communicate(timeout=5)
             raise
@@ -193,10 +199,10 @@ def run(
 
 
 def last_words(e: subprocess.TimeoutExpired) -> str:
-    """What a program run() killed had written, for the line that reports the kill.
+    """Return what a program run() killed had written, for the line that reports the kill.
 
-    Its last lines on standard error, or on standard output when that was silent: a tool that
-    waits, on the network or on a lock, has usually said what for.
+    That is its last lines on standard error, or on standard output when standard error was silent.
+    A tool that waits, on the network or on a lock, has usually said what for.
     """
     for stream in (e.stderr, e.output):
         text = stream.decode("utf-8", "replace").strip() if isinstance(stream, bytes) else ""

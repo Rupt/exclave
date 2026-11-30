@@ -3,37 +3,44 @@
     scripts/test [--tree DIR | --exclave EXCLAVE] [--work DIR] [--keep] [-k NAME|SUBSTRING]
                  [--launcher FILE] [--budget SECONDS] [--fixture DIR] [--kernel]
 
-The suite makes an exclave under WORK (default build/test-work) from TREE (default
-$EXCLAVE_TEST_TREE) or from the unwrapped tree of an existing EXCLAVE, adds a few test files to its
-tree, compiles test/progs/*.c with the tree's own C compiler (test/tree.py), and runs every named
-test. Given --exclave, it refuses an exclave whose tree is not the one its hashes file records, and
-runs on the pruned fixture kept under build/fixtures/ when there is one (17), or on the one
---fixture names, which the matrix carries into its VMs: one made elsewhere, from the same exclave,
-for a run that will make none, since a run without a fixture makes one only for the runs after it;
-a test that fails on it is rechecked on the whole exclave, and one that skips is not, since the
-skips it records are the other machine's. With --kernel it runs only the groups whose answers a
-kernel can change, as the matrix does: every group but the tool's own, unpack, wrap, check and
-prune, which are the command's logic.
+The suite makes an exclave under WORK (default build/test-work), from TREE (default
+$EXCLAVE_TEST_TREE) or from the unwrapped tree of an existing EXCLAVE. It adds a few test files to
+its tree, compiles test/progs/*.c with the tree's own C compiler (test/tree.py), and runs every
+named test.
+
+Given --exclave, it refuses an exclave whose tree is not the one its hashes file records. It runs
+on the pruned fixture kept under build/fixtures/ when there is one (17), or on the one --fixture
+names. The matrix carries such a fixture into its VMs: one made elsewhere, from the same exclave,
+for a run that will make none, since a run without a fixture makes one only for the runs after it.
+A test that fails on it is rechecked on the whole exclave. One that skips is not, since the skips
+it records are the other machine's.
+
+With --kernel it runs only the groups whose answers a kernel can change, as the matrix does. That
+is every group but the tool's own (unpack, wrap, check and prune), which are the command's logic.
 
 It runs on the pinned Python (scripts/test) and needs a tree with a C compiler (see README.md).
 strace is optional, for the isolation test, and so is /usr/bin/gcc-13, for the identical-object
 test. The exit status is the number of failures, at most 255.
 
-The tests are in eight files, one per group of DESIGN.md 17 item 4, test/regress_*.py; the
-fixtures are made in test/suite.py, and test/harness.py runs them.
+The tests are in eight files, test/regress_*.py, one per group of DESIGN.md 17 item 4.
+test/suite.py makes the fixtures, and test/harness.py runs the tests.
 
-What a file of test/ is shows in its name. regress_*.py is a group of this suite. oracle_*.py
-compares two worlds, the kernel's and the launcher's. *_test.py is a driver of its own that passes
-or fails, as docker_profile.py, stackcheck.py and syscalls.py are, and *_test.c a unit test of the
-launcher's C; the gate's steps run them (test/affected.py). A bare name is a module the drivers
-share (harness, suite, tree, kernel, machines, kernel_answers, packages, b3), a check or a tool
-(affected, figures, c_unused, bytecode, fuzz), or a run made when asked (matrix, vm_run, exercise,
-bench, profile_spawn, workloads, realsoft, sysroot). progs/ holds the C programs the tests compile
-with the tree's compiler; one that prints a line per case is registered once, with its judge, in
-kernel_answers.EXERCISERS.
+What a file of test/ is shows in its name:
+- regress_*.py is a group of this suite.
+- oracle_*.py compares two worlds, the kernel's and the launcher's.
+- *_test.py is a driver of its own that passes or fails, as docker_profile.py, stackcheck.py and
+  syscalls.py are, and *_test.c a unit test of the launcher's C. The gate's steps run them
+  (test/affected.py).
+- A bare name is a module the drivers share (harness, suite, tree, kernel, machines,
+  kernel_answers, packages, b3), a check or a tool (affected, figures, c_unused, bytecode, fuzz),
+  or a run made when asked (matrix, vm_run, exercise, bench, profile_spawn, workloads, realsoft,
+  sysroot).
+- progs/ holds the C programs the tests compile with the tree's compiler. One that prints a line
+  per case is registered once, with its judge, in kernel_answers.EXERCISERS.
 
-Tests are independent. Every test makes what it needs: the fixtures made at setup are the exclave,
-the compiled programs and the environment, never another test's output, so any one runs alone.
+Tests are independent. Every test makes what it needs. The fixtures made at setup are the
+exclave, the compiled programs and the environment, never another test's output, so any one runs
+alone.
 """
 
 import argparse
@@ -153,8 +160,8 @@ def main() -> int:
     try:
         ctx = prepare(args, tree_, os.path.abspath(args.work), logging=logging)
     except CompileError as e:
-        # a program needs what the prune left out of a fixture made before it existed (a header,
-        # say): the whole exclave decides, and this run makes the fixture afresh
+        # a program needs what the prune left out of a fixture made before the program existed, a
+        # header say. The whole exclave decides, and this run makes the fixture afresh.
         if not on_fixture or fixture is None:
             sys.exit(str(e))
         print(f"fixture: {e.name} does not compile on it; remade from the whole exclave")
@@ -170,15 +177,17 @@ def main() -> int:
         ctx = prepare(args, tree_, os.path.abspath(args.work), logging=logging)
     order = select([t for t in TESTS if not args.kernel or t.__module__ not in COMMAND], args.k)
     failed, skipped = suite_run(ctx, order, args.budget)
-    # The whole exclave decides for a test the fixture may have misled: one that fails on a fixture
-    # made with other sources, which may lack a file these sources touch, and one that skips on the
-    # fixture but ran when the fixture was made, since a test can skip for what the prune left out.
+    # The whole exclave decides for a test the fixture may have misled:
+    # - one that fails on a fixture made with other sources, which may lack a file these sources
+    #   touch;
+    # - one that skips on the fixture but ran when the fixture was made, since a test can skip for
+    #   what the prune left out.
     recheck = [t for t in order if t in failed and stale]
     # a test that skipped when the fixture was made and passes now is expected to skip no more
     ran = {t.__name__ for t in order if t not in failed and t not in skipped} & made_skips
     made_skips -= ran
-    # A fixture another machine made (--fixture) records that machine's skips, not this one's, which
-    # skip for its own tools and kernel: only a failure is rechecked there.
+    # A fixture another machine made (--fixture) records that machine's skips, not this one's, and
+    # this one skips for its own tools and kernel. Only a failure is rechecked there.
     recheck += [
         t for t in skipped if on_fixture and not args.fixture and t.__name__ not in made_skips
     ]
@@ -206,9 +215,9 @@ def main() -> int:
         if not args.keep and not again:
             shutil.rmtree(whole.work, ignore_errors=True)
     if on_fixture and fixture is not None and os.path.isdir(fixture) and (stale or recheck or ran):  # noqa: PLR0916 -- when the stamp is renewed
-        # A fixture made with other sources is still enough for these when every test passes, and
-        # the stamp is renewed after a whole run; unless another run has found otherwise and
-        # removed it.
+        # A fixture made with other sources is still enough for these when every test passes. The
+        # stamp is renewed after a whole run, unless another run has found otherwise and removed
+        # the fixture.
         with contextlib.suppress(FileNotFoundError):
             write_stamp(fixture, sources if not failed and not args.k else made, made_skips)
     if logging and fixture is not None and not failed and not args.k:

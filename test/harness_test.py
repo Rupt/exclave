@@ -3,9 +3,9 @@
     test/harness_test.py
 
 A program run() starts is killed with its process group when the test's budget runs out
-(DESIGN.md 17), and the FAIL line carries the program's last lines, since a tool that waits, on
-the network or on a lock, has usually said what for: without them the line names a tool and no
-cause. Prints one line per case; the exit status is the number that fail.
+(DESIGN.md 17). The FAIL line carries the program's last lines, since a tool that waits, on the
+network or on a lock, has usually said what for. Without them the line names a tool and no cause.
+Prints one line per case. The exit status is the number that fail.
 """
 
 import contextlib
@@ -15,7 +15,7 @@ import time
 
 import harness
 
-BUDGET = 0.5  # seconds: the programs below would run for a minute
+BUDGET = 0.5  # seconds, where the programs below would run for a minute
 
 # (what the program does, the shell that does it, what the FAIL line must hold)
 CASES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
@@ -53,7 +53,7 @@ def main() -> int:
         took = time.monotonic() - t0
         line = printed.getvalue()
         missing = [w for w in wanted if w not in line]
-        # the first of four lines is the oldest: only the last three are kept
+        # the first of four lines is the oldest, and only the last three are kept
         extra = [w for w in ("first",) if w in line]
         ok = failed == [test] and not missing and not extra and took < BUDGET + 8
         fails += not ok

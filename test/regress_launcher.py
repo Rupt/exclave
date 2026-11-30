@@ -23,7 +23,7 @@ def speculation_unchanged(ctx: Ctx) -> None:
 
     Where the kernel's default is spec_store_bypass_disable=seccomp (4.17 to 5.15), a filter without
     it forces Speculative Store Bypass Disable on every process in an exclave (DESIGN.md 16.5). A
-    program at the border and one it spawns report what a native one does; on a kernel that never
+    program at the border and one it spawns report what a native one does. On a kernel that never
     forces it the lines agree either way, so the matrix's older rows are the test.
     """
 
@@ -47,7 +47,7 @@ def speculation_unchanged(ctx: Ctx) -> None:
 
 
 # 6.2: the variables the border drops, which steer the loader, libc, the compiler or Python to
-# host files; LD_ is a prefix, the rest whole names
+# host files. LD_ is a prefix, the rest whole names.
 DROPPED = (
     "LD_PRELOAD",
     "LD_LIBRARY_PATH",
@@ -65,7 +65,7 @@ DROPPED = (
     "LIBRARY_PATH",
     "PYTHONHOME",
 )
-# names beside them that pass: no LD_ prefix, or a dropped name with more after it
+# names beside them that pass, with no LD_ prefix or with more after a dropped name
 PASSED = ("LDFLAGS", "GCONV_PATHS", "LIBRARY_PATHX", "TZDIRX", "PYTHONPATH", "EXCLAVE_TESTVAR")
 
 
@@ -73,8 +73,8 @@ PASSED = ("LDFLAGS", "GCONV_PATHS", "LIBRARY_PATHX", "TZDIRX", "PYTHONPATH", "EX
 def environment(ctx: Ctx) -> None:
     """6.2: the border drops each variable of its list by its whole name, or LD_ by its prefix.
 
-    Every other variable passes through, four are the exclave's own values, and inside the border
-    nothing is touched.
+    Every other variable passes through but the user's locale and TZ, and three are the exclave's
+    own values. Inside the border nothing is touched.
     """
     env = dict(ctx.env, **dict.fromkeys(DROPPED, "/x"), **dict.fromkeys(PASSED, "kept"))
     rc, out, err = run([wrapper(ctx, "env")], cwd=ctx.work, env=env)
@@ -96,7 +96,7 @@ def environment(ctx: Ctx) -> None:
     )
     rc, out, _err = run([wrapper(ctx, "sh"), "-c", "LD_FOO=1 env"], cwd=ctx.work, env=ctx.env)
     expect("LD_FOO=1" in out, "inside an exclave the environment must pass untouched")
-    # 6.2: three values are the exclave's at the border, always the same, and TZ is dropped with
+    # 6.2: at the border three values are the exclave's, always the same, and TZ is dropped with
     # the user's locale
     loud = dict(
         ctx.env,
@@ -143,8 +143,8 @@ def environment(ctx: Ctx) -> None:
     rc, out, _err = inside(ctx, ctx.vbin("env"))
     expect(rc == 0 and "EXCLAVE_EXEC" not in out, "EXCLAVE_EXEC leaked: " + out)
     # an environment of 100 000 variables, which the kernel takes, passes whole at the border,
-    # through the positional entry and across an exec inside: nothing the launcher sizes from it
-    # has a fixed bound
+    # through the positional entry and across an exec inside. Nothing the launcher sizes from it
+    # has a fixed bound.
     big = {f"V{i}": "1" for i in range(100_000)}
     for how, cmd in (
         ("a wrapper", [wrapper(ctx, "env"), ctx.vbin("env")]),
@@ -161,7 +161,7 @@ def environment(ctx: Ctx) -> None:
 def positional_entry(ctx: Ctx) -> None:
     """7.2: `.exclave/launcher PROGRAM ARGS...` runs PROGRAM inside the exclave.
 
-    PROGRAM has its own argv, cmdline and comm, and is named by an absolute or a relative path;
+    PROGRAM has its own argv, cmdline and comm, and is named by an absolute or a relative path.
     EXCLAVE_EXEC is the launcher's own protocol and is never an interface.
     """
     rc, out, err = run([ctx.launcher, "./progs/exec", "self"], cwd=ctx.work, env=ctx.env)
@@ -195,8 +195,8 @@ def positional_entry(ctx: Ctx) -> None:
         rc == 0 and out == "child ok argv0=progs/../progs/exec\n",
         f"argv[0] is the path as given: {out!r} {err!r}",
     )
-    # a wrapper named through an absolute link of the tree runs the tree's program, though the
-    # kernel would follow that link on the host, from outside and from inside alike
+    # a wrapper named through an absolute link of the tree runs the tree's program, from outside
+    # and from inside alike, though the kernel would follow that link on the host
     ex2 = os.path.join(ctx.work, "entry-link.exclave")
     copy_exclave(ctx.mini, ex2)
     # named cat, as busybox picks its applet by the name
@@ -281,7 +281,7 @@ def positional_entry(ctx: Ctx) -> None:
         out == ctx.sh_exe + "\n",
         f"a wrapper through the entry keeps the wrapper's identity: {out!r} {err!r}",
     )
-    # the entry's process becomes the wrapper's once it has exec'd it: polled until it has
+    # the entry's process becomes the wrapper's once it has exec'd it, so poll until it has
     want = os.path.realpath(wrapper(ctx, "sleep"))
     p = subprocess.Popen([ctx.launcher, ctx.vbin("sleep"), "5"], cwd=ctx.work, env=ctx.env)
     try:
@@ -299,12 +299,15 @@ def positional_entry(ctx: Ctx) -> None:
 def entry_wrapper_spellings(ctx: Ctx) -> None:
     """7.4.5: the positional entry runs a wrapper by any spelling the kernel would exec.
 
-    The spelling as given is exec'd when it reaches the wrapper, so a relative one with ./ or ../,
-    a bare one, an absolute one and a host symlink to the wrapper, relative or absolute, a chain of
-    them and a venv's bin/ link, from a working directory in the exclave or outside it, all run
-    the program with the identity the kernel gives it there: comm the spelt name, exe the
-    program's. A spelling the kernel would follow elsewhere, an absolute link of the tree, runs
-    the tree's program by the wrapper's own path (13 item 39).
+    The spelling as given is exec'd when it reaches the wrapper. These spellings, from a working
+    directory in the exclave or outside it, all run the program with the identity the kernel gives
+    it there, comm the spelt name and exe the program's:
+    - a relative one with ./ or ../, a bare one and an absolute one;
+    - a host symlink to the wrapper, relative or absolute, and a chain of them;
+    - a venv's bin/ link.
+
+    A spelling the kernel would follow elsewhere, an absolute link of the tree, runs the tree's
+    program by the wrapper's own path (13 item 39).
     """
     ex = os.path.realpath(ctx.exclave)
     tree_dir = os.path.realpath(ctx.root)
@@ -339,8 +342,8 @@ def entry_wrapper_spellings(ctx: Ctx) -> None:
             rc == 0 and out == f"sh\n{ctx.sh_exe}\n",
             f"a wrapper through the entry, {how} ({spelling}): rc={rc} {out!r} {err!r}",
         )
-    # an absolute link of the tree, spelt as a host path: the kernel would follow it on the host,
-    # so the entry runs the tree's program by the wrapper's own path
+    # an absolute link of the tree, spelt as a host path. The kernel would follow it on the host,
+    # so the entry runs the tree's program by the wrapper's own path.
     ex2 = os.path.join(ctx.work, f"entry-spellings-{os.getpid()}.exclave")
     copy_exclave(ctx.mini, ex2)
     os.makedirs(os.path.join(ex2, "tree", "opt", "entry-spellings"))
@@ -365,11 +368,10 @@ def entry_wrapper_spellings(ctx: Ctx) -> None:
 def cross_exclave_distinct_launchers(ctx: Ctx) -> None:
     """7.4.5: a program in another exclave is exec'd as that exclave's launcher.
 
-    A program in another exclave, whose launcher is a different file, is exec'd as that launcher,
-    which then serves its own tree inside the first exclave's filter: it reads a file only the
-    second tree has, and /proc/self/maps names the second tree's files, by an absolute path and by
-    a relative one. A program served by the first exclave's launcher or tree would find no such
-    file and map the first tree's.
+    Here the other exclave's launcher is a different file. It serves its own tree inside the first
+    exclave's filter. Run by an absolute path and by a relative one, the program reads a file only
+    the second tree has, and /proc/self/maps names the second tree's files. A program served by
+    the first exclave's launcher or tree would find no such file and map the first tree's.
     """
     ex2 = os.path.join(ctx.work, "exclave2")
     copy_exclave(ctx.mini, ex2)
@@ -409,14 +411,15 @@ def cross_exclave_distinct_launchers(ctx: Ctx) -> None:
 def other_filter_version_refused(ctx: Ctx) -> None:
     """7.4.2, 13 item 45: launchers of different filter versions refuse to nest, either way round.
 
-    A filter is inherited and cannot be removed, so a launcher that started under the filter of a
+    A filter is inherited and cannot be removed. A launcher that started under the filter of a
     launcher of another version would meet traps it does not answer, or miss ones it needs. It
     refuses by name instead, before anything else, saying which exclave to relink, and the program
-    that ran it goes on; under a program's own seccomp filter too, where a launcher that knew no
-    judge slot would otherwise run every trapped call past that filter. build/launcher-old is the
-    current launcher under another version number, 1 (scripts/build builds it beside
-    build/launcher). From the host each runs on its own, and the other exclave relinked with this
-    launcher nests.
+    that ran it goes on. It refuses under a program's own seccomp filter too, where a launcher that
+    knew no judge slot would otherwise run every trapped call past that filter.
+
+    build/launcher-old is the current launcher under another version number, 1 (scripts/build
+    builds it beside build/launcher). From the host each runs on its own. The other exclave,
+    relinked with this launcher, nests.
     """
     old = os.path.join(os.path.dirname(ctx.launcher_src), "launcher-old")
     if not os.path.exists(old):
@@ -498,25 +501,38 @@ def kill_sys(ctx: Ctx) -> None:
 def adversarial(ctx: Ctx) -> None:
     """17.4: what a hostile program or a fuzzer would try, each case answered in microseconds.
 
-    Arguments with bits above the word where the kernel takes an int (the probe compares the
-    answers; this checks the buffer past the count): a readlink size of zero or minus one as an int
-    must not have the handler write past the program's buffer; the launcher's own variables set
-    before an exec, dropped; a working directory deleted under the program, its . and .. kept; an
-    exec with no descriptor to spare, which the handler borrows against a soft limit and which a
-    hard limit refuses (13); mounts and roots from inside, refused by the filter (7.4.2); SIGSYS
-    ignored, handled or on a signalfd; magic links under /proc/1; interpreter loops and chains; an
-    empty executable and a loader that is a directory. A second batch: a descriptor with no path
-    handed to exec (a pipe or a socket is EACCES, only a regular file is run), a hard link across
-    the border (EXDEV), a symlink chain at the kernel's limit of forty and one past it, the
-    read-only rule from other angles (mknod, ftruncate and a shared writable mapping of a read-only
-    descriptor, a device node), odd process shapes (CLONE_FS, CLONE_FILES, not dumpable,
-    PER_LINUX32, a vfork child, a handler on an alternate stack), the cache saturated and a huge
-    environment, io_uring and clone3 refused by the filter, and an execute-only file the loader
-    cannot read (EACCES, a limitation). Last, the deepest handler paths on Rust's alternate stack,
-    8 KB or AT_MINSIGSTKSZ above a guard page, which a vfork child shares: rustc is absent from
-    most rows of the matrix, and this stands for the rust test there. The kernel under bwrap
-    measured the answers, but for the variables, the mounts, the hard limit, the filter's refusals
-    and the execute-only files, which are the launcher's own.
+    The first batch:
+    - arguments with bits above the word where the kernel takes an int, the probe comparing the
+      answers and this test the buffer past the count, so that a readlink size of zero or minus
+      one as an int has the handler write nothing past the program's buffer;
+    - the launcher's own variables set before an exec, dropped;
+    - a working directory deleted under the program, its . and .. kept;
+    - an exec with no descriptor to spare, which the handler borrows against a soft limit and a
+      hard limit refuses (13 item 12);
+    - mounts and roots from inside, refused by the filter (7.4.2);
+    - SIGSYS ignored, handled or on a signalfd;
+    - magic links under /proc/1;
+    - interpreter loops and chains, an empty executable and a loader that is a directory.
+
+    The second batch:
+    - a descriptor with no path handed to exec, where a pipe or a socket is EACCES and only a
+      regular file is run;
+    - a hard link across the border (EXDEV);
+    - a symlink chain at the kernel's limit of forty, and one past it;
+    - the read-only rule from other angles: mknod, ftruncate and a shared writable mapping of a
+      read-only descriptor, a device node;
+    - odd process shapes: CLONE_FS, CLONE_FILES, not dumpable, PER_LINUX32, a vfork child, a
+      handler on an alternate stack;
+    - the cache saturated, and a huge environment;
+    - io_uring and clone3, refused by the filter;
+    - an execute-only file the loader cannot read (EACCES, a limitation: 13 item 12).
+
+    Last come the deepest handler paths on Rust's alternate stack, 8 KB or AT_MINSIGSTKSZ above a
+    guard page, which a vfork child shares. rustc is absent from most rows of the matrix, and this
+    stands for the rust test there.
+
+    The kernel under bwrap measured the answers. The exceptions are the launcher's own: the
+    variables, the mounts, the hard limit, the filter's refusals and the execute-only files.
     """
     d = os.path.join(ctx.work, "advhost")
     # the interpreter chains' #! lines, which a deep work directory would outgrow
@@ -619,7 +635,7 @@ def adversarial(ctx: Ctx) -> None:
         "a vfork child that traps and exits: child ok, parent after ok",
         "a trap from a handler on a 16 KB alternate stack: ok",
         "io_uring_setup: ENOSYS",
-        "clone3: ENOSYS",  # the filter refuses them (7.4.2); the kernel would answer EINVAL
+        "clone3: ENOSYS",  # the filter refuses them (7.4.2), where the kernel would answer EINVAL
         "openat on a descriptor of a directory renamed meanwhile: ok",
         (
             "20000 absent exclave paths then a present and an absent one: "
@@ -629,7 +645,7 @@ def adversarial(ctx: Ctx) -> None:
         "exec with a bad pointer among argv: EFAULT",
         "readlink whose write crosses into an unmapped page: EFAULT",
         "exec of an ELF with mode 0111: EACCES",
-        # the loader reads what it runs; execute-only is a limitation (13)
+        # the loader reads what it runs, so execute-only is a limitation (13 item 12)
         "exec of a script with mode 0111: EACCES",
         "exec of a script whose interpreter is relative: ran, exit 0",
         # the #! remainder is one argument, not two
@@ -690,11 +706,13 @@ def x28_kept_mid_trap(ctx: Ctx) -> str:
 
     Go without cgo keeps its goroutine in x28 and its preemption signal reads the register as it
     finds it. A program built -ffixed-x28, as Go's code is, holds a sentinel in x28 while bare svc
-    calls trap under a 200 us timer; the timer's handler counts the reads that find another value,
-    which the kernel's answer makes none, and the signals that landed during a trap, which must be
-    some for the test to have tested anything: the handler is presented the trap site's frame
-    (7.5.7), so it tells them by the frames that lie above its own. On x86-64 Go reloads its
-    goroutine from thread-local storage, and the rule has nothing to keep.
+    calls trap under a 200 us timer. The timer's handler counts:
+    - the reads that find another value, which the kernel's answer makes none;
+    - the signals that landed during a trap, which must be some for the test to have tested
+      anything. The handler is presented the trap site's frame (7.5.7), so it tells them by the
+      frames that lie above its own.
+
+    On x86-64 Go reloads its goroutine from thread-local storage, and the rule has nothing to keep.
     """
     if ctx.machine != "aarch64":
         skip("aarch64 only: x86-64's Go reloads its goroutine from thread-local storage")
@@ -732,11 +750,13 @@ def sve_across_traps(ctx: Ctx) -> str:
 
     test/progs/sve_frame.c sets z8 by an SVE instruction before each trapped call under a 1 ms
     timer. After the call the register's low 128 bits are the program's and the rest zero, as the
-    kernel leaves them across a system call; the timer's handler reads v8 in its frame's records
-    and writes v9 there, which the program then finds in the register. Natively the kernel answers
-    every line on this machine; inside, every line is the same, and some signal landed during a
-    trap, where the frame is the presented one and its records are copied to the trap's frame and
-    back. Skipped elsewhere than aarch64 and on a machine without SVE.
+    kernel leaves them across a system call. The timer's handler reads v8 in its frame's records
+    and writes v9 there, which the program then finds in the register.
+
+    Natively the kernel answers every line on this machine. Inside, every line is the same, and
+    some signal landed during a trap. There the frame is the presented one, and its records are
+    copied to the trap's frame and back. Skipped elsewhere than aarch64 and on a machine without
+    SVE.
     """
     if ctx.machine != "aarch64":
         skip("aarch64 only: x86-64's frame names the trap's save area, which sigframe reads")
@@ -769,12 +789,13 @@ def start_page_faults(ctx: Ctx) -> str:
 
     test/progs/spawn_faults.c runs a program twenty times and prints the page faults a run took.
     Natively, the tree's true through the tree's loader, the count is the kernel's and the
-    program's. Behind its wrapper, spawned from inside, the launcher's start is added: it keeps
+    program's. Behind its wrapper, spawned from inside, the launcher's start is added. It keeps
     its buffers in one scratch chunk, the one the program's first trapped call takes next, and the
-    exclave's paths in the arena, so at most 50 more faults; a buffer of the start's kept in the
-    image again, a page touched for each, goes past that. A kernel before 3.15 maps one page of a
-    file at a fault, where a later one maps sixteen around it, so each page of the launcher's own
-    file is a fault there and the bound is 80.
+    exclave's paths in the arena. That makes at most 50 more faults. A buffer of the start's kept
+    in the image again, a page touched for each, goes past that.
+
+    A kernel before 3.15 maps one page of a file at a fault, where a later one maps sixteen around
+    it. Each page of the launcher's own file is then a fault, and the bound is 80.
     """
     prog = os.path.join(ctx.progs, "spawn_faults")
     loader = ctx.payload(ctx.interp)
@@ -802,9 +823,9 @@ def shadow_stack_if_glibc_enables_it(ctx: Ctx) -> str | None:
 
     The border drops GLIBC_TUNABLES (6.2), so env sets it inside, where it stays for the programs
     the exclave's programs run. The program takes a signal, runs a thread making trapped calls,
-    longjmps across one and forks and execs, each on a shadow stack if glibc enabled one, and says
-    whether it did. glibc 2.39 to 2.42 enable none, so the note says off; the day one does, the
-    handler's paths run on a shadow stack here.
+    longjmps across one, and forks and execs, each on a shadow stack if glibc enabled one. It says
+    whether glibc did. glibc 2.39 to 2.42 enable none, so the note says off. Once a glibc does,
+    the handler's paths run on a shadow stack here.
     """
     if ctx.machine != "x86_64":
         skip("x86-64 only")
@@ -838,11 +859,14 @@ def shadow_stack_if_glibc_enables_it(ctx: Ctx) -> str | None:
 def start_reads_once(ctx: Ctx) -> str | None:
     """16.4: a start reads what it needs of the tree once.
 
-    A wrapper of true run from outside, under strace: no volatile top-level directory of the tree
-    is opened, since the host owns it whatever the tree ships there (8.1 rule 3); the manifest is
-    opened once and never stat'ed; each original, the program's and its loader's, is opened once,
-    its headers read through that descriptor; and no real path is lstat'ed twice, since a
-    classification makes its wrapper check from its own lstat.
+    A wrapper of true runs from outside, under strace:
+    - no volatile top-level directory of the tree is opened, since the host owns it whatever the
+      tree ships there (8.1 rule 3);
+    - the manifest is opened once and never stat'ed;
+    - each original, the program's and its loader's, is opened once, its headers read through that
+      descriptor;
+    - no real path is lstat'ed twice, since a classification makes its wrapper check from its own
+      lstat.
     """
     if shutil.which("strace") is None:
         skip("no strace")
@@ -897,11 +921,13 @@ def start_reads_once(ctx: Ctx) -> str | None:
 def start_maps_once(ctx: Ctx) -> str | None:
     """16.6 item 12: a start maps the lock page, its first chunk and the reserve as one span.
 
-    A wrapper of true run from outside, under strace: one mapping without access and without a
-    reservation, the span; one opening for reading and writing that starts where the span does, the
-    lock page, the chunk and the cache's first strings; and the advice that wipes the lock's page
-    at a fork given for the span's first page. Each of the three had a mapping of its own, and the
-    strings an opening.
+    A wrapper of true runs from outside, under strace. The trace shows:
+    - one mapping without access and without a reservation, the span;
+    - one opening for reading and writing that starts where the span does, covering the lock page,
+      the chunk and the cache's first strings;
+    - the advice that wipes the lock's page at a fork, given for the span's first page.
+
+    Each of the three had a mapping of its own, and the strings an opening.
     """
     if shutil.which("strace") is None:
         skip("no strace")
@@ -933,21 +959,24 @@ def traceme_exec(ctx: Ctx) -> str | None:
     """7.4.5, 13 item 54: a child that asks to be traced and execs, as gdb and strace start one.
 
     A traced task's trapped execve stops for its tracer at the SIGSYS, before the handler runs, so
-    a vfork child's PTRACE_TRACEME is deferred to its exec: gdb's vfork child would otherwise stop
-    while gdb waits in vfork for that very exec, both for ever. The vfork cases are the kernel's
-    answers, a second request's EPERM, an exec that fails before the one that runs, and a child that
-    exits without one, measured under bwrap, but for the exec stops: the launcher's second exec
-    (7.6) is one more, for the program's exec and for sh -c "exec PROGRAM" alike, the shell leaving
-    it to the program. A fork child's request is made at once, since it may stop for its tracer
-    before its exec, so its tracer's first stop after the exec is that SIGSYS where the kernel's is
-    the SIGTRAP that follows the exec (13 item 54). Then, where the tree has a gdb, gdb runs a
-    program to its end inside, its SIGSYS stops passed (13 item 1).
+    a vfork child's PTRACE_TRACEME is deferred to its exec. Otherwise gdb's vfork child would stop
+    while gdb waits in vfork for that very exec, both for ever.
+
+    The vfork cases are the kernel's answers, measured under bwrap: a second request's EPERM, an
+    exec that fails before the one that runs, and a child that exits without one. The exec stops
+    differ. The launcher's second exec (7.6) is one stop more, for the program's exec and for
+    sh -c "exec PROGRAM" alike, the shell leaving it to the program.
+
+    A fork child's request is made at once, since it may stop for its tracer before its exec. Its
+    tracer's first stop after the exec is then that SIGSYS, where the kernel's is the SIGTRAP that
+    follows the exec (13 item 54). Last, where the tree has a gdb, gdb runs a program to its end
+    inside, its SIGSYS stops passed (13 item 1).
     """
     true = ctx.vbin("true")
     rc, out, _err = inside(ctx, os.path.join(ctx.progs, "traceme"), [true], timeout=120)
-    # the kernel's answers but the exec stops: the exec that makes a deferred request is followed by
-    # the launcher's second (7.6, 13 item 54), one stop more than the kernel's 1 and, through
-    # sh -c "exec PROGRAM", its 2
+    # the kernel's answers but for the exec stops. The launcher's second exec (7.6, 13 item 54)
+    # follows the exec that makes a deferred request. That is one stop more than the kernel's 1,
+    # and through sh -c "exec PROGRAM", than its 2.
     vfork = [
         "vfork-traceme-exec first stop: stopped TRAP",
         "vfork-traceme-exec exec stops: 2",
@@ -1005,11 +1034,13 @@ def tracer_reads_exe(ctx: Ctx) -> str | None:
     """7.6: a tracer reads its tracee's exe link as the kernel gives it; any other reader, 7.6's.
 
     gdb learns what it debugs from /proc/<pid>/exe at every exec, loads that file's symbols and
-    auto-loads its .debug_gdb_scripts, which is how it gets the launcher's script. So the tracer
-    of a program on the loader path reads the launcher, and of a wrapped program the launcher too,
-    whose file the wrapper is, while a process that does not trace it reads the program's path.
-    Then, where the tree has a gdb, gdb inside runs a wrapped program through the positional entry
-    and stops at a breakpoint in the exclave's libc, the script loaded (13 item 1).
+    auto-loads its .debug_gdb_scripts, which is how it gets the launcher's script. The tracer of a
+    program on the loader path reads the launcher. So does the tracer of a wrapped program, since
+    the wrapper's file is the launcher. A process that does not trace it reads the program's path.
+
+    Then, where the tree has a gdb, gdb inside runs two programs through the positional entry, one
+    built inside and a wrapped one. It stops at main in the first and in the exclave's libc in the
+    second, the script loaded (13 item 1).
     """
     launcher = os.path.realpath(ctx.launcher)
     prog = os.path.join(ctx.progs, "tracer_exe")
@@ -1065,7 +1096,7 @@ def tracer_reads_exe(ctx: Ctx) -> str | None:
 
 
 def gdb_hello(ctx: Ctx) -> str:
-    """A program built inside with debug information, that prints its argv[0]: its path."""
+    """Return the path of a program built inside with debug information that prints its argv[0]."""
     hello = os.path.join(ctx.work, "gdb_hello")
     if not os.path.exists(hello):
         src = hello + ".c"
@@ -1083,13 +1114,17 @@ def gdb_given_program(ctx: Ctx) -> str | None:
     """7.6, 13 item 1: gdb inside, given the program itself, stops at its breakpoints, every run.
 
     gdb counts the execs its start expects and takes the image they leave for the file it was
-    given, so a vfork child's deferred PTRACE_TRACEME has the launcher exec itself once more: gdb
-    meets an exec past its count, reads the launcher there and auto-loads its script. The script
-    gives gdb the program back as its file when the process exits, by the name it was exec'd by,
-    so that a second run starts it as the first did, a link not resolved: a program built inside,
-    given by a link to it, stops at main and prints the link's path both times, and a wrapped one
-    stops in the exclave's libc, with no SIGSYS handling given and gdb's start through the shell,
-    its default, and without.
+    given. A vfork child's deferred PTRACE_TRACEME has the launcher exec itself once more, so gdb
+    meets an exec past its count. It reads the launcher there and auto-loads its script.
+
+    When the process exits, the script gives gdb the program back as its file, by the name it was
+    exec'd by. A second run then starts it as the first did, a link not resolved:
+    - a program built inside, given by a link to it, stops at main and prints the link's path both
+      times;
+    - a wrapped one stops in the exclave's libc.
+
+    Both hold with no SIGSYS handling given, with gdb's start through the shell, its default, and
+    without.
     """
     if not os.path.exists(os.path.join(ctx.tree, "usr", "bin", "gdb")):
         return "the tree has no gdb: its breakpoints inside not checked"
@@ -1149,10 +1184,10 @@ def own_seccomp_filter(ctx: Ctx) -> None:
     """7.4.2, 13 item 5: a program's own seccomp filter is honoured as the kernel applies it.
 
     test/progs/seccomp_filter.c installs ERRNO, LOG and ALLOW filters and an sshd-shaped allow-list
-    whose default kills, in both forms, with TSYNC and without, and over fork, vfork and an exec of
-    itself, and the answers are the kernel's under bwrap (test/kernel_answers.py), but for the
-    installs the launcher refuses with ENOSYS. A case an older kernel lacks answers as that kernel
-    decides (SECCOMP_FILTER_SINCE).
+    whose default kills. It installs them in both forms, with TSYNC and without, and over fork,
+    vfork and an exec of itself. The answers are the kernel's under bwrap (test/kernel_answers.py),
+    but for the installs the launcher refuses with ENOSYS. A case an older kernel lacks answers as
+    that kernel decides (SECCOMP_FILTER_SINCE).
     """
     bad = exerciser_wrong(ctx, "seccomp_filter")
     expect(not bad, "; ".join(bad))

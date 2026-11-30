@@ -16,8 +16,8 @@ from suite import TOOL, Ctx, check, copy_exclave, hello_source, inside, wrapper
 def cpu_level_known(ctx: Ctx) -> None:
     """7.7, 10.3: a manifest's cpu names a level its launcher knows, or the static check refuses.
 
-    A name the launcher does not know stops every program at its start, so check, and wrap
-    through it, call the name an error before that: a misspelt level and another machine's. The
+    A name the launcher does not know stops every program at its start. check, and wrap through
+    it, call such a name an error before that, for a misspelt level and for another machine's. The
     machine's baseline passes the check and starts.
     """
     ex = os.path.join(ctx.work, f"cpu-{os.getpid()}.exclave")
@@ -45,8 +45,9 @@ def cpu_level_known(ctx: Ctx) -> None:
 def wrap_refuses_unreadable(ctx: Ctx) -> None:
     """10.1, 10.3: a file the user cannot read is an error of the static check.
 
-    Wrap therefore refuses before it wraps anything and the exclave stays the directory it was;
-    check names the third state, a wrapped exclave without a hashes file (N4).
+    Wrap, which runs the static check, refuses before it wraps anything, and the exclave stays the
+    directory it was. check names the third state, a wrapped exclave without a hashes file, as a
+    wrap that never finished.
     """
     ex = os.path.join(ctx.work, "unread.exclave")
     shutil.rmtree(ex, ignore_errors=True)
@@ -86,15 +87,21 @@ def wrap_refuses_unreadable(ctx: Ctx) -> None:
 def prune_and_check_with_logs(ctx: Ctx) -> str:
     """10.3 and 10.4 take files.
 
-    The shared exclave passes the check, its wrappers, its tree against its hashes, the static
-    check and the dynamic check of the EXCLAVE_LOG files a workload wrote, and its manifest is
-    canonical; prune keeps what the logs touched plus the libraries kept ELF files need and the
-    packages' licence texts, those the tree has and three planted where Debian, RPM and Alpine put
-    them, and what the tree ships in its trust directory with what its links there lead to, which a
-    host without the directory reads (8.1 rule 5), and drops the rest, a shortcut with the file it
-    names, and the pruned exclave still compiles. The static check names a file planted in the
-    trust directory, which the host's hides, and not the links there, nor the file where an own
-    record keeps the directory.
+    The shared exclave passes the check: its wrappers, its tree against its hashes, the static
+    check, and the dynamic check of the EXCLAVE_LOG files a workload wrote. Its manifest is
+    canonical.
+
+    prune keeps:
+    - what the logs touched, plus the libraries kept ELF files need;
+    - the packages' licence texts, those the tree has and three planted where Debian, RPM and
+      Alpine put them;
+    - what the tree ships in its trust directory, with what its links there lead to, which a host
+      without the directory reads (8.1 rule 5).
+
+    It drops the rest, and a shortcut with the file it names. The pruned exclave still compiles.
+
+    The static check names a file planted in the trust directory, which the host's hides. It does
+    not name the links there, nor the file where an own record keeps the directory.
     """
     log = os.path.join(ctx.work, "prune.log")
     if os.path.exists(log):
@@ -136,7 +143,7 @@ def prune_and_check_with_logs(ctx: Ctx) -> str:
         f.write("no workload reads this\n")
     os.symlink("tree" + ctx.vbin(ctx.gcc), os.path.join(ex2, "cc"))
     os.symlink("tree/usr/share/exclave-unused", os.path.join(ex2, "unused"))
-    # the tree's own trust set: a file, a hash link to it and a link out to a certificate (8.4)
+    # the tree's own trust set, a file, a hash link to it and a link out to a certificate (8.4)
     root2 = os.path.join(ex2, "tree")
     certs = tree.resolve(root2, "/etc/ssl/certs")
     os.makedirs(os.path.join(root2, certs.lstrip("/")), exist_ok=True)
@@ -215,17 +222,21 @@ def prune_and_check_with_logs(ctx: Ctx) -> str:
 def static_check_loader_model(ctx: Ctx) -> str | None:
     """10.3: the static check models the loader.
 
-    DT_RPATH is inherited down the chain, ld.so.cache is read, a search directory the exclave does
-    not own is refused; a hand-made glibc layout is wrapped, a truncated ELF is an error by name, a
-    host record is applied as the launcher applies it, a library a workload built in its own
-    directory is a note; the loader asked for its directories is the tree's own file behind an
-    absolute link in the tree, and a link is judged in the tree though the host has a directory
-    where it points; a separate debug file, whose segments carry no bytes, is not a program; a
-    DT_NEEDED that is a path through $ORIGIN resolves where glibc's loader expands it, and not under
-    musl's, which does not; a soname no search finds is a warning naming where the tree has it,
-    as the JVM's libjvm.so, which it opens by path before the libraries that need it; a soname the
-    tree lacks is an error for a program and a warning for a library nothing reaches, a plugin
-    whose package only recommends what it needs, as iproute2's tc modules do.
+    - DT_RPATH is inherited down the chain, ld.so.cache is read, and a search directory the
+      exclave does not own is refused.
+    - A hand-made glibc layout is wrapped, and a truncated ELF is an error by name.
+    - A host record is applied as the launcher applies it.
+    - A library a workload built in its own directory is a note.
+    - The loader asked for its directories is the tree's own file behind an absolute link in the
+      tree.
+    - A link is judged in the tree, though the host has a directory where it points.
+    - A separate debug file, whose segments carry no bytes, is not a program.
+    - A DT_NEEDED that is a path through $ORIGIN resolves where glibc's loader expands it. It does
+      not resolve under musl's, which does not expand it.
+    - A soname no search finds is a warning naming where the tree has it. The JVM's libjvm.so is
+      such a case, which the JVM opens by path before the libraries that need it.
+    - A soname the tree lacks is an error for a program. It is a warning for a library nothing
+      reaches, a plugin whose package only recommends what it needs, as iproute2's tc modules do.
     """
     # the libraries are placed in a copy's tree, which the shared exclave's must not see
     model = os.path.join(ctx.work, f"loader-model-{os.getpid()}.exclave")
@@ -245,8 +256,9 @@ def static_check_loader_model(ctx: Ctx) -> str | None:
     with open(os.path.join(src, "dst.c"), "w", encoding="utf-8") as f:
         f.write("int bar(void); int main(void) { return bar(); }\n")
     gcc = wrapper(ctx, ctx.gcc)
-    built = os.path.join(src, "out")  # built on the host side, then placed in the tree by hand:
-    # from inside the exclave the tree's real path is the read-only exclave
+    # built on the host side, then placed in the tree by hand, since from inside the exclave the
+    # tree's real path is the read-only exclave
+    built = os.path.join(src, "out")
     os.makedirs(built, exist_ok=True)
     try:
         for cmd in (
@@ -397,14 +409,14 @@ def static_check_loader_model(ctx: Ctx) -> str | None:
         )
     finally:
         shutil.rmtree(model, ignore_errors=True)
-    # a hand-made tree with the loader at /usr/lib64 and no ld.so.cache is wrapped; the loader
-    # satisfies its own soname and its default directories come from the loader itself. without /lib
-    # the host's would be searched.
+    # a hand-made tree with the loader at /usr/lib64 and no ld.so.cache is wrapped. The loader
+    # satisfies its own soname, and its default directories come from the loader itself. Without
+    # /lib the host's would be searched.
     if ctx.libc is None:
         return "no libc.so.6 in the tree (musl): the hand-made glibc layout is not made"
     hand2 = os.path.join(ctx.work, "hand2.exclave")
     shutil.rmtree(hand2, ignore_errors=True)
-    # where the tree keeps libc: usr/lib/<triplet>, or usr/lib64
+    # where the tree keeps libc, usr/lib/<triplet> or usr/lib64
     libdir = os.path.dirname(ctx.vreal(ctx.libc)).lstrip("/")
     for d in ("usr/" + ctx.ldso_dir, libdir, "usr/bin", "etc"):
         os.makedirs(os.path.join(hand2, "tree", d), exist_ok=True)
@@ -438,7 +450,7 @@ def static_check_loader_model(ctx: Ctx) -> str | None:
         [os.path.join(hand2, "tree", "usr", "bin", "true")], cwd=ctx.work, env=ctx.env
     )
     expect(rc == 0, f"and run: {err!r}")
-    top = ctx.libc.split("/")[1]  # the top-level link libc is reached through: lib, or lib64
+    top = ctx.libc.split("/")[1]  # the top-level link libc is reached through, lib or lib64
     os.remove(os.path.join(hand2, "tree", top))
     errors, _warnings, _out = check(hand2)
     expect(
@@ -476,9 +488,9 @@ def static_check_loader_model(ctx: Ctx) -> str | None:
         any("broken" in e_ and ("malformed" in e_ or "not ELF64" in e_) for e_ in errors),
         f"a truncated ELF must be reported by name: {errors[:3]!r}",
     )
-    # a host record takes a path back from the tree by the launcher's longest prefix (8.1): over the
+    # a host record takes a path back from the tree by the launcher's longest prefix (8.1). Over the
     # loader's directory it leaves the exclave no loader the launcher will take, and the check must
-    # say so rather than read the tree alone
+    # say so rather than read the tree alone.
     with open(os.path.join(hand2, ".exclave", "manifest"), "w", encoding="utf-8") as f:
         f.write(f'exclave 1\n\nhost "/usr/{ctx.ldso_dir}"\n')
     errors, _warnings, _out = check(hand2)
@@ -516,9 +528,9 @@ def static_check_loader_model(ctx: Ctx) -> str | None:
         rc == 0 and "working directory" in out and "0 errors" in out.splitlines()[-1],
         "a build-directory library is a note, not an error: " + out[-500:],
     )
-    # the same library, in a directory the host owns by rule 3, opened by a workload run from /: the
-    # check must still report it (nothing is given to the host from /), where a run from that
-    # directory would note it as the build's own
+    # the same library, in a directory the host owns by rule 3, opened by a workload run from /. The
+    # check must still report it, since nothing is given to the host from /. A run from that
+    # directory would note it as the build's own.
     tmp = tempfile.mkdtemp(prefix="exclave-bld-", dir="/tmp")
     try:
         for f in ("libfoo.so", "usefoo"):

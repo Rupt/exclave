@@ -38,9 +38,9 @@ def hello(ctx: Ctx) -> str | None:
 def identical_object(ctx: Ctx) -> str | None:
     """The exclave's gcc-13 through the launcher writes the object the host's writes natively.
 
-    It measures that translation changes nothing a compile reads or writes, where the host has the
-    same compiler: a byte read short or a write lost would change the object. It cannot tell a file
-    served from the host from the tree's, which are the same files on such a host, and skips where
+    Where the host has the same compiler, it shows that translation changes nothing a compile reads
+    or writes. A byte read short or a write lost would change the object. It cannot tell a file
+    served from the host from the tree's, which are the same files on such a host. It skips where
     the host has no gcc-13.
     """
     host = "/usr/bin/gcc-13"
@@ -87,8 +87,8 @@ def interp_from_original(ctx: Ctx) -> str | None:
     expect(
         rc == 0, f"a program naming the exclave's loader by its own header runs: rc={rc} {err!r}"
     )
-    # one world (7.4.5): a loader on a host path, the shape of a Nix or --dynamic-linker binary, is
-    # refused
+    # one world (7.4.5): a loader on a host path is refused. That is the shape of a Nix or
+    # --dynamic-linker binary.
     if ctx.libc is None:
         return "musl's libc is its loader; the host-path loader case needs libc.so.6 beside one"
     hostlib = os.path.join(ctx.work, "hostworld")
@@ -127,9 +127,9 @@ def interp_from_original(ctx: Ctx) -> str | None:
 def ld_so(ctx: Ctx) -> str | None:
     """7.3: the exclave's ld.so run as a program lists and verifies inside the exclave.
 
-    --list names the exclave's libc, never a path below the tree; --verify, run from inside and
-    through the entry, succeeds on the compiler's original under .real/, a path the host lacks, so
-    its lookup happened inside.
+    --list names the exclave's libc, never a path below the tree. --verify, run from inside and
+    through the entry, succeeds on the compiler's original under .real/. The host lacks that path,
+    so the lookup happened inside.
     """
     ld = ctx.interp
     rc, out, err = run(
@@ -188,8 +188,8 @@ def rust(ctx: Ctx) -> str | None:
     if ctx.musl:
         skip("the host's rustc targets glibc; the exclave has musl")
     # rustup's rustc installs its toolchain at the first call where the machine has none, from
-    # the network and for minutes; told not to, it says at once that none is installed, and a
-    # machine whose rustc does not run is one without rustc. A test touches no network (17).
+    # the network and for minutes. Told not to, it says at once that none is installed. A machine
+    # whose rustc does not run is one without rustc. A test touches no network (17).
     env = {**os.environ, "RUSTUP_AUTO_INSTALL": "0"}
     t0 = time.monotonic()
     rc, version, err = run([rustc, "--version"], env=env)
@@ -213,9 +213,11 @@ def rust(ctx: Ctx) -> str | None:
 def gdb_hooks(ctx: Ctx) -> str | None:
     """7.6, 13.1: gdb needs no manual command.
 
-    The launcher carries a script gdb auto-loads; a breakpoint in a library hits with the exclave's
-    own symbols, the program's source line is known, a wrapped program's libc frames resolve, and
-    the positional entry's re-exec does not confuse gdb.
+    The launcher carries a script gdb auto-loads. With it:
+    - a breakpoint in a library hits with the exclave's own symbols;
+    - the program's source line is known;
+    - a wrapped program's libc frames resolve;
+    - the positional entry's re-exec does not confuse gdb.
     """
     gdb = shutil.which("gdb")
     if gdb is None:
@@ -342,13 +344,15 @@ def gdb_hooks(ctx: Ctx) -> str | None:
 def gdb_attach(ctx: Ctx) -> str | None:
     """7.6, 13 item 62: gdb attached to a program inside reads the launcher and lets it run on.
 
-    gdb takes an attached process's file from its exe link, the launcher, and places that file's
+    gdb takes an attached process's file from its exe link, the launcher. It places that file's
     symbols by the kernel's copy of the process's auxiliary vector, checking the program headers
     the vector names against the file's. The kernel's copy is the launcher's, so the symbols are
-    placed, the carried script's breakpoint lies in mapped memory, and the process continues to its
-    end with its translated calls passed. Given the program's vector, which the loader could give
-    the kernel with the rest of the record (7.3), gdb leaves the launcher's symbols unplaced and
-    refuses to continue: that is why the kernel's copy stays the launcher's.
+    placed and the carried script's breakpoint lies in mapped memory. The process continues to its
+    end with its translated calls passed.
+
+    The loader could give the kernel the program's vector with the rest of the record (7.3). Given
+    it, gdb leaves the launcher's symbols unplaced and refuses to continue. That is why the
+    kernel's copy stays the launcher's.
     """
     gdb = shutil.which("gdb")
     if gdb is None:

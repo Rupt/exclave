@@ -2,17 +2,23 @@
 
     test/affected.py [--explain] PATH...
 
-Prints one step name per line: those of STEPS a changed path reaches, `every` and every step
-when a path reaches everything, and `matrix` when the change reaches the VMs; given no path, every
-step, since a change that names nothing is not known to be small. A step reaches a
-path when the path is one the step runs or builds from, or one its Python drivers import or name:
-a sibling module in test/ is followed, and a path under the repository
-named through `os.path.join(REPO, ...)` is what the driver runs there (`build/exclave` is the
-command, so `tool/` and `unpack/`; `build/exclave-fetch` the fetchers, so `fetch/`; `build/launcher`
-the launcher, so `src/`). Nothing
-here is kept by hand but
-the list of what each step runs, which is the gate's own definition of its steps. --explain names
-the reason for each step.
+Prints one step name per line:
+- the steps of STEPS a changed path reaches;
+- `every` and every step, when a path reaches everything;
+- `matrix`, when the change reaches the VMs.
+
+Given no path, it prints every step, since a change that names nothing is not known to be small.
+--explain names the reason for each step.
+
+A step reaches a path when the path is one the step runs or builds from, or one its Python
+drivers import or name. A sibling module in test/ is followed. A path under the repository named
+through `os.path.join(REPO, ...)` is what the driver runs there:
+- `build/exclave` is the command, so `tool/` and `unpack/`;
+- `build/exclave-fetch` is the fetchers, so `fetch/`;
+- `build/launcher` is the launcher, so `src/`.
+
+Nothing here is kept by hand but the list of what each step runs, which is the gate's own
+definition of its steps.
 """
 
 import argparse
@@ -23,7 +29,7 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# What each step runs, as the gate's functions build and call it; src/ is listed where it is
+# What each step runs, as the gate's functions build and call it. src/ is listed where it is
 # compiled in, though it runs every step anyway.
 STEPS: dict[str, tuple[str, ...]] = {
     "unit": (
@@ -53,7 +59,7 @@ STEPS: dict[str, tuple[str, ...]] = {
     "gdb": ("test/run.py",),
 }
 # What everything runs on: the launcher and its build, the licence it carries, the Python every
-# driver runs on, the Go the commands are built by, the gate and this derivation.
+# driver runs on, the Go that builds the commands, the gate and this derivation.
 EVERY = (
     "src/*",
     "VERSION",
@@ -85,7 +91,8 @@ MATRIX = (
     "test/matrix.py",
     "test/vm_run.py",
 )
-# scripts/check's alone when no step reaches them: documents, settings, other scripts and drivers.
+# What only scripts/check reads when no step reaches it: documents, settings, other scripts and
+# drivers.
 CHECK_ONLY = (
     "*.md",
     "docs/*",
@@ -97,7 +104,7 @@ CHECK_ONLY = (
     ".gitignore",
     ".github/*",
 )
-# A path under build/ a driver names stands for the sources it is built from; the longest name it
+# A path under build/ a driver names stands for the sources it is built from. The longest name it
 # starts with is the program's, so that build/exclave-fetch is not taken for build/exclave.
 BUILT = {
     "build/exclave": ("tool/*", "unpack/*"),
@@ -113,9 +120,9 @@ ROOTS = {
 
 
 def joined_paths(tree: ast.AST) -> set[str]:
-    """The repository paths a module names as os.path.join(REPO, "a", "b", ...), as "a/b".
+    """Return the repository paths a module names as os.path.join(REPO, "a", "b", ...), as "a/b".
 
-    The constant prefix of the parts is the path: join(HERE, "progs", f) names test/progs.
+    The constant prefix of the parts is the path, so join(HERE, "progs", f) names test/progs.
     """
     out: set[str] = set()
     for node in ast.walk(tree):
@@ -138,7 +145,7 @@ def joined_paths(tree: ast.AST) -> set[str]:
 
 
 def dependencies(path: str, seen: dict[str, set[str]]) -> set[str]:
-    """The patterns a driver depends on: itself, its sibling imports, and the paths it names."""
+    """Return the patterns a driver depends on: itself, its sibling imports, the paths it names."""
     if path in seen:
         return seen[path]
     deps: set[str] = {path}
@@ -165,7 +172,7 @@ def dependencies(path: str, seen: dict[str, set[str]]) -> set[str]:
 
 
 def reach() -> dict[str, set[str]]:
-    """Each step's patterns, its Python drivers expanded."""
+    """Return each step's patterns, with its Python drivers expanded."""
     seen: dict[str, set[str]] = {}
     out: dict[str, set[str]] = {}
     for step, runs in STEPS.items():
@@ -179,12 +186,12 @@ def reach() -> dict[str, set[str]]:
 
 
 def matches(path: str, patterns: set[str] | tuple[str, ...]) -> str | None:
-    """The first pattern path matches, or None."""
+    """Return the first pattern path matches, or None."""
     return next((p for p in sorted(patterns) if path == p or fnmatch.fnmatchcase(path, p)), None)
 
 
 def chosen(paths: list[str]) -> list[tuple[str, str]]:
-    """The steps a change to paths reaches, in STEPS' order, each with its reason."""
+    """Return the steps a change to paths reaches, in STEPS' order, each with its reason."""
     steps = reach()
     why: dict[str, str] = {}
     every = not paths
