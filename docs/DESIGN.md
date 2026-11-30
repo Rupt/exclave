@@ -2116,97 +2116,129 @@ reasoning.
 
 #### 7.5.1 `SIGSYS` must never be blocked
 
-Seccomp delivers `SIGSYS` with `force_sig`: if the signal is blocked or
-ignored at that moment, the kernel resets the handler to the default
-and kills the process. The handler therefore scrubs `SIGSYS` from every
-mask a program tries to set: `rt_sigprocmask`, the `sa_mask` of every
-`rt_sigaction` that installs an action, the mask of every wait
-that carries one (7.4.2), and the mask a program's handler leaves in a
-frame the trampoline presented, before it reaches the trap's frame or
-the launcher's (7.5.7). `rt_sigtimedwait` and `signalfd` name signals to
-receive, not to block, and are left alone. The case is common: a
-program installs a handler with `sigfillset` on `sa_mask`, a textbook
-idiom, and touches a path inside it. The old action an install
-replaces reports, for a handler, the mask the program wrote, which the
-launcher keeps in the handler's slot (7.5.7); a query of an action,
-which passes to the kernel, reports the mask without `SIGSYS`, as do
-the mask in force while a handler runs and a query of the thread's (13
-item 20).
+Seccomp delivers `SIGSYS` with `force_sig`. If the signal is blocked
+or ignored at that moment, the kernel resets the handler to the
+default and kills the process. The handler therefore scrubs `SIGSYS`
+from every mask a program tries to set:
 
-The handler checks `si_code == SYS_SECCOMP`. A `SIGSYS` sent by `kill`
-or `raise` restores the default disposition and re-raises, so the
-process dies as it would natively.
+- the mask of `rt_sigprocmask`;
+- the `sa_mask` of every `rt_sigaction` that installs an action;
+- the mask of every wait that carries one (7.4.2);
+- the mask a program's handler leaves in a frame the trampoline
+  presented, before that mask reaches the trap's frame or the
+  launcher's (7.5.7).
+
+`rt_sigtimedwait` and `signalfd` name signals to receive, not to
+block, and the handler leaves them alone.
+
+The case is common. A program installs a handler with `sigfillset` on
+`sa_mask`, a textbook idiom, and touches a path inside it.
+
+The old action that an install replaces reports, for a handler, the
+mask the program wrote, which the launcher keeps in the handler's slot
+(7.5.7). Three reports show the mask without `SIGSYS` (13 item 20): a
+query of an action, which passes to the kernel; the mask in force
+while a handler runs; and a query of the thread's mask.
+
+The handler checks `si_code == SYS_SECCOMP`. For a `SIGSYS` sent by
+`kill` or `raise`, it restores the default disposition and re-raises
+the signal, so the process dies as it would natively.
 
 #### 7.5.2 Masks are edited in the signal frame
 
-`rt_sigprocmask` cannot be honoured by re-issuing it alone: the kernel
-restores the mask from the frame at `sigreturn`. The handler re-issues
-it with `SIGSYS` scrubbed from the set, which makes the kernel apply
-block, unblock or set semantics and fill `oldset` with the pre-trap
-mask, then copies the resulting mask into the frame's `uc_sigmask` so
-that it survives the return, reading it by blocking every signal but
-`SIGSYS` until the trap's return installs the frame's, so that no
-program handler's mask (7.5.7) lands between the read and the copy; a
-signal arriving then is delivered after the call, as natively. The mask-carrying waits are re-issued
-through the page with a scrubbed copy of their mask, six arguments and
-all. Each of these calls answers in the kernel's order: the timeout of
-`ppoll`, `pselect6` and `epoll_pwait2` is read and checked before the
-mask, as `poll_select_set_timeout` runs before `set_user_sigmask`, and
-`io_pgetevents` reads its timeout before its mask pair; the old mask of
-`rt_sigprocmask` is written after the new one is in force, so a bad
-`oldset` is `EFAULT` with the mask changed, as `sys_rt_sigprocmask`
-leaves it; and an install for `SIGSYS` reads its action before it is
-ignored, so a bad pointer is `EFAULT`. `test/progs/sigcalls.c` holds the
-cases and the kernel's answers (`test/kernel_answers.py`), which the
-namespace oracle confirms under `bwrap`.
-`rt_sigaction` on `SIGSYS` itself is accepted and ignored (13 item 23);
-its `oldact` and every query of it report the truth, the launcher's
-handler. Every other install puts a trampoline in the handler's place,
-and its `oldact` reports the action it replaces as the program wrote it;
-a query, which does not trap, reports what the launcher installed
-(7.5.7). The frame is read at the offsets of the
-architecture, `uc_sigmask` at 296, the registers at 40 and the pointer
-to the floating-point save area at 224 on x86-64, `uc_sigmask` at 40
-and the registers at 184 on aarch64, where `x0` is both the first argument and the
-result and the handler copies the arguments before it writes. A
-restorer of the launcher's own, in the syscall page (7.4.2), returns
-through `rt_sigreturn` on both.
+`rt_sigprocmask` cannot be honoured by re-issuing it alone, because
+the kernel restores the mask from the frame at `sigreturn`. The
+handler re-issues the call with `SIGSYS` scrubbed from the set. The
+kernel then applies the block, unblock or set semantics and fills
+`oldset` with the pre-trap mask. The handler then copies the resulting
+mask into the frame's `uc_sigmask`, so that it survives the return.
+
+The handler reads that mask by blocking every signal but `SIGSYS`,
+and the block lasts until the trap's return installs the frame's mask.
+No program handler's mask (7.5.7) can then land between the read and
+the copy. A signal that arrives meanwhile is delivered after the call,
+as natively.
+
+The handler re-issues the mask-carrying waits through the page with a
+scrubbed copy of their mask, and all six arguments. Each of these
+calls answers in the kernel's order:
+
+- `ppoll`, `pselect6` and `epoll_pwait2` read and check the timeout
+  before the mask, as `poll_select_set_timeout` runs before
+  `set_user_sigmask`;
+- `io_pgetevents` reads its timeout before its mask pair;
+- `rt_sigprocmask` writes the old mask after the new one is in force,
+  so a bad `oldset` is `EFAULT` with the mask changed, as
+  `sys_rt_sigprocmask` leaves it;
+- the handler reads the action of an install for `SIGSYS` before it
+  ignores the install, so a bad pointer is `EFAULT`.
+
+`test/progs/sigcalls.c` holds the cases and the kernel's answers
+(`test/kernel_answers.py`). The namespace oracle confirms them under
+`bwrap`.
+
+`rt_sigaction` on `SIGSYS` itself is accepted and ignored (13 item
+23). Its `oldact` and every query of it report the truth, the
+launcher's handler. Every other install puts a trampoline in the
+handler's place. Its `oldact` reports the action it replaces as the
+program wrote it. A query, which does not trap, reports what the
+launcher installed (7.5.7).
+
+The handler reads the frame at the architecture's offsets:
+
+- on x86-64, `uc_sigmask` at 296, the registers at 40, and the
+  pointer to the floating-point save area at 224;
+- on aarch64, `uc_sigmask` at 40 and the registers at 184. There `x0`
+  is both the first argument and the result, and the handler copies
+  the arguments before it writes.
+
+On both, a restorer of the launcher's own, in the syscall page
+(7.4.2), returns through `rt_sigreturn`.
 
 #### 7.5.3 The handler is interruptible, and nesting is legal
 
 The handler is installed with `SA_SIGINFO`, `SA_ONSTACK`, `SA_NODEFER`
 and an empty `sa_mask`. The program's own mask is in force during the
 re-issued syscall, so a blocking `open` on a FIFO inside an exclave is
-interrupted by Ctrl-C exactly as outside, and a program's own signal
-handler may run inside the launcher's. It finds in its frame not the
-launcher's registers but the trap site's, the call as it stands, and
-what it decides there is what the program does (7.5.7). A signal already pending when the trap is
-taken, a thread-directed one sent in the microsecond of the syscall's
-entry, is delivered on top of the launcher's frame, since the kernel
-dequeues `SIGSYS` first with the synchronous signals
-(`SYNCHRONOUS_MASK` in `kernel/signal.c`): the program's handler runs
-first, before the launcher's has run an instruction, finds the call
-about to be made, and returns into the launcher's,
-which finds the trap's registers intact. `test/progs/sigrain.c` rains
-signals from a timer, a child process and a sibling thread on loops of
-trapped calls, with every disposition and the restart rules, and every
-answer is the kernel's. A Go program without cgo keeps its goroutine in
-`x28` on aarch64 and its signal handler reads the register as it finds
-it, so Go's preemption signal, landing in the launcher's handler, would
-read the launcher's value and fault; the aarch64 launcher is therefore
-built with `x28` reserved (`-ffixed-x28`). On x86-64 Go reloads it from
+interrupted by Ctrl-C exactly as outside. A program's own signal
+handler may also run inside the launcher's. That handler finds in its
+frame not the launcher's registers but the trap site's, the call as it
+stands. What it decides there is what the program does (7.5.7).
+
+A signal may already be pending when the trap is taken, such as a
+thread-directed one sent in the microsecond of the syscall's entry.
+The kernel dequeues `SIGSYS` first, with the synchronous signals
+(`SYNCHRONOUS_MASK` in `kernel/signal.c`), so it delivers the pending
+signal on top of the launcher's frame. The program's handler runs
+first, before the launcher's has run an instruction. It finds the call
+about to be made, and returns into the launcher's handler, which finds
+the trap's registers intact.
+
+`test/progs/sigrain.c` rains signals from a timer, a child process and
+a sibling thread on loops of trapped calls, with every disposition and
+the restart rules. Every answer is the kernel's.
+
+On aarch64, a Go program without cgo keeps its goroutine in `x28`, and
+its signal handler reads the register as it finds it. Go's preemption
+signal, landing in the launcher's handler, would read the launcher's
+value and fault. The aarch64 launcher is therefore built with `x28`
+reserved (`-ffixed-x28`). On x86-64 Go reloads the goroutine from
 thread-local storage.
 
 If the program's handler touches a path, its trap nests, and that is
-legitimate: gcc's driver unlinks its temporary files from a `SIGTERM`
-handler, crash reporters open files, shells run `trap` cleanups.
-Nesting is allowed to a depth of 64, as a stack-exhaustion guard. The
-case the design must catch is different and recognisable: a nested trap
-whose `si_call_addr` lies inside the launcher's own text can only mean
-a foreign filter or a bug in the launcher, and kills the process with a
-message. `SA_ONSTACK` runs the handler on the program's alternate stack
-where one exists, which keeps Go's small goroutine stacks and Rust's
-guard pages safe; where none exists it is a no-op. A program's own
+legitimate. gcc's driver unlinks its temporary files from a `SIGTERM`
+handler, crash reporters open files, and shells run `trap` cleanups.
+The handler allows nesting to a depth of 64, as a stack-exhaustion
+guard.
+
+The case the design must catch is different and recognisable. A
+nested trap whose `si_call_addr` lies inside the launcher's own text
+can only mean a foreign filter or a bug in the launcher. The handler
+then kills the process with a message.
+
+`SA_ONSTACK` runs the handler on the program's alternate stack where
+one exists, which keeps Go's small goroutine stacks and Rust's guard
+pages safe. Where none exists, the flag is a no-op. A program's own
 handler whose signal lands during a trap runs where the launcher's
 handler is running, below its frames and the presented frame (7.5.7),
 so on the alternate stack whether or not it asked for it (13 item 51).
@@ -2214,641 +2246,824 @@ so on the alternate stack whether or not it asked for it (13 item 51).
 #### 7.5.4 Scratch memory and the stack budget
 
 The handler uses at most 3 KB of the program's stack beyond the
-kernel's signal frame: 2 816 bytes on x86-64
-and 2 736 on aarch64 for a five-deep chain of
-host `#!` scripts, whose six nested exec frames keep their buffers in
-scratch, the trap's record of 7.5.7 included. The kernel's frame is
-`AT_MINSIGSTKSZ` bytes, about 3 KB on AVX-512 hardware and up to 11 KB
-with AMX; a trap costs the two together, multiplied under nesting (13
-item 30), and glibc's `posix_spawn` child runs on a 36 KB stack with
-no guard page. `test/stackcheck.py` asserts the budget on the call
-graph gcc writes with `-fcallgraph-info=su`: the deepest chain from
-`on_sigsys`, `exec_target`'s recursion counted six deep and any other
-recursion a failure. The launcher makes no call through a pointer,
-which would have no edge, but the trampoline's call of a program's
-handler, made in assembly, past which the stack is the program's
-(7.5.7). The trampoline's C part is a second root with a budget of its
-own, 512 bytes, of which its deepest chain takes 208 on x86-64 and 320
-on aarch64, and which fails on any call out of the
-trampoline's section, and the assembly of the handler's entry stub and
-of the trampoline count as constants the check reads from beside their
-source.
+kernel's signal frame. A five-deep chain of host `#!` scripts takes
+2 816 bytes on x86-64 and 2 736 on aarch64, the trap's record of 7.5.7
+included. The chain's six nested exec frames keep their buffers in
+scratch.
+
+The kernel's frame is `AT_MINSIGSTKSZ` bytes, about 3 KB on AVX-512
+hardware and up to 11 KB with AMX. A trap costs the two together,
+multiplied under nesting (13 item 30). glibc's `posix_spawn` child
+runs on a 36 KB stack with no guard page.
+
+`test/stackcheck.py` asserts the budget on the call graph that gcc
+writes with `-fcallgraph-info=su`. It takes the deepest chain from
+`on_sigsys`, counts `exec_target`'s recursion six deep, and fails on
+any other recursion. The launcher makes no call through a pointer,
+which would have no edge in the graph. The one exception is the
+trampoline's call of a program's handler, made in assembly, past which
+the stack is the program's (7.5.7).
+
+The trampoline's C part is a second root, with a budget of its own of
+512 bytes. Its deepest chain takes 208 bytes on x86-64 and 320 on
+aarch64, and the check fails on any call out of the trampoline's
+section. The assembly of the handler's entry stub and of the
+trampoline counts as constants, which the check reads from beside
+their source.
 
 Path buffers, argument vectors and per-thread state live in scratch
-chunks mapped on demand, since a fixed pool failed 40% of `stat` calls
-under 64 threads when tried. A chunk records its owner's `(pid, tid)`
-and the frame that claimed it, and is released when the handler
-returns. Every copy from or into program memory names the pid recorded
-in the trap's own chunk, never a process-wide value, which a `vfork`
-child's handler, sharing the parent's memory, could overwrite. Each
-buffer of a chunk has one role and is named for it: the path as the
-program gave it, the walk's working buffers, the real path of a second
-name, the `stat` the kernel's order asks for; none is cast to another
-use, so no site depends on which buffer another is finished with. The
-rule is the handler's. The start (7.2), which runs before anything can
-trap, holds one chunk from its first path to the jump and uses the
-buffers one step after another, each use named beside the structure:
-the launcher's own path, the search for the exclave, the manifest, the
-tree's listing, each file's head and headers. Its walks have them in
-their roles, and the chunk goes back before the program runs.
+chunks mapped on demand, since a fixed pool, when tried, failed 40% of
+`stat` calls under 64 threads. A chunk records its owner's
+`(pid, tid)` and the frame that claimed it, and the handler releases
+it when it returns. Every copy from or into program memory names the
+pid recorded in the trap's own chunk, never a process-wide value. A
+`vfork` child's handler shares the parent's memory, and could
+overwrite such a value.
+
+Each buffer of a chunk has one role and is named for it: the path as
+the program gave it, the walk's working buffers, the real path of a
+second name, and the `stat` that the kernel's order asks for. None is
+cast to another use, so no site depends on which buffer another has
+finished with. The rule is the handler's.
+
+The start (7.2) runs before anything can trap. It holds one chunk from
+its first path to the jump, and uses the buffers one step after
+another, each use named beside the structure: the launcher's own path,
+the search for the exclave, the manifest, the tree's listing, and each
+file's head and headers. Its walks have the buffers in their roles,
+and the chunk goes back before the program runs.
 
 A `vfork` child's deferred `PTRACE_TRACEME` (7.4.5) keeps its trap's
-chunk past the handler's return, marked as holding the request and
-named for the parent the child had: the frame comparison below passes
-it by, the exec takes and releases it before its re-issue, and a sweep
-releases it once its owner is gone, as any search for a request does,
-so that a later child given the same pid finds none of its own once
-any search has run (13 item 54).
+chunk past the handler's return. The chunk is marked as holding the
+request, and named for the parent the child had:
 
-Two ways of leaving a chunk busy are expected. A `vfork` child that
-replaces its image from inside the handler leaves its chunk busy in the
-parent until it exits (13 item 26). A program that `longjmp`s out of a
-nested handler leaves its chunk busy in a live thread; the thread's
-next trap releases it, since a chunk whose frame is at or below the
-current handler's frame cannot be a live ancestor on that stack, so the
-textbook `alarm` plus `siglongjmp` timeout runs for ever. A handler
-that switches stacks between traps could confuse the comparison (13
-item 27). Other threads' chunks are not reclaimed by stack position,
-which means nothing across alternate stacks and coroutines.
+- the frame comparison below passes it by;
+- the exec takes and releases it before its re-issue;
+- a sweep, like any search for a request, releases it once its owner
+  is gone.
 
-When nothing is free the handler sweeps chunks whose owner no longer
-exists, `tgkill(pid, tid, 0)` or `kill(pid, 0)` answering `ESRCH`, then
-grows the pool: a slot reserved by an atomic add, a chunk mapped and
-claimed, then published. Nothing takes a lock, since a lock held by the
-interrupted frame, or by another thread at a `fork`, would never be
-released. The pool holds 4 096 chunks; past that a trap answers
-`ENOMEM` (13 item 26). A recycled identifier only delays reclamation,
-the safe direction. No chunk is released before `execve`, since a
-sibling thread could reuse it while the kernel still reads the argument
+A later child given the same pid then finds no request of its own
+once any search has run (13 item 54).
+
+Two ways of leaving a chunk busy are expected:
+
+- A `vfork` child that replaces its image from inside the handler
+  leaves its chunk busy in the parent until the child exits (13 item
+  26).
+- A program that `longjmp`s out of a nested handler leaves its chunk
+  busy in a live thread. The thread's next trap releases it, since a
+  chunk whose frame is at or below the current handler's frame cannot
+  be a live ancestor on that stack. The textbook `alarm` plus
+  `siglongjmp` timeout runs for ever.
+
+A handler that switches stacks between traps could confuse the
+comparison (13 item 27). The handler does not reclaim other threads'
+chunks by stack position, which means nothing across alternate stacks
+and coroutines.
+
+When nothing is free, the handler sweeps chunks whose owner no longer
+exists, which `tgkill(pid, tid, 0)` or `kill(pid, 0)` tells by
+answering `ESRCH`. It then grows the pool: it reserves a slot by an
+atomic add, maps and claims a chunk, then publishes it. Nothing takes
+a lock, since a lock held by the interrupted frame, or by another
+thread at a `fork`, would never be released.
+
+The pool holds 4 096 chunks, and past that a trap answers `ENOMEM` (13
+item 26). A recycled identifier only delays reclamation, which is the
+safe direction. No chunk is released before `execve`, since a sibling
+thread could reuse it while the kernel still reads the argument
 vectors it holds.
 
 **The sequence rule.** Every claim and every release advances a
-chunk's sequence, and a sweep releases a chunk only by advancing the
-sequence it read before judging the owner, in one compare-and-swap. A
+chunk's sequence. A sweep releases a chunk only by advancing, in one
+compare-and-swap, the sequence it read before judging the owner. A
 sweep overtaken by another sweep's release and a new claim finds the
-sequence moved and leaves the new holder alone. Without the rule two
-handlers could share a chunk, which `posix_spawn`'s `vfork` children,
-leaving chunks with dead owners, make likely on two CPUs (13 item 44);
-`test/scratch_test.c` forces the interleaving.
+sequence moved, and leaves the new holder alone. Without the rule, two
+handlers could share a chunk. `posix_spawn`'s `vfork` children leave
+chunks with dead owners, which makes that likely on two CPUs (13 item
+44). `test/scratch_test.c` forces the interleaving.
 
 #### 7.5.5 Threads and `clone3`
 
 `clone3` is refused with `ENOSYS` (7.4.2), so glibc, musl and Rust
 create threads and spawn children with `clone`, which is not trapped.
+
 glibc's `posix_spawn` fallback then resets the signal dispositions by
-hand in the child: it queries every signal, which does not trap, and
-installs only where the parent has a handler and for its own two
-internal signals, which traps (7.5.7). That is the cost of refusing
-`clone3`: a handful of traps per `posix_spawn`, two `rt_sigaction`s
-and one `rt_sigprocmask` for a parent with no handlers.
-What a spawn costs in all is the child launcher's start and the kernel's
-work behind it (16.4). Honouring `clone3` would mean copying the
-handler's signal frame onto the child's stack, and with it the FPU save
-area, whose pointer in the frame names the parent's stack: a copy that
-leaves the pointer there starts every new thread with a corrupt
-`MXCSR`. The copy can be made, since the frame records the save area's
-size, but it ties the handler to the kernel's frame layout on both
-architectures, which grows with each new register set, to save
-some sixty traps per spawn (14.3).
+hand in the child. It queries every signal, which does not trap. It
+installs only where the parent has a handler, and for its own two
+internal signals, and an install traps (7.5.7). That is the cost of
+refusing `clone3`: a handful of traps per `posix_spawn`, two
+`rt_sigaction`s and one `rt_sigprocmask` for a parent with no
+handlers. What a spawn costs in all is the child launcher's start and
+the kernel's work behind it (16.4).
+
+Honouring `clone3` would mean copying the handler's signal frame onto
+the child's stack, and with it the FPU save area. The frame's pointer
+to the save area names the parent's stack, and a copy that leaves the
+pointer there starts every new thread with a corrupt `MXCSR`. The copy
+can be made, since the frame records the save area's size. But it
+would tie the handler to the kernel's frame layout on both
+architectures, which grows with each new register set, to save a
+handful of traps per spawn (14.3).
 
 #### 7.5.6 `EFAULT`
 
 Every read from program memory is a `process_vm_readv`, which returns
-`EFAULT` for an invalid pointer instead of faulting in the handler, and
-every write a `process_vm_writev`, since another thread may have
-unmapped a buffer the kernel validated a moment earlier. Docker's
-default profile allows both on kernels 4.8 and later. Where
-they are refused, `EPERM` under a profile that gates them on a
-capability, the handler copies through a pipe made for the copy alone,
-whose `write` and `read` fault as the kernel's own copy would. A pipe
-takes nothing of a `write` that faults partway (`pipe_write`), where
-`process_vm_readv` gives what it could read, and the handler reads a
-window, 256 bytes of a path and a page of a vector, where the kernel
-reads to the string's end: so the copy steps by the 4 KB pages of its
-source, each step whole or not at all, and what ends where its mapping
-does is read as the kernel reads it. A program's vectors lie within a
-page of their mapping's end in some starts when its environment is
-small, since the kernel places them a random distance, up to 8 KB on
-x86-64, below the strings at the stack's end: in 39 of 300 starts
-inside with an empty environment on the reference machine, and in 4 of
-300 with the 628 bytes of an SSH session's on kernel 4.15. The cost is
-13 item 15.
+`EFAULT` for an invalid pointer instead of faulting in the handler.
+Every write is a `process_vm_writev`, since another thread may have
+unmapped a buffer that the kernel validated a moment earlier. Docker's
+default profile allows both on kernels 4.8 and later.
+
+Where they are refused, with `EPERM` under a profile that gates them
+on a capability, the handler copies through a pipe made for the copy
+alone. The pipe's `write` and `read` fault as the kernel's own copy
+would.
+
+Two facts shape the pipe copy. A pipe takes nothing of a `write` that
+faults partway (`pipe_write`), where `process_vm_readv` gives what it
+could read. The handler also reads a window, 256 bytes of a path and a
+page of a vector, where the kernel reads to the string's end. The copy
+steps by the 4 KB pages of its source, each step whole or not at all,
+and the handler reads what ends where its mapping ends as the kernel
+reads it.
+
+A program's vectors lie within a page of their mapping's end in some
+starts when its environment is small. The kernel places them a random
+distance below the strings at the stack's end, up to 8 KB on x86-64.
+They lay that close in 39 of 300 starts inside with an empty
+environment, on the reference machine, and in 4 of 300 with the 628
+bytes of an SSH session's environment, on kernel 4.15. The cost is 13
+item 15.
 
 The kernel checks a thread's access to memory against its protection
-keys, x86-64's PKRU, and a signal handler starts with the kernel's own
+keys, x86-64's PKRU. A signal handler starts with the kernel's own
 PKRU, which denies keys a program may have opened for itself. The
-handler loads the program's from the XSAVE area of the frame the kernel
-saved, key 0, the launcher's memory, kept open, so that a syscall it
-issues into the program's buffer is checked as the program's own would
-be; and while the program has set keys of its own, a PKRU that denies
-some key and is not the one a process starts with, it copies through
+handler loads the program's PKRU from the XSAVE area of the frame the
+kernel saved, with key 0, the launcher's memory, kept open. A syscall
+it issues into the program's buffer is then checked as the program's
+own would be.
+
+While the program has set keys of its own, the handler copies through
 the pipe, since `process_vm_readv` and `process_vm_writev` reach
-memory whatever its key, where `write` and `read` are checked, the
-pipe's cost of 13 item 15 on that program alone. A buffer under
-a key the program may write is written, and one under a key it denied
-is `EFAULT`, as natively (`protection_keys`). aarch64's keys are 13
-item 52.
+memory whatever its key, where `write` and `read` are checked. Such a
+program has a PKRU that denies some key and is not the one a process
+starts with. The pipe's cost of 13 item 15 falls on that
+program alone. A buffer under a key the program may write is written,
+and one under a key it denied is `EFAULT`, as natively
+(`protection_keys`). aarch64's keys are 13 item 52.
 
 #### 7.5.7 A program's handlers and the trap site's frame
 
-A trapped call runs in two places: the program's syscall instruction
-raises `SIGSYS`, and the launcher's handler walks the path and makes
+A trapped call runs in two places. The program's syscall instruction
+raises `SIGSYS`. The launcher's handler then walks the path and makes
 the call again from the syscall page, with the program's mask in force
 (7.5.3). A signal that lands meanwhile is delivered on top of the
-launcher's frame, and the kernel's frame for it describes the launcher:
-a counter in the page or the launcher's text, the launcher's registers.
-A handler that reads its frame would be misled: musl's and glibc's
-cancellation act only when the counter lies in their cancellable
-syscall, Go's preemption asks whether it is a safe point, a sampling
-profiler attributes the sample by it, and an unwinder walks from the
-handler through the frame into the interrupted code. The launcher
-therefore stands between the kernel and every handler a program
-installs, and builds the frame the kernel would have built at the trap
-site, as it already edits the mask in the trap's frame (7.5.2): one
-more of the kernel's jobs, done by the same handler.
+launcher's frame. The kernel's frame for it describes the launcher: a
+counter in the page or the launcher's text, and the launcher's
+registers.
+
+A handler that reads its frame would be misled:
+
+- musl's and glibc's cancellation act only when the counter lies in
+  their cancellable syscall;
+- Go's preemption asks whether the counter is at a safe point;
+- a sampling profiler attributes the sample by the counter;
+- an unwinder walks from the handler through the frame into the
+  interrupted code.
+
+The launcher therefore stands between the kernel and every handler a
+program installs. It builds the frame the kernel would have built at
+the trap site, as it already edits the mask in the trap's frame
+(7.5.2). This is one more of the kernel's jobs, done by the same
+handler.
 
 **Trampolines.** At every `rt_sigaction` that installs a handler, the
 launcher's handler first checks the signal as the kernel does, so that
-an install answered `EINVAL` takes nothing, then finds or takes a
-*slot* for the program's handler and its `sa_mask` as the kernel stores
-it, without `SIGKILL` and `SIGSTOP`, and installs that slot's *stub* in the handler's place,
-with the program's flags, restorer and mask, less `SIGSYS` (7.5.1), as
-given. The slots are 256 in the launcher's data, each filled once and
-never rewritten: an install whose handler and mask a slot already holds
-reuses it; any other claims the next by a compare-and-swap on the
-count, bounded at 256, writes the mask, and publishes
-the handler last with release order, and a reader acquires the handler
-and takes a slot without one as empty. When none is left the handler is
-installed directly and its frames are the launcher's (13 item 58). An
-install of a stub's own address, an old action a program saved and puts
-back, maps back to its slot. A stub is two instructions in a section of
-the launcher's text of its own, which put the slot's number in a
-scratch register, `r11` (`x16`), and jump to the *trampoline*. Since
-the kernel's action names the slot and a slot never changes, a delivery
-runs the handler the kernel delivered for, whatever another thread
-installs meanwhile, and a `vfork` child's installs claim slots of their
-own in the memory it shares with its parent, whose actions the kernel
-keeps apart and whose slots stay as they were. `fork` copies the slots
-with the memory, and `execve` starts a launcher with none, as the kernel
-resets every caught signal to the default and keeps the ignored ones.
+an install answered `EINVAL` takes nothing. It then finds or takes a
+*slot* for the program's handler and its `sa_mask`, as the kernel
+stores it, without `SIGKILL` and `SIGSTOP`. In the handler's place it
+installs that slot's *stub*, with the program's flags, restorer and
+mask, less `SIGSYS` (7.5.1), as given.
+
+The launcher's data holds 256 slots. Each is filled once and never
+rewritten:
+
+- an install whose handler, mask and restorer a slot already holds,
+  with the restorer the program's or the launcher's alike, reuses that
+  slot;
+- any other install claims the next slot by a compare-and-swap on the
+  count, bounded at 256, writes the mask, and publishes the handler
+  last, with release order;
+- a reader acquires the handler, and takes a slot without one as
+  empty.
+
+When no slot is left, the handler is installed directly, and its
+frames are the launcher's (13 item 58). An install of a stub's own
+address, an old action that a program saved and puts back, maps back
+to its slot.
+
+A stub is two instructions, in a section of the launcher's text of its
+own. They put the slot's number in a scratch register, `r11` (`x16`),
+and jump to the *trampoline*. The kernel's action names the slot and
+a slot never changes, so a delivery runs the handler the kernel
+delivered for, whatever another thread installs meanwhile.
+
+A `vfork` child's installs claim slots of their own in the memory it
+shares with its parent. The kernel keeps the two processes' actions
+apart, and the parent's slots stay as they were. `fork` copies the
+slots with the memory. `execve` starts a launcher with none, as the
+kernel resets every caught signal to the default and keeps the ignored
+ones.
 
 The kernel's action differs from the program's only in the handler's
-address and `SIGSYS` in its mask, so the kernel applies the program's
-flags itself: `SA_RESTART` to the restart of an interrupted re-issue,
-`SA_NODEFER` and the mask to delivery, `SA_ONSTACK` to the stack,
-`SA_RESETHAND` by resetting the action at delivery, which a later query
-reports, and `SA_SIGINFO` to whether it writes the `siginfo` and, on
-aarch64, passes the frame's address. The trampoline finds the frame
-without it, at the stack pointer plus 8 on x86-64, past the restorer's
-address, and plus 128 on aarch64, past the `siginfo`: the layout of
-`rt_sigframe`, which unwinders rely on. The launcher carries no BTI
-property by construction, built with `-mbranch-protection=none`
-whatever the compiler's default, so its stubs need no landing
-instruction, and a branch through `x16` to a program's handler is one
-its `bti c` admits.
+address and in `SIGSYS` in its mask, so the kernel applies the
+program's flags itself:
+
+- `SA_RESTART` to the restart of an interrupted re-issue;
+- `SA_NODEFER` and the mask to delivery;
+- `SA_ONSTACK` to the stack;
+- `SA_RESETHAND` by resetting the action at delivery, which a later
+  query reports;
+- `SA_SIGINFO` to whether it writes the `siginfo` and, on aarch64,
+  passes the frame's address.
+
+The trampoline finds the frame without that address. The frame lies
+at the stack pointer plus 8 on x86-64, past the restorer's address,
+and plus 128 on aarch64, past the `siginfo`. This is the layout of
+`rt_sigframe`, which unwinders rely on.
+
+The launcher carries no BTI property, by construction: it is built
+with `-mbranch-protection=none`, whatever the compiler's default. Its
+stubs need no landing instruction, and a branch through `x16` to a
+program's handler is one that its `bti c` admits.
 
 **Where the signal landed.** The trampoline reads the interrupted
 counter from the frame:
 
 - *Outside the launcher's text and the syscall page*, in the program's
   code, a library's or the vDSO: the trampoline restores the registers
-  it used, `r11` and `rcx` from the frame and `rax` to the 0 the kernel
-  leaves in it (`x15` from its own stack and `x17` from the frame on
-  aarch64), and jumps to the program's
-  handler, through `x16` on aarch64, the register the procedure call
-  standard leaves to such veneers; only the arithmetic flags are not as
-  the kernel left them. The handler starts with the stack, the frame
-  and the return address into the program's restorer that the kernel
-  gave, and no frame of the launcher's lies between.
-- *At a stub's first instruction*: a second signal delivered before the
-  first one's handler ran. The trampoline presents the frame with that
-  handler's address as the counter, as natively, as it presents a trap
-  site below, the frame the program resumes from being this one; if the
-  handler leaves the counter as presented, the stub's address goes back.
-- *In the trampoline itself*, its stubs past their first instruction
-  and its code in the page included: as outside, the counter the
-  trampoline's (13 item 58).
-- *Anywhere else in the launcher's text or the page*: the signal landed
-  during a trapped call, and the trampoline presents the trap site.
+  it used and jumps to the program's handler. On x86-64 it restores
+  `r11` and `rcx` from the frame, and `rax` to the 0 the kernel leaves
+  in it. On aarch64 it restores `x15` from its own stack and `x17`
+  from the frame, and jumps through `x16`, the register the procedure
+  call standard leaves to such veneers. Only the arithmetic flags are
+  not as the kernel left them. The handler starts with the stack, the
+  frame and the return address into the program's restorer that the
+  kernel gave, and no frame of the launcher's lies between.
+- *At a stub's first instruction*: a second signal was delivered
+  before the first one's handler ran. The trampoline presents the
+  frame with that handler's address as the counter, as natively. It
+  presents the frame as it presents a trap site below, the frame the
+  program resumes from being this one. If the handler leaves the
+  counter as presented, the stub's address goes back.
+- *In the trampoline itself*, including its stubs past their first
+  instruction and its code in the page: the trampoline acts as
+  outside, and the counter is the trampoline's (13 item 58).
+- *Anywhere else in the launcher's text or the page*: the signal
+  landed during a trapped call, and the trampoline presents the trap
+  site.
 
 **The trap's record.** Every trap has a record of four words on the
-launcher's stack, made by the handler's entry stub before anything
-else: a magic word, the address of the trap's frame, the call's answer,
-a sentinel until there is one, and a flag that a program's handler
-redirected the program. A register holds the record's address
-throughout the launcher's code (`r15`, `x27`, reserved by `-ffixed-`;
-no C reads it, the entry stub passing the record to the handler as an
-argument and the trampoline reading it from the frame, so clang, which
-`scripts/check` runs without the flag, needs none), so a frame that
+launcher's stack, which the handler's entry stub makes before anything
+else:
+
+- a magic word;
+- the address of the trap's frame;
+- the call's answer, a sentinel until there is one;
+- a flag that a program's handler redirected the program.
+
+A register holds the record's address throughout the launcher's code:
+`r15` on x86-64 and `x27` on aarch64, reserved by `-ffixed-`. No C
+reads it. The entry stub passes the record to the handler as an
+argument, and the trampoline reads it from the frame, so clang, which
+`scripts/check` runs without the flag, needs none. A frame that
 interrupts the launcher names its trap in that register, and the
-trampoline asserts the magic word before it trusts it. The program's
-value of the register is in the trap's frame. Where the record does not
-exist, the trap's frame is found otherwise: in the entry stub's first
-instructions it is the third argument the kernel passed the handler,
-still in its register; in the stub's last instructions, after the
-record is gone, and at the launcher's restorer, returning through the
-trap's frame, it is found from the interrupted stack pointer, and the
-call is made, its answer in the frame: on x86-64 the `ucontext` lies 8
-bytes above the stack pointer before the stub's last `ret` and at it
-after, at the restorer; on aarch64 128 bytes above it at each. The
-page's `ret` to which a redirect in the entry stub sends the thread
-(below) is such a place too, the frame as the redirecting handler left
-it, and a signal pending at that handler's return lands exactly there,
-the register still the program's. A call of the launcher's own returns
-through the same instruction, so the trampoline tells the two by where
-the `ret` returns: to the launcher's restorer, the word at the stack
-pointer on x86-64 and `x30` on aarch64, only on the way out.
+trampoline asserts the magic word before it trusts it. The
+program's value of the register is in the trap's frame.
+
+Where the record does not exist, the trampoline finds the trap's frame
+otherwise:
+
+- In the entry stub's first instructions, the frame is the third
+  argument the kernel passed the handler, still in its register.
+- In the stub's last instructions, after the record is gone, and at
+  the launcher's restorer, returning through the trap's frame, the
+  trampoline finds the frame from the interrupted stack pointer. By
+  then the call is made, and its answer is in the frame. On x86-64 the
+  `ucontext` lies 8 bytes above the stack pointer before the stub's
+  last `ret`, and at the stack pointer after it, at the restorer. On
+  aarch64 it lies 128 bytes above the stack pointer at each.
+- The page's `ret`, to which a redirect in the entry stub sends the
+  thread (below), is such a place too, with the frame as the
+  redirecting handler left it. A signal pending at that handler's
+  return lands exactly there, the register still the program's.
+
+A call of the launcher's own returns through the same `ret`. The
+trampoline tells the two apart by where the `ret` returns: only on the
+way out does it return to the launcher's restorer. The return address
+is the word at the stack pointer on x86-64 and `x30` on aarch64.
 
 **The re-issue slot.** The call the handler makes on the program's
-behalf, the re-issued syscall in whatever form, the exec, goes through
-the page's re-issue slot (7.4.2), which reads the record's redirect
-flag first and, when it is set, makes no call and answers `EINTR`, and
-after the call stores the answer in the record. The launcher's own
-calls do not wait but where a network or user-space filesystem makes a
-lookup wait, and the log's writes, which follow the answer. The handler
-stores its answer in the record before it does anything else with it,
-an answer it made without a re-issue, `EROFS`, `ENOENT` or a judge's
-refusal, included, and the entry stub writes it into the trap's frame
-on the way out unless the flag is set; a redirect that lands between
-the stub's test and its write moves the counter past the write.
+behalf goes through the page's re-issue slot (7.4.2). That call is the
+re-issued syscall in whatever form, or the exec. The slot reads the
+record's redirect flag first, and when the flag is set, it makes no
+call and answers `EINTR`. After the call, the slot stores the answer
+in the record.
 
-**Where the call stands** is read in this order: the redirect flag; then
-the counter of the re-issue slot, before its syscall instruction not
-made, which is also where the kernel leaves a re-issue it will restart,
-and after it made, the answer in the result register; then the
-record's answer, made; else not made. Only the call itself goes through
-the re-issue slot: the launcher's auxiliary calls on the way, a
-deferred `PTRACE_TRACEME` before its `execve`, the availability query
-before a filter's install, go through the page's first slot and leave
-the call not made.
+The launcher's own calls do not wait, with two exceptions: a lookup
+that a network or user-space filesystem makes wait, and the log's
+writes, which follow the answer.
 
-**What the trampoline presents.** It builds a frame of its own, laid out
-as the kernel's `rt_sigframe`, below the kernel's frame, which stays as
-the kernel made it and holds the launcher's state. The presented frame
-has a fixed size on each architecture, so that the handler-call slot
-finds the block above it at a fixed offset from the stack pointer: at
-least the kernel's `rt_sigframe`, and room above the `ucontext` for a
-whole `ucontext_t` of the program's libc, which a handler may write back
-whole (glibc's is 968 bytes on x86-64, more than the kernel's
-`ucontext` and `siginfo` together), so that no such write reaches the
-block, which holds the address the trampoline is re-entered by:
-1 040 bytes on x86-64 and 4 688 on aarch64, whose records' 4 096 bytes
-it holds whole, with a block of 112 above it. Above it lies that block of the
-trampoline's own: a magic word, the kernel's frame's address, the
-record's, the slot, the re-entry address, on aarch64 the `x30` the
-kernel set and a frame record. The handler's stack grows below the
-presented frame. On x86-64 the presented `ucontext` is 16-byte aligned,
-and the stack pointer at the handler's entry 8 modulo 16, as the
-kernel's. The presented frame holds:
+The handler stores its answer in the record before it does anything
+else with it. This includes an answer it made without a re-issue:
+`EROFS`, `ENOENT` or a judge's refusal. On the way out, the entry stub
+writes the answer into the trap's frame, unless the flag is set. A
+redirect that lands between the stub's test and its write moves the
+counter past the write.
+
+**Where the call stands** is read in this order:
+
+1. the redirect flag;
+2. the counter of the re-issue slot: before its syscall instruction,
+   the call is not made, which is also where the kernel leaves a
+   re-issue it will restart; after it, the call is made, with the
+   answer in the result register;
+3. the record's answer: the call is made;
+4. otherwise, the call is not made.
+
+Only the call itself goes through the re-issue slot. The launcher's
+auxiliary calls on the way go through the page's first slot, and leave
+the call not made: a deferred `PTRACE_TRACEME` before its `execve`,
+and the availability query before a filter's install.
+
+**What the trampoline presents.** The trampoline builds a frame of its
+own, laid out as the kernel's `rt_sigframe`, below the kernel's frame.
+The kernel's frame stays as the kernel made it, and holds the
+launcher's state.
+
+The presented frame has a fixed size on each architecture, so that the
+handler-call slot finds the block above it at a fixed offset from the
+stack pointer. The size is at least the kernel's `rt_sigframe`. It
+also leaves room above the `ucontext` for a whole `ucontext_t` of the
+program's libc, which a handler may write back whole. glibc's is 968
+bytes on x86-64, more than the kernel's `ucontext` and `siginfo`
+together. No such write then reaches the block, which holds the
+address by which the trampoline is re-entered.
+
+The presented frame is 1 040 bytes on x86-64, and 4 688 on aarch64,
+where it holds the records' 4 096 bytes whole. The block above it is
+112 bytes.
+
+That block is the trampoline's own. It holds a magic word, the
+kernel's frame's address, the record's address, the slot and the
+re-entry address, and on aarch64 the `x30` the kernel set and a frame
+record. The handler's stack grows below the presented frame. On x86-64
+the presented `ucontext` is 16-byte aligned, and the stack pointer at
+the handler's entry is 8 modulo 16, as the kernel's is.
+
+The presented frame holds:
 
 - the `siginfo` of this delivery;
-- the general registers of the frame the program resumes from, on
-  x86-64 the eighteen, `r8` to `r15`, `rdi`, `rsi`, `rbp`, `rbx`,
-  `rdx`, `rax`, `rcx`, `rsp`, `rip` and `eflags`, on aarch64 the
-  thirty-one, `sp`, `pc` and `pstate`, with the counter and the result
-  register as the call stands. *Not made*: the counter at the program's
-  syscall instruction, two bytes before the trap's on x86-64 and four on
-  aarch64, and the result register as the kernel leaves it there, the
-  syscall's number in `rax`, the first argument in `x0`: the kernel's
-  frame for a signal that arrives just before a syscall instruction, and
-  for one that interrupts a call the kernel will restart. *Made*: the
-  counter after the syscall instruction and the answer in the result
-  register, `-EINTR` where the kernel ended an interrupted re-issue
-  with it. *Redirected* by an earlier handler in the same trap: the
-  trap's frame as that handler left it. This delivery's own fields stay
-  as the kernel made them: `csgsfs`, `err`, `trapno`, `oldmask` and
-  `cr2` on x86-64, `fault_address` on aarch64;
-- the floating-point state, the program's: on x86-64 the frame's
+- the general registers of the frame the program resumes from. On
+  x86-64 these are the eighteen, `r8` to `r15`, `rdi`, `rsi`, `rbp`,
+  `rbx`, `rdx`, `rax`, `rcx`, `rsp`, `rip` and `eflags`. On aarch64
+  they are the thirty-one, `sp`, `pc` and `pstate`. The counter and
+  the result register are set as the call stands:
+  - *Not made*: the counter at the program's syscall instruction, two
+    bytes before the trap's on x86-64 and four on aarch64. The result
+    register is as the kernel leaves it there, the syscall's number in
+    `rax` or the first argument in `x0`. This is the kernel's frame
+    for a signal that arrives just before a syscall instruction, and
+    for one that interrupts a call the kernel will restart.
+  - *Made*: the counter after the syscall instruction, and the answer
+    in the result register, `-EINTR` where the kernel ended an
+    interrupted re-issue with it.
+  - *Redirected* by an earlier handler in the same trap: the trap's
+    frame as that handler left it.
+
+  This delivery's own fields stay as the kernel made them: `csgsfs`,
+  `err`, `trapno`, `oldmask` and `cr2` on x86-64, and `fault_address`
+  on aarch64;
+- the floating-point state, the program's. On x86-64 the frame's
   pointer to its save area names the trap's frame's, so nothing is
-  copied; on aarch64 the trap's frame's records, copied up to their
-  terminator by one parser with one checked bound, the 4 096 bytes of
-  `__reserved`, each record at least 16 bytes and 16-aligned, an
-  `extra_context` record still naming the trap's frame's extra space,
-  and this delivery's own syndrome written into the trap's `esr_context`
-  where both frames carry one. A program whose SVE state is live at a
-  trapped call finds after it what a system call leaves, the low 128
-  bits of each register its own and the rest zero, and a handler that
-  lands during the trap reads the program's vector registers in its
-  frame and has what it writes there in the register afterwards, the
-  kernel's own answers on the same machine (`test/progs/sve_frame.c`,
-  run natively and inside). The launcher depends on
-  no save area's layout either way;
+  copied. On aarch64 the trampoline copies the trap's frame's records
+  up to their terminator, by one parser with one checked bound, the
+  4 096 bytes of `__reserved`. Each record is at least 16 bytes and
+  16-aligned. An `extra_context` record still names the trap's frame's
+  extra space. Where both frames carry an `esr_context`, the
+  trampoline writes this delivery's own syndrome into the trap's.
+
+  A program whose SVE state is live at a trapped call finds after it
+  what a system call leaves: the low 128 bits of each register its
+  own, and the rest zero. A handler that lands during the trap reads
+  the program's vector registers in its frame, and what it writes
+  there is in the register afterwards. Both are the kernel's own
+  answers on the same machine (`test/progs/sve_frame.c`, run natively
+  and inside). The launcher depends on no save area's layout either
+  way;
 - `uc_stack` as the trap's frame's, the alternate stack as it stood at
   the trap site;
-- the mask of this delivery's frame, the mask in force at the re-issue,
-  which is the program's (7.5.3), or for a wait that carries a mask the
-  mask from before it, as natively.
+- the mask of this delivery's frame. That is the mask in force at the
+  re-issue, which is the program's (7.5.3), or, for a wait that
+  carries a mask, the mask from before the wait, as natively.
 
-The trampoline then loads the trap site's callee-saved registers, and
-`x18` on aarch64, from the trap's frame, the signal's number and the
-addresses of the presented `siginfo` and `ucontext` into the argument
-registers, `rax` 0 on x86-64, `x29` naming a frame record of the trap
-site's `x29` and `x30` on aarch64, and calls the handler from the
-page's *handler-call slot*, whose call is followed by the restorer's
-own two instructions: `mov $15, %rax; syscall`, the bytes
-`48 c7 c0 0f 00 00 00 0f 05`, on x86-64, `mov x8, #139; svc #0` on
-aarch64. On x86-64 the call is made with the stack pointer at the
-presented `ucontext`, so that the return address lands where the
-kernel's frame keeps the restorer's address; on aarch64 with the stack
-pointer at the presented frame and the return address in `x30`. The
-handler thus starts as the kernel would start it, the stack pointer at
-a frame of the kernel's layout and the return address at a restorer's
-code, and an unwinder takes that return for the kernel's restorer:
+The trampoline then loads registers for the handler:
+
+- the trap site's callee-saved registers, and `x18` on aarch64, from
+  the trap's frame;
+- the signal's number and the addresses of the presented `siginfo`
+  and `ucontext`, into the argument registers;
+- `rax` 0 on x86-64, and on aarch64 `x29` naming a frame record of the
+  trap site's `x29` and `x30`.
+
+It calls the handler from the page's *handler-call slot*. The call is
+followed by the restorer's own two instructions: on x86-64
+`mov $15, %rax; syscall`, the bytes `48 c7 c0 0f 00 00 00 0f 05`, and
+on aarch64 `mov x8, #139; svc #0`. On x86-64 the trampoline makes the
+call with the stack pointer at the presented `ucontext`, so that the
+return address lands where the kernel's frame keeps the restorer's
+address. On aarch64 it makes the call with the stack pointer at the
+presented frame and the return address in `x30`.
+
+The handler thus starts as the kernel would start it: the stack
+pointer at a frame of the kernel's layout, and the return address at a
+restorer's code. An unwinder takes that return for the kernel's
+restorer.
+
 libgcc's fallback (`config/i386/linux-unwind.h`,
 `config/aarch64/linux-unwind.h`) reads the frame at the handler's
-caller's frame address, which is the presented `ucontext` on x86-64
-and the presented frame on aarch64, and gdb's signal-trampoline
+caller's frame address. That address is the presented `ucontext` on
+x86-64 and the presented frame on aarch64. gdb's signal-trampoline
 recognition does the same, so a backtrace and an unwind walk from the
-handler into the program's frames at the trap site. Measured with
-libgcc 13 and gdb 15 on x86-64: a forced unwind from a handler called
-so runs the trap site's caller's cleanup, as from a handler the kernel
-called, and gdb's backtrace shows `<signal handler called>` above the
-trap site; on aarch64 libgcc's fallback compares the same two words and
-reads the frame at the frame address. When the handler returns, its
-return runs the restorer's instructions in the page, and the filter
-answers an `rt_sigreturn` from that one address with an error (7.4.2),
-so that nothing is restored: the call returns, and the page's next
-instructions jump back into the trampoline, whose address the block
-above the presented frame holds.
+handler into the program's frames at the trap site.
 
-**What the handler decides.** Back in the trampoline, the record is
-reloaded from the block, not from the register, which holds what the
-handler left, before any of its C runs. The trampoline compares the
-presented general registers with the frame the program resumes from,
-its counter and result register as the call stands, and copies into that
-frame the mask the handler left, `SIGSYS` cleared (7.5.1), and its
-`uc_stack`; on aarch64 the floating-point records go back, exactly the
-bytes copied out and never a length read again from headers the
-handler may have edited, so that a handler's edit reaches the program,
-as on x86-64 it does through the pointer. The same mask, `SIGSYS` cleared, goes into the
-kernel's frame for this delivery, so that the rest of the launcher's
-handler runs with it, as the program would after the handler's return:
-musl's handler, finding a call that is not its cancellable one, blocks
-its cancel signal in the frame and sends it again, which must stay
-blocked until the call is done.
+Measured with libgcc 13 and gdb 15 on x86-64, a forced unwind from a
+handler called so runs the trap site's caller's cleanup, as from a
+handler the kernel called. gdb's backtrace shows
+`<signal handler called>` above the trap site. On aarch64 libgcc's
+fallback compares the same two words and reads the frame at the frame
+address.
 
-Unchanged, the launcher's call goes on: the kernel restarts the
-re-issue, or has ended it, as it decided before the handler ran, or the
-walk continues to the call. Changed, the handler has redirected the
-program, as musl's cancellation moves the counter to its cancel path, or
-a single-stepping handler sets the trap flag: the trampoline writes the
-registers into the trap's frame and sets the redirect flag, and if the
-counter lies in the re-issue slot before its syscall instruction, moves
-it past and puts `-EINTR` in the result register, so that no restart
-follows. That edit is safe at any point: with a handler run, the kernel
-leaves no `ERESTARTNOHAND` or `ERESTART_RESTARTBLOCK` in the frame,
-having made them `EINTR`, and `rt_sigreturn` marks the thread as in no
-syscall (`orig_ax` -1 on x86-64, `forget_syscall` on aarch64), so no
-restart rule applies to the frame again. The flag stops any later call
-through the re-issue slot, and the launcher's handler ends the trap
-without writing its answer, so the program continues where its handler
-sent it. A call that was made goes on to its end all the same: the
-launcher finishes what it writes to program memory, the `.real/`
-entries hidden from a listing, `ST_RDONLY`, a link's text, while the
-result register stays as the handler left it. A handler that left the
-counter at the syscall instruction and changed other registers makes
-the program issue its call again with them, a fresh trap, as the kernel
-would make the call with the registers the handler left.
+When the handler returns, its return runs the restorer's instructions
+in the page. The filter answers an `rt_sigreturn` from that one
+address with an error (7.4.2), so nothing is restored. The call
+returns, and the page's next instructions jump back into the
+trampoline, whose address the block above the presented frame holds.
+
+**What the handler decides.** Back in the trampoline, before any of
+its C runs, the trampoline reloads the record from the block. It does
+not use the register, which holds what the handler left. It compares
+the presented general registers with the frame the program resumes
+from, its counter and result register as the call stands. It copies
+into that frame the mask the handler left, with `SIGSYS` cleared
+(7.5.1), and the handler's `uc_stack`.
+
+On aarch64 the floating-point records go back too. The trampoline
+copies back exactly the bytes it copied out, and never a length read
+again from headers the handler may have edited, so a handler's edit
+reaches the program, as on x86-64 it does through the pointer.
+
+The same mask, with `SIGSYS` cleared, goes into the kernel's frame for
+this delivery. The rest of the launcher's handler then runs with it,
+as the program would after the handler's return. musl needs this: its
+handler, finding a call that is not its cancellable one, blocks its
+cancel signal in the frame and sends the signal again, and that signal
+must stay blocked until the call is done.
+
+If the registers are unchanged, the launcher's call goes on. The
+kernel restarts the re-issue, or has ended it, as it decided before
+the handler ran, or the walk continues to the call.
+
+If they changed, the handler has redirected the program, as musl's
+cancellation moves the counter to its cancel path, or as a
+single-stepping handler sets the trap flag. The trampoline writes the
+registers into the trap's frame and sets the redirect flag. If the
+counter lies in the re-issue slot before its syscall instruction, the
+trampoline moves it past and puts `-EINTR` in the result register, so
+that no restart follows.
+
+That edit is safe at any point. With a handler run, the kernel leaves
+no `ERESTARTNOHAND` or `ERESTART_RESTARTBLOCK` in the frame, having
+made them `EINTR`. `rt_sigreturn` marks the thread as in no syscall
+(`orig_ax` -1 on x86-64, `forget_syscall` on aarch64), so no restart
+rule applies to the frame again.
+
+The flag stops any later call through the re-issue slot. The
+launcher's handler ends the trap without writing its answer, so the
+program continues where its handler sent it. A call that was made
+goes on to its end all the same. The launcher finishes what it writes
+to program memory, such as the `.real/` entries hidden from a listing,
+`ST_RDONLY` or a link's text, while the result register stays as the
+handler left it.
+
+A handler may leave the counter at the syscall instruction and change
+other registers. The program then issues its call again with them, a
+fresh trap, as the kernel would make the call with the registers the
+handler left.
 
 The trampoline then returns through the kernel's frame for this
-delivery as the kernel expects: on x86-64 by a `ret` with the stack
-pointer at that frame's restorer address, into the program's restorer,
-on aarch64 by a `ret` to the `x30` the kernel set, so that the entry the
-kernel pushed at delivery on a shadow stack, x86-64's or aarch64's GCS,
-is the one the return pops. A redirect in the entry stub, before the
-record exists, ends the trap at once: the counter of this delivery's
-frame goes to a `ret` in the page, two bytes into it on x86-64 and four
-on aarch64, with the stack pointer at the trap's frame's restorer
-address on x86-64, and on aarch64 the stack pointer at the trap's frame
-and `x30` the launcher's restorer, which is what the shadow stack holds
-there, so the trap's frame returns to the redirected program and no
-call is made.
+delivery, as the kernel expects. On x86-64 it returns by a `ret` with
+the stack pointer at that frame's restorer address, into the program's
+restorer. On aarch64 it returns by a `ret` to the `x30` the kernel
+set. The entry that the kernel pushed at delivery on a shadow stack,
+x86-64's or aarch64's GCS, is then the one the return pops.
 
-**Leaving otherwise.** A handler that `siglongjmp`s out, or an unwind
-from it that lands in the program's frames, as glibc's cancellation
-unwinds from its handler, leaves the presented frame, the kernel's
-frame for its signal and the launcher's, with the trap's chunk, as a
-`longjmp` out of a nested handler does, and the thread's next trap
-releases the chunk (7.5.4), or a sweep does once the thread is gone.
-What the launcher held at that point stays held: the descriptor of a
-directory through which a long path is re-issued (`connect`, `bind`)
-leaks, one per such leave, since no check can prove a number is still
-the launcher's once a program may have closed and reopened it; and the
-cache's lock, taken during an insert, stays taken, so that the process
-makes no insert again, though a `fork` child starts with it free
-(7.4.4); a release could not tell a lock left so from one a live insert
-holds.
-A handler that
-issues an `rt_sigreturn` of its own on the presented frame resumes the
-program at the presented state with its floating-point state, leaving
-the launcher's frames as a `longjmp` does, but under a shadow stack,
-whose token the presented frame lacks, or on aarch64 with an
-`extra_context`, whose space the kernel requires right after the frame,
-where the kernel refuses it with `SIGSEGV`.
+A redirect in the entry stub, before the record exists, ends the trap
+at once. The counter of this delivery's frame goes to a `ret` in the
+page, two bytes into it on x86-64 and four on aarch64. On x86-64 the
+stack pointer is at the trap's frame's restorer address. On aarch64
+the stack pointer is at the trap's frame, and `x30` is the launcher's
+restorer, which is what the shadow stack holds there. The trap's frame
+then returns to the redirected program, and no call is made.
 
-**Queries and callable stubs.** An install traps; a query, an
-`rt_sigaction` with no new action, passes to the kernel (7.4.2), which
-answers with what the launcher installed: the stub as the handler, the
-program's flags, the restorer installed with the stub, and the mask
-without `SIGSYS` (13 item 20). An install's `oldact` is answered by the
-handler, re-issued with the launcher's own buffer: where the kernel's
-handler is a stub, the old action is the slot's handler and mask with
-the kernel's flags and restorer; otherwise the kernel's answer as it
-stands, the default, ignored, or the launcher's own handler for `SIGSYS`
-(13 item 23). It is written to the program's buffer last, so a bad
-`oldact` is `EFAULT` with the new action in force, as `sys_rt_sigaction`
-leaves it. An install of a stub, which a program can only have from a
-query, installs that stub's handler.
+**Leaving otherwise.** A handler may `siglongjmp` out, or an unwind
+from it may land in the program's frames, as glibc's cancellation
+unwinds from its handler. Either leaves behind the presented frame,
+the kernel's frame for its signal and the launcher's frame, with the
+trap's chunk, as a `longjmp` out of a nested handler does. The
+thread's next trap releases the chunk (7.5.4), or a sweep does once
+the thread is gone.
 
-So a stub can be called as a function: Go's runtime queries each action
-at its start, keeps a handler it finds, and on a fault in C code calls
-the kept handler with the signal, its `siginfo` and its context; a
-handler that queries an action before replacing it calls the old one
-the same way. The slot keeps the restorer installed with the stub, the
-program's, or on aarch64, where a program gives none and the kernel
-would use the vDSO's, the launcher's own, the page's restorer, with
-`SA_RESTORER` set for it and taken out again of an `oldact`. The stub
-tells a delivery from a call by its return address, the word at the
-stack pointer on x86-64 and `x30` on aarch64, which a delivery sets to
-that restorer: equal, the trampoline runs as above; different, it jumps
+What the launcher held at that point stays held:
+
+- The descriptor of a directory through which a long path is
+  re-issued (`connect`, `bind`) leaks, one per such leave. No check
+  can prove that a number is still the launcher's once a program may
+  have closed and reopened it.
+- The cache's lock, taken during an insert, stays taken, so the
+  process makes no insert again, though a `fork` child starts with it
+  free (7.4.4). A release could not tell a lock left so from one that
+  a live insert holds.
+
+A handler may issue an `rt_sigreturn` of its own on the presented
+frame. That resumes the program at the presented state, with its
+floating-point state, and leaves the launcher's frames as a `longjmp`
+does. The kernel refuses it with `SIGSEGV` in two cases: under a
+shadow stack, whose token the presented frame lacks, and on aarch64
+with an `extra_context`, whose space the kernel requires right after
+the frame.
+
+**Queries and callable stubs.** An install traps. A query, an
+`rt_sigaction` with no new action, passes to the kernel (7.4.2). The
+kernel answers with what the launcher installed: the stub as the
+handler, the program's flags, the restorer installed with the stub,
+and the mask without `SIGSYS` (13 item 20).
+
+The handler answers an install's `oldact`, re-issuing the install
+with the launcher's own buffer. Where the kernel's handler is a stub,
+the old action is the slot's handler and mask, with the kernel's flags
+and restorer. Otherwise it is the kernel's answer as it stands: the
+default, ignored, or the launcher's own handler for `SIGSYS` (13 item
+23).
+
+The handler writes the old action to the program's buffer last,
+so a bad `oldact` is `EFAULT` with the new action in force, as
+`sys_rt_sigaction` leaves it. An install of a stub, which a program
+can only have from a query, installs that stub's handler.
+
+A stub can be called as a function. Go's runtime queries
+each action at its start and keeps a handler it finds. On a fault in C
+code, it calls the kept handler with the signal, its `siginfo` and its
+context. A handler that queries an action before replacing it calls
+the old one the same way.
+
+The slot keeps the restorer installed with the stub. That is the
+program's restorer, or, on aarch64 where a program gives none and the
+kernel would use the vDSO's, the launcher's own, the page's restorer.
+For the launcher's restorer, the launcher sets `SA_RESTORER`, and
+takes it out again of an `oldact`.
+
+The trampoline's entry tells a delivery from a call by its return
+address, the word at the stack pointer on x86-64 and `x30` on aarch64.
+A delivery sets the return address to that restorer. If the two are
+equal, the trampoline runs as above. If they differ, the entry jumps
 to the program's handler with the arguments and the return address as
-given, so the handler runs as if called directly. A handler the kernel
-delivered to that ends in a sibling call to a stub, a jump with its
-return address still the restorer, is taken for that same delivery, as
-natively it continues it: the trampoline reads the frame from the stack
-pointer, as the kernel lays it out, the restorer's address and then the
-`ucontext` on x86-64 and the `siginfo` and then the `ucontext` on
-aarch64, never from the argument registers, which the handler may have
-used. On x86-64 the handler so reached receives the delivery's
-`ucontext` as its third argument whatever the caller passed, the same
-value in the usual chain, which hands on what it was given, and another
-only where a caller passes a context it copied or edited; on aarch64
+given, so the handler runs as if called directly.
+
+A handler the kernel delivered to may end in a sibling call to a
+stub, a jump with its return address still the restorer. The
+trampoline takes that for the same delivery, as natively the sibling call
+continues it. The trampoline reads the frame from the stack pointer,
+as the kernel lays it out, never from the argument registers, which
+the handler may have used. On x86-64 the stack holds the restorer's
+address and then the `ucontext`, and on aarch64 the `siginfo` and then
+the `ucontext`.
+
+On x86-64 the handler so reached receives the delivery's `ucontext` as
+its third argument, whatever the caller passed. In the usual chain,
+which hands on what it was given, that is the same value. It differs
+only where a caller passes a context it copied or edited. On aarch64
 `x2` is left as given.
 
-**What it costs.** Outside a trapped call, a few instructions per
-signal, and no stack but, on aarch64, one 16-byte slot for a register
-it saves. Inside one, the presented frame and the block
-above it, the copies and the comparison. On every trap, the record's
-four words, the re-issue slot's check, the entry stub's write and the
-filter's second stage for the `rt_sigreturn` of the trap's own return,
-which the action cache no longer proves allowed (16.2). `test/progs/sigframe.c` reads the frame a handler
-finds for a signal that lands during a blocking trapped open, with and
-without `SA_RESTART`, outside any trap, and in a rain on stats of a
-long path, and what a query and an install's `oldact` report, and a
-handler called by another through a stub a query returned, and that a
-listing a handler moved the program away from leaves the directory
-where it was; the kernel's answers are its expectation, but for the
-query. `test/stackcheck.py` walks the trampoline's C as a root of
-its own, with a budget of its own, and fails on any call it makes out
-of the trampoline's section, since that code runs where the reserved
+**What it costs.** Outside a trapped call, a signal costs a few
+instructions, and no stack but, on aarch64, one 16-byte slot for a
+register the trampoline saves. Inside one, it costs the presented
+frame and the block above it, the copies and the comparison. Every
+trap costs the record's four words, the re-issue slot's check, the
+entry stub's write, and the filter's second stage for the
+`rt_sigreturn` of the trap's own return, which the action cache no
+longer proves allowed (16.2).
+
+`test/progs/sigframe.c` reads the frame a handler finds for a signal
+that lands:
+
+- during a blocking trapped open, with and without `SA_RESTART`;
+- outside any trap;
+- in a rain on stats of a long path.
+
+It also checks what a query and an install's `oldact` report, a
+handler called by another through a stub that a query returned, and
+that a listing from which a handler moved the program away leaves the
+directory where it was. The kernel's answers are its expectation,
+except for the query.
+
+`test/stackcheck.py` walks the trampoline's C as a root of its own,
+with a budget of its own. It fails on any call that code makes out of
+the trampoline's section, since the code runs where the reserved
 register may hold the program's value (7.5.4).
 
 ### 7.6 Identity
 
-For a wrapped program the kernel runs the launcher under the program's
-own path, so `/proc/<pid>/exe`, `comm`, `cmdline`, audit records and
-core-dump names are the program's for every observer. For a program on
-the loader path, built outputs and host-path programs, the kernel's
-`exe` and `maps` name the launcher and `.real/` files, which is 13 item
-10 for observers outside the exclave; `cmdline` is the original `argv`,
-and `comm` and `AT_EXECFN` are what the kernel would have set, carried
-by the handler that exec'd it (7.4.5). From inside, `readlink` of
-`/proc/self/exe` and of the process's own pid answers the program's
-virtual path while `open` and `stat` of it reach the real file, and
-another exclave process's `/proc/<pid>/exe` whose link is the launcher
-answers, and resolves to, the program that process runs, read from the
-`EXCLAVE_EXEC` the kernel keeps in its `environ` (13 item 46), so
+For a wrapped program, the kernel runs the launcher under the
+program's own path, so `/proc/<pid>/exe`, `comm`, `cmdline`, audit
+records and core-dump names are the program's for every observer.
+
+For a program on the loader path, such as built outputs and host-path
+programs, the kernel's `exe` and `maps` name the launcher and `.real/`
+files. For observers outside the exclave, that is 13 item 10.
+`cmdline` is the original `argv`. `comm` and `AT_EXECFN` are what the
+kernel would have set, carried by the handler that exec'd the program
+(7.4.5).
+
+From inside, `readlink` of `/proc/self/exe`, or of the same link
+under the process's own pid, answers the program's virtual path, while
+`open` and `stat` of it reach the real file. Another exclave process's
+`/proc/<pid>/exe`, whose link is the launcher, answers and resolves to
+the program that process runs. The handler reads that program from the
+`EXCLAVE_EXEC` the kernel keeps in the process's `environ` (13 item
+46).
+
 glibc's `$ORIGIN`, Go's `os.Executable`, Rust's `current_exe` and
-self-reading programs get the right file, and a built binary with
+self-reading programs get the right file. A built binary with
 `RUNPATH=$ORIGIN/../lib` finds its libraries inside the exclave.
 
-A program run from a descriptor that has no path, `fexecve` of a
-`memfd` or of a file unlinked since it was opened, is a host program the
-kernel would run from the descriptor. The handler dups the descriptor
-without close-on-exec and execs the launcher with
-`EXCLAVE_EXEC=/proc/self/fd/<dup>`; the child launcher loads the program
-through that link, closes the dup once the segments are mapped, so that
-the program's descriptor table is the kernel's, and answers the link's
-text, `/memfd:name (deleted)`, for `/proc/self/exe`, as the kernel does.
-Its `comm` is the file's own name, `memfd:name` or the unlinked file's,
-and `AT_EXECFN` is `/dev/fd/N`. A script behind such a descriptor goes
-to its interpreter as `/dev/fd/N`, the kernel's spelling, and a
-close-on-exec script is `ENOENT`, as the kernel answers, since the
-interpreter could not open it (13 item 25). For any program exec'd
-through a bare descriptor, `comm` is the name of the file the kernel
-finally loads, an ELF's own and a script's interpreter's, `dash` for
-`#!/bin/sh` (`comm_from_dentry` in `fs/exec.c`, since 6.12; the
-handler answers so on every kernel): the handler sets it where it finds
-that file, and leaves it to the child launcher for a wrapped script,
-whose interpreter the child resolves.
+A program run from a descriptor that has no path is a host program
+the kernel would run from the descriptor: `fexecve` of a `memfd`, or
+of a file unlinked since it was opened. The handler dups the
+descriptor without close-on-exec, and execs the launcher with
+`EXCLAVE_EXEC=/proc/self/fd/<dup>`. The child launcher loads the
+program through that link. It closes the dup once the segments are
+mapped, so that the program's descriptor table is the kernel's. It
+answers the link's text, `/memfd:name (deleted)`, for
+`/proc/self/exe`, as the kernel does.
+
+The program's `comm` is the file's own name, `memfd:name` or the
+unlinked file's, and its `AT_EXECFN` is `/dev/fd/N`.
+
+A script behind such a descriptor goes to its interpreter as
+`/dev/fd/N`, the kernel's spelling. A close-on-exec script is
+`ENOENT`, as the kernel answers, since the interpreter could not open
+it (13 item 25).
+
+For any program exec'd through a bare descriptor, `comm` is the name
+of the file the kernel finally loads. That is an ELF's own name, and a
+script's interpreter's, `dash` for `#!/bin/sh` (`comm_from_dentry` in
+`fs/exec.c`, since 6.12). The handler answers so on every kernel. It
+sets `comm` where it finds that file, and leaves it to the child
+launcher for a wrapped script, whose interpreter the child resolves.
 
 gdb sees the launcher, the executable of every wrapper, so the
-launcher exports six names, the base, entry and real file of the
-program it mapped, the base and file of the loader, and
-`exclave_debug_hook`, which it calls once before the jump, and carries
-a Python script, `src/gdb.py`, that gdb auto-loads from
-`.debug_gdb_scripts` at launch and at every exec of a launcher. The
-script adds the program's, the loader's and every library's symbols
-from the tree, so a `break` in the program or the exclave's libc stops
-with the right frames once the exclave is in gdb's auto-load safe-path;
-13.1 gives the script's mechanics and the recipe, 13 item 1 what gdb
-does not get, and 14.2 why gdb's JIT interface is not used.
+launcher exports six names:
+
+- the base, entry and real file of the program it mapped;
+- the base and file of the loader;
+- `exclave_debug_hook`, which it calls once before the jump.
+
+It also carries a Python script, `src/gdb.py`, which gdb auto-loads
+from `.debug_gdb_scripts` at launch and at every exec of a launcher.
+The script adds the symbols of the program, the loader and every
+library from the tree. Once the exclave is in gdb's auto-load
+safe-path, a `break` in the program or the exclave's libc stops with
+the right frames. 13.1 gives the script's mechanics and the recipe, 13
+item 1 what gdb does not get, and 14.2 why gdb's JIT interface is not
+used.
 
 A tracer is the one reader of another process's `exe` that gets the
-kernel's text: gdb learns what it debugs from `/proc/<pid>/exe` at
-every exec event, loads that file and auto-loads its script, so the
+kernel's text. gdb learns what it debugs from `/proc/<pid>/exe` at
+every exec event, loads that file and auto-loads its script. The
 program's path, the answer every other reader gets, would hide the
-launcher and its script from a gdb inside. The handler asks the
-process's `/proc/<pid>/status` whether its `TracerPid` is the caller,
-its process or one of its threads, only when the link is another
-process's `exe`, and then answers the link as the kernel gives it: the
-launcher for a program on the loader path, and for a wrapper of this
-exclave the launcher's own path, the file the wrapper is, since an
-open of the wrapper's path inside reaches its original (7.4.4). `open`
-and `stat` of the link follow the same answer.
+launcher and its script from a gdb inside.
 
-**The second exec.** gdb given a program, `gdb PROGRAM`, starts it by
-`vfork`, `PTRACE_TRACEME` and an exec of `SHELL -c "exec PROGRAM"`
-(`fork_inferior`), counts the execs that start expects, the shell's
-and the program's or the program's alone (`startup_inferior`), takes
-the image they leave for the file it was given, and reads
-`/proc/<pid>/exe` only at an exec past that count (`follow_exec`).
-Inside, that image is the launcher, so gdb would place the program's
-breakpoints in the launcher's image and never load the script. So the
-exec that makes a `vfork` child's deferred request (7.4.5) carries
-`EXCLAVE_TRACED=1`, and the launcher it starts, of this exclave or
-another, when its `TracerPid` is nonzero, execs its own file once
-more, by its real path, with the same arguments and the variable set to
-2: gdb meets an exec past its count, reads the launcher there, loads its
-symbols and auto-loads the script, and a `break main` given before
-`run` waits pending until the script adds the program.
+When the link is another process's `exe`, the handler asks that
+process's `/proc/<pid>/status` whether its `TracerPid` is the
+caller, the caller's process or one of its threads. If so, the handler
+answers the link as the kernel gives it. For a program on the loader
+path, that is the launcher. For a wrapper of this exclave, it is the
+launcher's own path, the file the wrapper is, since an open of the
+wrapper's path inside reaches its original (7.4.4). `open` and `stat`
+of the link follow the same answer.
 
-gdb counts the shell's exec among its start's, and a second exec of the
-shell would end the count early, with the shell's traps still to come.
-So a launcher whose arguments are `-c` and a command beginning `exec `,
-the shape of gdb's, makes no second exec but marks the next exec its
-process makes, and that exec's launcher makes it. The rule reads the
-arguments, not the program, so it holds for any shell and for a shell
-of another exclave, and it matches any traced program run so: `gdb
---args sh -c 'exec PROGRAM'` with `startup-with-shell off` counts the
-shell's exec alone, and meets the program's exec and its second after
-it. With `set exec-wrapper` gdb counts the wrapper's exec too, which
-the wrapper's second then ends, so the wrapper's first trap stops gdb
-before the program's exec loads the script (13 item 1).
+**The second exec.** `gdb PROGRAM` does three things:
 
-At the second exec the script reads the kernel's copy of the process's
-environment, which holds `EXCLAVE_TRACED=2` and the name the program
-was exec'd by, `EXCLAVE_EXECFN`, as gdb spelt it, and gives gdb that
-name back as its file when the process exits (`exec-file`), so that
-the next `run` starts the program as the first did and under the same
-name, a link unresolved, which a program that reads its `argv[0]`
-needs; a later exec of a launcher in the same run gives gdb that
-program's name instead, as gdb's own following of an exec would. It
-costs no syscall when nothing is traced: the handler's check is a
-search of its own scratch chunks, and the launcher's a search of its
-environment. Under a tracer that started its program so, it costs one
-exec and one read of `/proc/self/status`, and the tracer meets one exec
-stop more than the kernel gives (13 item 54). A `fork` child's request,
-as strace makes it, is made at once and its exec carries no mark, and
-an attached process or a fork child gdb follows needs none: gdb reads
-the launcher at the attach or at the child's exec. A launcher older
-than the variable passes it to its program and makes no second exec.
+- it starts the program by `vfork`, `PTRACE_TRACEME` and an exec of
+  `SHELL -c "exec PROGRAM"` (`fork_inferior`);
+- it counts the execs that start expects, the shell's and the
+  program's, or the program's alone (`startup_inferior`), and takes
+  the image they leave for the file it was given;
+- it reads `/proc/<pid>/exe` only at an exec past that count
+  (`follow_exec`).
+
+Inside, that image is the launcher. gdb would place the program's
+breakpoints in the launcher's image, and never load the script.
+
+The exec that makes a `vfork` child's deferred request (7.4.5)
+carries `EXCLAVE_TRACED=1`. The launcher it starts, of this
+exclave or another, checks its `TracerPid`. When that is nonzero, the
+launcher execs its own file once more, by its real path, with the same
+arguments and the variable set to 2. gdb meets an exec past its count,
+reads the launcher there, loads its symbols and auto-loads the script.
+A `break main` given before `run` waits pending until the script adds
+the program.
+
+gdb counts the shell's exec among its start's execs. A second exec of
+the shell would end the count early, with the shell's traps still to
+come. A launcher whose arguments are `-c` and a command beginning
+`exec `, the shape of gdb's, makes no second exec. Instead it marks
+the next exec its process makes, and that exec's launcher makes the
+second exec.
+
+The rule reads the arguments, not the program, so it holds for any
+shell, and for a shell of another exclave. It matches any traced
+program run so. `gdb --args sh -c 'exec PROGRAM'` with
+`startup-with-shell off` counts the shell's exec alone, and meets the
+program's exec and its second exec after it. With `set exec-wrapper`,
+gdb counts the wrapper's exec too, which the wrapper's second exec
+then ends, so the wrapper's first trap stops gdb before the program's
+exec loads the script (13 item 1).
+
+At the second exec, the script reads the kernel's copy of the
+process's environment. It holds `EXCLAVE_TRACED=2`, and
+`EXCLAVE_EXECFN`, the name the program was exec'd by, as gdb spelt it.
+When the process exits, the script gives gdb that name back as its
+file (`exec-file`). The next `run` then starts the program as the
+first did, and under the same name, a link unresolved, which a program
+that reads its `argv[0]` needs.
+
+A later exec of a launcher in the same run gives gdb that program's
+name instead, as gdb's own following of an exec would.
+
+The second exec costs no syscall when nothing is traced. The handler's
+check is a search of its own scratch chunks, and the launcher's check
+a search of its environment. Under a tracer that started its program
+so, it costs one exec and one read of `/proc/self/status`. The tracer
+meets one exec stop more than the kernel gives (13 item 54).
+
+A `fork` child's request, as strace makes it, is made at once, and its
+exec carries no mark. An attached process, or a fork child that gdb
+follows, needs none: gdb reads the launcher at the attach or at the
+child's exec.
 
 ### 7.7 CPU check
 
-The manifest's `cpu` (6.2) is compared on x86-64 with `cpuid` leaves 1,
-7 and `0x80000001` for the `x86-64-v2`, `v3` and `v4` feature sets. The
-vector levels also need the register state the kernel has enabled, read
-from XCR0 with `xgetbv`, since a kernel booted with that state off
-(`noxsave`, `clearcpuid`) leaves the instructions faulting on a CPU that
-has them: SSE and AVX state for `v3`, and the AVX-512 opmask and both
-ZMM halves too for `v4`, as glibc asks. `test/isa_test.c` checks the
-decision against made-up `cpuid` and XCR0 values and against gcc's
-`__builtin_cpu_supports` on the machine it runs on. On aarch64 the
-levels are read from `AT_HWCAP`: `armv8.1-a` (LSE atomics and CRC32) and
-`armv8.2-a` (with `DC CVAP`); `x86-64`, and `aarch64` or `armv8-a`, are
-the baselines. Each launcher knows its own machine's names only. A
-mismatch, or a `cpu` string the launcher does not know, is a clear
-error before anything runs; since the launcher ships inside the
-exclave, an unknown string means a damaged exclave, and `exclave check`
-and `wrap` refuse one that names it (10.3). An exclave built
-for two CPU levels is two exclaves: several roots chosen by this check
-would be the one thing that made an exclave more than one tree.
+On x86-64 the launcher compares the manifest's `cpu` (6.2) with
+`cpuid` leaves 1, 7 and `0x80000001`, for the `x86-64-v2`, `v3` and
+`v4` feature sets. The vector levels also need the register state that
+the kernel has enabled, which the launcher reads from XCR0 with
+`xgetbv`. A kernel booted with that state off (`noxsave`,
+`clearcpuid`) leaves the instructions faulting on a CPU that has them.
+`v3` needs the SSE and AVX state, and `v4` the AVX-512 opmask and both
+ZMM halves too, as glibc asks.
+
+`test/isa_test.c` checks the decision
+against made-up `cpuid` and XCR0 values, and against gcc's
+`__builtin_cpu_supports` on the machine it runs on.
+
+On aarch64 the launcher reads the levels from `AT_HWCAP`: `armv8.1-a`
+(LSE atomics and CRC32) and `armv8.2-a` (with `DC CVAP`). `x86-64`,
+and `aarch64` or `armv8-a`, are the baselines. Each launcher knows its
+own machine's names only.
+
+A mismatch, or a `cpu` string the launcher does not know, is a clear
+error before anything runs. The launcher ships inside the exclave, so
+an unknown string means a damaged exclave, and `exclave check` and
+`wrap` refuse one that names it (10.3). An exclave built for two CPU
+levels is two exclaves. Several roots chosen by this check would be
+the one thing that made an exclave more than one tree.
 
 ### 7.8 `chroot`
 
-Refused with `EPERM` (7.4.3), and stays refused. Re-rooting by
-translation would have one use, running maintainer scripts in a scratch
-copy of a tree, and that needs a writable root, which is a second world
-(8.2); the tool synthesises what maintainer scripts would have done
-instead (10.1).
+`chroot` is refused with `EPERM` (7.4.3), and stays refused.
+Re-rooting by translation would have one use, running maintainer
+scripts in a scratch copy of a tree. That needs a writable root, which
+is a second world (8.2). The tool synthesises what maintainer scripts
+would have done instead (10.1).
 
 ## 8. Visibility rule
 
-Every path a program names is either an **exclave path**, which the
-tree answers for, read-only, or a **host path**, which the host answers
-for as it would without the exclave. This section is the rule that
-decides which, and what the exclave answers for its own paths.
+Every path a program names is one of two kinds. An **exclave path** is
+one the tree answers for, read-only. A **host path** is one the host
+answers for, as it would without the exclave. This section is the rule
+that decides which, and what the exclave answers for its own paths.
 
 ### 8.1 Ownership
 
@@ -2858,111 +3073,138 @@ it, and every part rules it as it rules that directory.
 
 1. **An exclave owns every top-level entry of its tree that is not an
    empty directory.** An empty directory is a placeholder, which the
-   exclave does not own; a directory that cannot be listed is not a
-   placeholder. The launcher reads the set from `tree/`, so the tree
-   is its only source: a start lists the top level, where every entry
-   but a directory is the exclave's, and a directory is read, one
+   exclave does not own. A directory that cannot be listed is not a
+   placeholder.
+
+   The launcher reads the set from `tree/`, so the tree is its only
+   source. A start lists the top level, where every entry but a
+   directory is the exclave's. The launcher reads a directory, in one
    listing, when a path of the process first reaches it, since a
    process that never names `/srv` need not learn whether it is empty
-   (16.6 item 11). The first read's answer holds for the life of the
+   (16.6 item 11).
+
+   The first read's answer holds for the life of the
    process, whichever thread, signal handler or `vfork` child asked
-   first, and a `fork` child starts with what its parent had read. A
-   volatile directory (rule 3) is the host's whatever it
-   holds, so it is not read and is no entry of the set. The
-   tool ships empty placeholders for `/home`, `/root`, `/boot`, `/mnt`,
-   `/media`, `/opt`, `/srv`, `/tmp`, `/proc`, `/dev`, `/sys` and `/run`,
-   and for `/var/tmp`, so that `ls /` lists them and `cd /home` works;
-   a file dropped into a placeholder makes the directory the exclave's
-   with nothing to refresh. The root directory itself is the tree's
-   (8.3). The tables behind the rule are fixed: 256 top-level entries,
-   a volatile one and a placeholder not counted, 256 `own` records, 32 `host` records
-   and 32 `data` records. The launcher refuses to start beyond them
-   and `exclave wrap` refuses to wrap, with the same numbers (13 item
-   33).
+   first. A `fork` child starts with what its parent had read. A
+   volatile directory (rule 3) is the host's whatever it holds, so the
+   launcher does not read it, and it is no entry of the set.
+
+   The tool ships empty placeholders for `/home`, `/root`, `/boot`,
+   `/mnt`, `/media`, `/opt`, `/srv`, `/tmp`, `/proc`, `/dev`, `/sys`
+   and `/run`, and for `/var/tmp`, so that `ls /` lists them and
+   `cd /home` works. A file dropped into a placeholder makes the
+   directory the exclave's, with nothing to refresh. The root
+   directory itself is the tree's (8.3).
+
+   The tables behind the rule are fixed: 256 top-level entries (a
+   volatile one and a placeholder not counted), 256 `own` records,
+   32 `host` records and 32 `data` records. The launcher refuses to
+   start beyond them, and `exclave wrap` refuses to wrap, with the
+   same numbers (13 item 33).
 2. **The host owns everything else.** `/srv`, `/mnt`, `/opt`, `/home`,
    whatever the host has. Reading data anywhere needs no configuration.
 3. **The kernel's volatile directories are always the host's:** `/proc`,
    `/dev`, `/sys`, `/tmp`, `/var/tmp` and `/run`, whatever the tree
    ships, and whatever an `own` record says.
 4. **The working directory.** At the start of a run the launcher
-   canonicalises the inherited working directory. Under
-   `<exclave>/tree/` it becomes its
-   virtual path and is given to no one, so a wrapper run from inside the
-   tree does not hand `/usr/bin` to the host. Host-owned, it needs
-   nothing. On an exclave path, the working directory is given to the
-   host as a subtree, so relative paths into its subdirectories,
-   `-o build/x.o` and `-I include`, resolve on the host. The directories
-   on the way to it are the host's too, as directories, so that
-   `realpath`, `pwd -P` and a compiler locating itself by an absolute
-   path can walk them; their other entries are not, and `..` above the
-   working directory otherwise stays in the exclave (13 item 14).
-   Whether the working directory is an exclave path is decided by the
-   other rules, without this one. The directory is the run's. A run
-   of an exclave starts where a process enters it, at the border or
-   from another exclave's process; every launcher of the run is told
-   the directory by the one that exec'd it (7.4.5) and gives the host
-   the same subtree wherever its own process was started, so that a
-   shell that has changed directory and the programs it then starts
-   see one tree, as natively. A run that starts where there is
-   nothing to give is given nothing later (13 item 63).
+   canonicalises the inherited working directory:
+
+   - Under `<exclave>/tree/`, it becomes its virtual path and is given
+     to no one, so a wrapper run from inside the tree does not hand
+     `/usr/bin` to the host.
+   - Host-owned, it needs nothing.
+   - On an exclave path, it is given to the host as a subtree, so
+     relative paths into its subdirectories, `-o build/x.o` and
+     `-I include`, resolve on the host.
+
+   The directories on the way to it are the host's too, as
+   directories, so that `realpath`, `pwd -P` and a compiler locating
+   itself by an absolute path can walk them. Their other entries are
+   not, and `..` above the working directory otherwise stays in the
+   exclave (13 item 14). The other rules, without this one, decide
+   whether the working directory is an exclave path.
+
+   The directory is the run's. A run of an exclave starts where a
+   process enters it, at the border or from another exclave's
+   process. Every launcher of the run is told the directory by the one
+   that exec'd it (7.4.5). It gives the host the same subtree wherever
+   its own process was started, so that a shell that has changed
+   directory and the programs it then starts see one tree, as
+   natively. A run that starts where there is nothing to give is given
+   nothing later (13 item 63).
 5. **Eleven host identity files and three identity directories are the
-   host's by default.** The files: `/etc/passwd`, `/etc/group`,
+   host's by default.** The files are `/etc/passwd`, `/etc/group`,
    `/etc/nsswitch.conf`, `/etc/host.conf`, `/etc/resolv.conf`,
    `/etc/hosts`, `/etc/localtime`, the trust bundles
    `/etc/ssl/certs/ca-certificates.crt` and
    `/etc/pki/tls/certs/ca-bundle.crt`, and Java's trust stores
-   `/etc/ssl/certs/java/cacerts` and `/etc/pki/java/cacerts`, each pair
-   Debian's name and Red Hat's. The directories: `/etc/ssl/certs` and
-   `/etc/pki/tls/certs`, the directories of the two bundles, where a
-   host's trust tool keeps its authorities one to a name, by name and by
-   subject hash, for a library that verifies through a directory
-   (OpenSSL's `CApath`, which Debian's OpenSSL reaches through
-   `/usr/lib/ssl/certs`, and the two directories Go's `crypto/x509`
-   reads); and `/var/lib/sss`, SSSD's state, where SSSD's lookup module
-   finds the daemon by its socket and its memory cache, as the host's
-   other directory services keep theirs under `/run`. They describe who
-   the user is, how names are looked up, DNS, the time zone and which
-   authorities the machine trusts, all of which belong to the host, and
-   they are data, read by libc, by TLS libraries, by a JDK or by SSSD's
-   lookup module in formats those read whatever their version, not code:
+   `/etc/ssl/certs/java/cacerts` and `/etc/pki/java/cacerts`. Each pair
+   is Debian's name and Red Hat's.
+
+   The directories are:
+
+   - `/etc/ssl/certs` and `/etc/pki/tls/certs`, the directories of the
+     two bundles. A host's trust tool keeps its authorities there one
+     to a name, by name and by subject hash, for a library that
+     verifies through a directory: OpenSSL's `CApath`, which Debian's
+     OpenSSL reaches through `/usr/lib/ssl/certs`, and the two
+     directories Go's `crypto/x509` reads.
+   - `/var/lib/sss`, SSSD's state, where SSSD's lookup module finds
+     the daemon by its socket and its memory cache, as the host's other
+     directory services keep theirs under `/run`.
+
+   They describe who the user is, how names are looked up, DNS, the
+   time zone and which authorities the machine trusts, all of which
+   belong to the host. They are data, not code. libc, TLS libraries, a
+   JDK or SSSD's lookup module read them, in formats those read
+   whatever their version.
+
    `/etc/localtime` is a TZif file, on most hosts a symlink into the
    host's `/usr/share/zoneinfo`, which the kernel follows on the host
-   (8.4), so the zone needs no `tzdata` in the tree, and a certificate
-   in the trust directory is a link into the host's
+   (8.4), so the zone needs no `tzdata` in the tree. A
+   certificate in the trust directory is a link into the host's
    `/usr/share/ca-certificates` or `/usr/local/share/ca-certificates`,
    followed there the same way. Seven of the files are on PRoot's
-   default binding list. `own` on an identity file or directory removes
-   it, and `own` on a path inside an identity directory makes that path
-   the exclave's. One the host lacks falls through to the exclave's, an
-   identity file inside an identity directory the host has included: Red
-   Hat's hosts have `/etc/ssl/certs` and no `ca-certificates.crt` in it,
-   so a Debian tree reads its own bundle there, and Fedora 44 keeps the
-   hash links in `/etc/pki/tls/certs` and neither bundle, so any tree
-   does. Where the host's
-   identity directory is a link at its name, as Fedora's and Red Hat's
-   `/etc/ssl/certs` are, the directory the kernel resolves it to is an
-   identity directory too, at its own name, so that the names the kernel
-   gives a working directory or a descriptor there are the host's
-   inside. The tool ships each of the eleven files as an empty
-   placeholder when the tree lacks it, and the path walk treats the
-   directories on the way to an identity file or directory as
-   directories whether or not the exclave ships them (8.4).
-6. **The exclave's own directory** is the host's, with the directories
-   on the way to it, whatever prefix it lives under: a program that
-   locates its files relative to its real executable path, as gcc does
-   from `argv[0]`, must reach them. The tree itself is not made the
-   host's by this: in the walk, the real path of `tree/` is an alias of
-   `/`, so a path spelt through it is the same virtual path, an exclave
-   path and read-only like any other, and the wrappers are reachable by
-   the real paths the kernel reports for them because those paths
-   resolve to themselves.
+   default binding list.
 
-`host <path>` adds a host path at its own name; `own <path>` makes one
-the exclave's. A `host` record whose host path is a directory gives
-the host that subtree; one whose host path is a file or a symlink is
-followed on the host like an identity file (8.4) and stands for that
-one name; one whose host path does not exist is dropped, and
-the exclave answers.
+   `own` on an identity file or directory removes it, and `own` on a
+   path inside an identity directory makes that path the exclave's.
+
+   An identity file or directory that the host lacks falls through to
+   the exclave's. That includes an identity file inside an identity
+   directory the host has. Red Hat's hosts have `/etc/ssl/certs` and no
+   `ca-certificates.crt` in it, so a Debian tree reads its own bundle
+   there. Fedora 44 keeps the hash links in `/etc/pki/tls/certs` and
+   neither bundle, so any tree reads its own bundle there.
+
+   The host's identity directory may be a link at its name, as
+   Fedora's and Red Hat's `/etc/ssl/certs` are. The directory the
+   kernel resolves it to is then an identity directory too, at its own
+   name, so that the names the kernel gives a working directory or a
+   descriptor there are the host's inside.
+
+   The tool ships each of the eleven files as an empty placeholder
+   when the tree lacks it. The path walk treats the directories on the
+   way to an identity file or directory as directories, whether or not
+   the exclave ships them (8.4).
+6. **The exclave's own directory** is the host's, with the directories
+   on the way to it, whatever prefix it lives under. A program that
+   locates its files relative to its real executable path, as gcc does
+   from `argv[0]`, must reach them. This does not make the tree itself
+   the host's. In the walk, the real path of `tree/` is an alias of
+   `/`, so a path spelt through it is the same virtual path, an
+   exclave path and read-only like any other. The wrappers are
+   reachable by the real paths the kernel reports for them, because
+   those paths resolve to themselves.
+
+`host <path>` adds a host path at its own name, and `own <path>` makes
+one the exclave's. What a `host` record does depends on its host path:
+
+- a directory: the record gives the host that subtree;
+- a file or a symlink: the record is followed on the host like an
+  identity file (8.4), and stands for that one name;
+- a path that does not exist: the record is dropped, and the exclave
+  answers.
 
 When several parts apply, the launcher decides in this order:
 
@@ -2972,10 +3214,11 @@ When several parts apply, the launcher decides in this order:
    own directory (rule 6), each with the directories on the way to it,
    are the host's.
 4. A volatile directory (rule 3) is the host's.
-5. Otherwise the longest matching prefix among the `host` records and
-   the identity directories, and the owned paths, rule 1's entries, the
-   `own` records and the identity files inside an identity directory
-   that the host lacks, wins; at equal length the `host` record wins.
+5. Otherwise the longest matching prefix wins. The candidates are the
+   `host` records and the identity directories, and the owned paths:
+   rule 1's entries, the `own` records, and the identity files inside
+   an identity directory that the host lacks. At equal length the
+   `host` record wins.
 6. A path no prefix matches is the host's (rule 2).
 
 ### 8.2 Read-only by refusal
@@ -7640,8 +7883,8 @@ specified.
   boundary (7.4.2).
 - **`clone3` is refused with `ENOSYS`**: honouring it means copying the
   signal frame and its FPU save area for the child, a dependence on the
-  kernel's frame layout on both architectures, to save some sixty traps per
-  spawn (7.5.5). A flag only `clone3` offers, which a library came to
+  kernel's frame layout on both architectures, to save a handful of traps
+  per spawn (7.5.5). A flag only `clone3` offers, which a library came to
   need and so dropped its fallback to `clone`, would reopen it.
 - **A program's own seccomp filter is honoured by the kernel, through a
   judge slot in the syscall page, for the actions `ALLOW`, `LOG`,
