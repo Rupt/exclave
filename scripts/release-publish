@@ -101,7 +101,7 @@ elif [ "$remote" != "$head" ]; then
 fi
 
 if ! gh release view "v$n" >/dev/null 2>&1; then
-    gh release create "v$n" --verify-tag --title "exclave $n" --notes '' \
+    gh release create "v$n" --verify-tag --notes '' \
         "$release_dir"/* >/dev/null
 fi
 echo "release-publish: release $n is published: $(gh release view "v$n" --json url --jq .url)"

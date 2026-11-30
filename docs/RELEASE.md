@@ -60,8 +60,9 @@ commit of its own and run the script again, which keeps `VERSION`.
    The matrix job runs the rows, or finds them not due since a commit
    they passed on (`scripts/matrix-due`).
 4. Makes the annotated tag `vN` on `HEAD` and pushes it.
-5. Creates the GitHub release of `vN`, titled "exclave N", with the
-   files and no text. The README says what the commands do.
+5. Creates the GitHub release of `vN` with the files, no title and no
+   text, so the page names the version once, by its tag. The README
+   says what the commands do.
 
 Run again, the script passes over what is done. It dispatches a failed
 run again, which retries a run that failed by chance. Fix a defect in
