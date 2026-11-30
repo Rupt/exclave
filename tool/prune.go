@@ -11,6 +11,8 @@ import (
 	"golang.org/x/sys/unix"
 
 	"exclave/tool/format"
+	"exclave/unpack"
+	"exclave/unpack/ldcache"
 )
 
 // A uniq holds distinct strings in the order added, with an index.
@@ -50,9 +52,6 @@ func licenceFilesAt(dir, rel string, out *[]string) {
 		}
 	}
 }
-
-// apkDatabase is apk's database of installed packages, which unpack writes for an Alpine tree.
-const apkDatabase = "/lib/apk/db/installed"
 
 // findShares lists the virtual paths of the packages' licence texts, which prune keeps: under
 // every usr/share/ of the tree, a data directory's included, Debian's doc/PKG/copyright and every
@@ -192,7 +191,7 @@ func cmdPrune(args []string) int {
 	if programs == 0 {
 		fail("the logs name no program in this exclave; nothing to prune to")
 	}
-	for _, f := range append(append([]string(nil), identityFiles...), "/etc/ld.so.cache") {
+	for _, f := range append(append([]string(nil), identityFiles...), ldcache.Path) {
 		if lexists(treeReal(root, f)) {
 			keep.add(f)
 		}
@@ -228,8 +227,8 @@ func cmdPrune(args []string) int {
 	var licences []string // the packages' licence texts go with every copy
 	findShares(root, "", &licences)
 	// and Alpine's package database, where its packages' licences are recorded by name (10.1)
-	if lexists(treeReal(root, apkDatabase)) {
-		licences = append(licences, apkDatabase)
+	if lexists(treeReal(root, unpack.APKDatabase)) {
+		licences = append(licences, unpack.APKDatabase)
 	}
 	for _, v := range licences {
 		var links []string

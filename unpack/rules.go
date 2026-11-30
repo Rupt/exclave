@@ -31,6 +31,7 @@ import (
 	"exclave/unpack/ldcache"
 	"exclave/unpack/reader"
 	"exclave/unpack/root"
+	"path"
 )
 
 // rule is a synthesis rule: its name in the log, and the function that makes what it makes.
@@ -373,7 +374,11 @@ func busyboxApplets(r *root.Root, _ []*Package, log logger) (bool, error) {
 	return true, nil
 }
 
-// apkDatabase writes apk's database of installed packages, /lib/apk/db/installed, as apk-tools
+// APKDatabase is apk's database of installed packages, which unpack writes for an Alpine tree and
+// the command's prune keeps.
+const APKDatabase = "/lib/apk/db/installed"
+
+// apkDatabase writes apk's database of installed packages, APKDatabase, as apk-tools
 // writes it when it installs them: one record per package from its .PKGINFO, in the order of
 // the packages' names, each keyed by its control section's checksum (C:), and /etc/apk/world,
 // which apk reads with it. It is where an Alpine system records each package's licence, by name,
@@ -388,7 +393,7 @@ func apkDatabase(r *root.Root, packages []*Package, log logger) (bool, error) {
 			apks = append(apks, p)
 		}
 	}
-	const db = "/lib/apk/db/installed"
+	db := APKDatabase
 	if len(apks) == 0 || r.Lexists(db) {
 		return false, nil
 	}
@@ -421,7 +426,7 @@ func apkDatabase(r *root.Root, packages []*Package, log logger) (bool, error) {
 		}
 		b.WriteString("\n")
 	}
-	if err := r.Makedirs("lib/apk/db"); err != nil {
+	if err := r.Makedirs(strings.TrimPrefix(path.Dir(APKDatabase), "/")); err != nil {
 		return false, err
 	}
 	if err := r.WriteBytes(db, []byte(b.String()), 0o644); err != nil {

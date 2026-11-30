@@ -48,6 +48,15 @@ import (
 type Log func(line string)
 
 // The machines ldconfig's readelflib tells apart.
+// The cache's format as glibc writes it, which the command's checks read too: its path, the
+// magic its header begins with, and the sizes of the header and of an entry.
+const (
+	Path       = "/etc/ld.so.cache"
+	Magic      = "glibc-ld.so.cache1.1"
+	HeaderSize = 48
+	EntrySize  = 24
+)
+
 const (
 	EM386     = 3
 	EMX8664   = 62
@@ -74,7 +83,6 @@ const (
 	ntGnuPropertyType0       = 5
 	gnuPropertyX86Isa1Needed = 0xC0008002
 
-	magic          = "glibc-ld.so.cache1.1"
 	endianLittle   = 2
 	extensionMagic = 0xEAA42174
 	tagGenerator   = 0
@@ -943,7 +951,7 @@ func (l *Ldconfig) cache() []byte {
 		all[h] = true
 	}
 	strs := newStringTable(all)
-	strOffset := 48 + 24*len(entries)
+	strOffset := HeaderSize + EntrySize*len(entries)
 	var body []byte
 	le := binary.LittleEndian
 	for _, e := range entries {
@@ -958,7 +966,7 @@ func (l *Ldconfig) cache() []byte {
 		body = le.AppendUint64(body, hwcap)
 	}
 	extOffset := (strOffset + len(strs.data) + 3) &^ 3
-	header := []byte(magic)
+	header := []byte(Magic)
 	header = le.AppendUint32(header, uint32(len(entries)))
 	header = le.AppendUint32(header, uint32(len(strs.data)))
 	header = append(header, endianLittle, 0, 0, 0)
@@ -1057,15 +1065,15 @@ func Write(r *root.Root, ldconfig string, log Log) (*Ldconfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	if r.Lexists("/etc/ld.so.cache") {
-		if err := r.Remove("/etc/ld.so.cache"); err != nil {
+	if r.Lexists(Path) {
+		if err := r.Remove(Path); err != nil {
 			return nil, err
 		}
 	}
-	if err := r.WriteBytes("/etc/ld.so.cache", data, 0o644); err != nil {
+	if err := r.WriteBytes(Path, data, 0o644); err != nil {
 		return nil, err
 	}
-	if err := r.Chmod("/etc/ld.so.cache", 0o644); err != nil {
+	if err := r.Chmod(Path, 0o644); err != nil {
 		return nil, err
 	}
 	return run, nil

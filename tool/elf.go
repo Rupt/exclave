@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"exclave/tool/format"
+	"exclave/unpack/ldcache"
 )
 
 const (
@@ -210,7 +211,7 @@ func cacheStr(data []byte, at uint64) (string, bool) {
 // no entries, and one whose entries cannot all be read under either base keeps those the second
 // base read before the first that failed.
 func readCache(root string) ([]cacheEntry, bool) {
-	r := treeResolve(root, "/etc/ld.so.cache", true, nil)
+	r := treeResolve(root, ldcache.Path, true, nil)
 	if r == "" {
 		return nil, false
 	}
@@ -224,14 +225,14 @@ func readCache(root string) ([]cacheEntry, bool) {
 // parseCache is the entries of an ld.so.cache's bytes, as readCache gives them.
 func parseCache(data []byte) []cacheEntry {
 	n := uint64(len(data))
-	m := bytes.Index(data, []byte("glibc-ld.so.cache1.1"))
-	if m < 0 || uint64(m)+48 > n {
+	m := bytes.Index(data, []byte(ldcache.Magic))
+	if m < 0 || uint64(m)+ldcache.HeaderSize > n {
 		return nil
 	}
 	off := uint64(m)
-	entries := off + 48
+	entries := off + ldcache.HeaderSize
 	nlibs := le(data[off+20:], 4)
-	if entries+24*nlibs > n {
+	if entries+ldcache.EntrySize*nlibs > n {
 		return nil
 	}
 	// offsets are from the header; failing that, from the string table
