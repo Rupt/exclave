@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"exclave/unpack/ldcache"
+
+	"exclave/tool/format"
 )
 
 // ---------------------------------------------------------------- machines (7.1)
@@ -45,7 +47,7 @@ func ownMachine() *machine {
 // tree as that machine's loader would, so an exclave of another architecture is wrapped and
 // checked here. A launcher for a machine the table lacks is refused.
 func machineOfLauncher(ex string) {
-	ld := pathJoin(ex, ".exclave/launcher")
+	ld := pathJoin(ex, format.LauncherFile)
 	e, rc, _, _ := elfRead(ld)
 	if rc != elfOK {
 		return

@@ -628,5 +628,5 @@ func writeRecords(out string, packages []*Package) error {
 		}
 		records = append(records, format.Rec("pkg", fields...))
 	}
-	return os.WriteFile(filepath.Join(out, ".exclave", "hashes"), format.Dump(records, format.Hashes), 0o666)
+	return os.WriteFile(filepath.Join(out, format.HashesFile), format.Dump(records, format.Hashes), 0o666)
 }

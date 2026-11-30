@@ -57,7 +57,7 @@ func treeReal(root, vpath string) string { return pathJoin(root, strings.TrimLef
 // when there is one.
 func payloadPath(real string) string {
 	slash := strings.LastIndexByte(real, '/')
-	p := real[:slash+1] + ".real/" + real[slash+1:]
+	p := real[:slash+1] + format.RealDir + "/" + real[slash+1:]
 	if _, err := os.Stat(p); err == nil {
 		return p
 	}
@@ -185,7 +185,7 @@ func treeRealDir(root, d string) (string, string) {
 
 // manifestOf is the exclave's manifest's records, none when it has no manifest.
 func manifestOf(ex string) []format.Record {
-	p := pathJoin(ex, ".exclave/manifest")
+	p := pathJoin(ex, format.ManifestFile)
 	if _, err := os.Stat(p); err != nil {
 		return nil
 	}
@@ -212,7 +212,7 @@ func dataPrefixes(ex string) []string { return valuesOf(manifestOf(ex), "data") 
 // directories, and none that is a volatile directory, which is the host's whatever the tree ships
 // there (rule 3), as the launcher reads it.
 func ownedTop(ex string) []string {
-	root := pathJoin(ex, "tree")
+	root := pathJoin(ex, format.TreeDir)
 	e, err := listDir(root)
 	if err != nil {
 		failErrno(root, err)

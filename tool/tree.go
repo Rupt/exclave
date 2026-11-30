@@ -24,8 +24,8 @@ import (
 // requireExclave refuses ex before anything is read or written unless it holds tree/, and
 // .exclave/ too for every command but wrap; a wrapped exclave's launcher names its machine.
 func requireExclave(ex, cmd string) {
-	hasExclave := isDir(pathJoin(ex, ".exclave"))
-	if !isDir(pathJoin(ex, "tree")) {
+	hasExclave := isDir(pathJoin(ex, format.MetaDir))
+	if !isDir(pathJoin(ex, format.TreeDir)) {
 		fail("refusing: %s has no tree/ directory", ex)
 	}
 	if cmd != "wrap" && !hasExclave {
@@ -206,7 +206,7 @@ func (h *hashing) walk(real, rel string) {
 		if e[i].err != nil {
 			failErrno(p, e[i].err)
 		}
-		if e[i].name == ".real" && e[i].isDir {
+		if e[i].name == format.RealDir && e[i].isDir {
 			hasReal = true
 			continue
 		}
@@ -216,7 +216,7 @@ func (h *hashing) walk(real, rel string) {
 		}
 	}
 	if hasReal {
-		dotReal := pathJoin(real, ".real")
+		dotReal := pathJoin(real, format.RealDir)
 		re, err := h.l.list(dotReal)
 		if err != nil {
 			unreadable(dotReal, err)
@@ -229,7 +229,7 @@ func (h *hashing) walk(real, rel string) {
 			if re[i].err != nil {
 				failErrno(p, re[i].err)
 			}
-			h.addEntry(relJoin(relJoin(rel, ".real"), re[i].name), p, &re[i].st)
+			h.addEntry(relJoin(relJoin(rel, format.RealDir), re[i].name), p, &re[i].st)
 		}
 	}
 	for _, name := range subdirs {
@@ -329,7 +329,7 @@ func (l *listing) list(dir string) ([]entryInfo, error) {
 func (l *listing) payload(real string) string {
 	if l != nil {
 		slash := strings.LastIndexByte(real, '/')
-		if d, ok := l.dirs[real[:max(slash, 0)]]; ok && d.err == nil && !hasName(d.e, ".real") {
+		if d, ok := l.dirs[real[:max(slash, 0)]]; ok && d.err == nil && !hasName(d.e, format.RealDir) {
 			return real
 		}
 	}
@@ -446,7 +446,13 @@ func walkDirs(root string, bottomUp bool, fn walkFn) {
 	(*listing)(nil).walkDirsAt(root, "", bottomUp, fn)
 }
 
-func isRealDir(dir string) bool { return path.Base(dir) == ".real" }
+// realParent is the directory a .real/ directory sits in, and whether dir is one (6.1).
+func realParent(dir string) (string, bool) {
+	if path.Base(dir) != format.RealDir {
+		return "", false
+	}
+	return dir[:len(dir)-len("/"+format.RealDir)], true
+}
 
 // strays lists every file in a .real/ directory with no wrapper beside it, as /PATH from root (6.1).
 func strays(root string) []string { return (*listing)(nil).strays(root) }
@@ -456,10 +462,10 @@ func strays(root string) []string { return (*listing)(nil).strays(root) }
 func (l *listing) strays(root string) []string {
 	var out []string
 	l.walkDirsAt(root, "", false, func(dir, rel string, e []entryInfo) {
-		if !isRealDir(dir) {
+		parent, ok := realParent(dir)
+		if !ok {
 			return
 		}
-		parent := dir[:len(dir)-len("/.real")]
 		for i := range e {
 			if e[i].isDir {
 				continue
@@ -480,14 +486,14 @@ func (l *listing) walkFilesAt(dir, rel string, fn fileFn) {
 		return
 	}
 	for i := range e {
-		if e[i].isDir && (e[i].name == ".real" || !isLnk(&e[i].st)) {
+		if e[i].isDir && (e[i].name == format.RealDir || !isLnk(&e[i].st)) {
 			continue
 		}
 		r := relJoin(rel, e[i].name)
 		fn(pathJoin(dir, e[i].name), "/"+r, &e[i].st)
 	}
 	for i := range e {
-		if !e[i].isDir || isLnk(&e[i].st) || e[i].name == ".real" {
+		if !e[i].isDir || isLnk(&e[i].st) || e[i].name == format.RealDir {
 			continue
 		}
 		l.walkFilesAt(pathJoin(dir, e[i].name), relJoin(rel, e[i].name), fn)

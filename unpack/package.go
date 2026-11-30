@@ -9,6 +9,8 @@ import (
 	"exclave/unpack/deb"
 	"exclave/unpack/reader"
 	"exclave/unpack/rpm"
+
+	"exclave/tool/format"
 )
 
 // Package is a package file to unpack, with what its reader gave of its control data, read
@@ -54,7 +56,7 @@ func safeRel(name string) (string, error) {
 		if p == ".." {
 			return "", refuse("path escapes the tree: %s", name)
 		}
-		if p == ".real" {
+		if p == format.RealDir {
 			return "", refuse("the reserved name .real is shipped at %s", name)
 		}
 		parts = append(parts, p)

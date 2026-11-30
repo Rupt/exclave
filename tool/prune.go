@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"exclave/tool/format"
 )
 
 // A uniq holds distinct strings in the order added, with an index.
@@ -159,7 +161,7 @@ func cmdPrune(args []string) int {
 	ex := args[0]
 	requireExclave(ex, "prune")
 	own := ownershipOf(ex)
-	root := pathJoin(ex, "tree")
+	root := pathJoin(ex, format.TreeDir)
 	var keep, whole uniq
 	programs := 0
 	for _, l := range args[1:] {
@@ -256,7 +258,7 @@ func cmdPrune(args []string) int {
 	var elfs []string
 	for _, v := range sorted {
 		st, err := lstat(treeReal(root, v))
-		if err != nil || !isReg(&st) || strings.Contains(v, "/.real/") {
+		if err != nil || !isReg(&st) || strings.Contains(v, "/"+format.RealDir+"/") {
 			continue
 		}
 		pay := treePayload(root, v)
@@ -303,7 +305,7 @@ func cmdPrune(args []string) int {
 	kept, removed := 0, 0
 	var freed uint64
 	walkDirs(root, false, func(dir, rel string, e []entryInfo) {
-		inReal := isRealDir(dir)
+		_, inReal := realParent(dir)
 		parentRel := rel
 		if inReal {
 			parentRel = dirnameOf(rel)
@@ -318,7 +320,7 @@ func cmdPrune(args []string) int {
 				continue
 			}
 			// originals and plain files; a wrapper is a link to the launcher
-			_, err := os.Stat(pathJoin(pathJoin(dir, ".real"), e[i].name))
+			_, err := os.Stat(pathJoin(pathJoin(dir, format.RealDir), e[i].name))
 			isWrap := !inReal && err == nil
 			if isReg(&e[i].st) && !isWrap {
 				freed += uint64(e[i].st.Size)

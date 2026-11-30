@@ -39,7 +39,7 @@ func find(rs []format.Record, key string) *format.Record {
 }
 
 func hasTreeRecord(ex string) bool {
-	p := pathJoin(ex, ".exclave/hashes")
+	p := pathJoin(ex, format.HashesFile)
 	return lexists(p) && find(loadHashes(p), "tree") != nil
 }
 
@@ -54,7 +54,7 @@ func recordUnwrapped(ex string) { writeHashes(ex, nil, false) }
 func recordWrapped(ex, manifestHash string) { writeHashes(ex, &manifestHash, true) }
 
 func recordAgain(ex string) {
-	p := pathJoin(ex, ".exclave/hashes")
+	p := pathJoin(ex, format.HashesFile)
 	if !lexists(p) {
 		return
 	}
@@ -73,7 +73,7 @@ func recordAgain(ex string) {
 // exclave is wrapped, the pkg records the file holds already, then the manifest's hash, if there
 // is one to record, and the tree hash when tree is set.
 func writeHashes(ex string, manifestHash *string, tree bool) {
-	p, ld := pathJoin(ex, ".exclave/hashes"), pathJoin(ex, ".exclave/launcher")
+	p, ld := pathJoin(ex, format.HashesFile), pathJoin(ex, format.LauncherFile)
 	var old []format.Record
 	if lexists(p) {
 		old = loadHashes(p)
@@ -91,7 +91,7 @@ func writeHashes(ex string, manifestHash *string, tree bool) {
 		rs = append(rs, format.Rec("manifest", format.S(*manifestHash)))
 	}
 	if tree {
-		rs = append(rs, format.Rec("tree", format.S(treeHash(pathJoin(ex, "tree")))))
+		rs = append(rs, format.Rec("tree", format.S(treeHash(pathJoin(ex, format.TreeDir)))))
 	}
 	writeFile(p, format.Dump(rs, format.Hashes), 0o666)
 }
@@ -99,7 +99,7 @@ func writeHashes(ex string, manifestHash *string, tree bool) {
 // ---------------------------------------------------------------- unwrap
 
 func refuseStrays(ex string) {
-	s := strays(pathJoin(ex, "tree"))
+	s := strays(pathJoin(ex, format.TreeDir))
 	if len(s) == 0 {
 		return
 	}
@@ -119,17 +119,17 @@ func cmdUnwrap(args []string) int {
 	}
 	ex := args[0]
 	requireExclave(ex, "unwrap")
-	ld := pathJoin(ex, ".exclave/launcher")
+	ld := pathJoin(ex, format.LauncherFile)
 	if _, err := os.Stat(ld); err != nil {
 		failErrno(ld, err)
 	}
 	refuseStrays(ex)
 	moved := 0
-	walkDirs(pathJoin(ex, "tree"), true, func(dir, _ string, e []entryInfo) {
-		if !isRealDir(dir) {
+	walkDirs(pathJoin(ex, format.TreeDir), true, func(dir, _ string, e []entryInfo) {
+		parent, ok := realParent(dir)
+		if !ok {
 			return
 		}
-		parent := dir[:len(dir)-len("/.real")]
 		for i := range e {
 			if e[i].isDir {
 				continue
@@ -189,7 +189,7 @@ func cmdRelink(args []string) int {
 		}
 		data = readFile(args[1])
 	}
-	ld, root := pathJoin(ex, ".exclave/launcher"), pathJoin(ex, "tree")
+	ld, root := pathJoin(ex, format.LauncherFile), pathJoin(ex, format.TreeDir)
 	next := ld + ".new"
 	unix.Unlink(next)
 	writeFile(next, data, 0o755)
@@ -199,10 +199,10 @@ func cmdRelink(args []string) int {
 	n := 0
 	var left []string
 	walkDirs(root, false, func(dir, rel string, e []entryInfo) {
-		if !isRealDir(dir) {
+		parent, ok := realParent(dir)
+		if !ok {
 			return
 		}
-		parent := dir[:len(dir)-len("/.real")]
 		for i := range e {
 			if e[i].isDir {
 				continue
@@ -304,7 +304,7 @@ func placeholders(root string) {
 // wrapFiles wraps every executable in tree/ outside data directories: each original moves to
 // .real/ beside it, and a hard link to the launcher takes its place (6.1).
 func wrapFiles(ex string, data []string) int {
-	root, ld := pathJoin(ex, "tree"), pathJoin(ex, ".exclave/launcher")
+	root, ld := pathJoin(ex, format.TreeDir), pathJoin(ex, format.LauncherFile)
 	lst, err := stat(ld)
 	if err != nil {
 		failErrno(ld, err)
@@ -326,7 +326,7 @@ func wrapFiles(ex string, data []string) int {
 	})
 	for _, t := range todo {
 		real, v := t[0], t[1]
-		rd := pathJoin(dirnameOf(real), ".real")
+		rd := pathJoin(dirnameOf(real), format.RealDir)
 		orig := pathJoin(rd, basenameOf(real))
 		if lexists(orig) {
 			fail("%s has an original in .real/ already: a stale wrapper; run exclave relink", v)
@@ -351,7 +351,7 @@ func cmdWrap(args []string) int {
 	ex, given := args[0], len(args) == 2
 	requireExclave(ex, "wrap")
 	refuseSetAside(ex, "wrap")
-	ld, root, mp := pathJoin(ex, ".exclave/launcher"), pathJoin(ex, "tree"), pathJoin(ex, ".exclave/manifest")
+	ld, root, mp := pathJoin(ex, format.LauncherFile), pathJoin(ex, format.TreeDir), pathJoin(ex, format.ManifestFile)
 	gdata := launcherBlob
 	if given {
 		if st, err := os.Stat(args[1]); err != nil || !st.Mode().IsRegular() {
@@ -360,7 +360,7 @@ func cmdWrap(args []string) int {
 		gdata = readFile(args[1])
 	}
 	if _, err := os.Stat(ld); err != nil { // the launcher given, for its own machine, or the one this command carries
-		makeDirs(pathJoin(ex, ".exclave"))
+		makeDirs(pathJoin(ex, format.MetaDir))
 		unix.Unlink(ld)
 		writeFile(ld, gdata, 0o755)
 		if err := unix.Chmod(ld, 0o755); err != nil {

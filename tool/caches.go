@@ -31,6 +31,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"exclave/tool/format"
 )
 
 // cacheRun is a generator's run inside the exclave: sh, the exclave's shell by its real path, is
@@ -383,7 +385,7 @@ func mirror(root, v, dst string, keep func(name string) bool) int {
 	}
 	n := 0
 	for _, name := range names {
-		if name == ".real" {
+		if name == format.RealDir {
 			continue // the wrappers' originals, which the launcher hides
 		}
 		real := treeReal(root, v+"/"+name)
@@ -851,7 +853,7 @@ func removeStaging(staging string) {
 // refuseSetAside refuses a command on an exclave whose tree has directories set aside by a run of
 // exclave caches that did not end, so that nothing records the tree as it stands then.
 func refuseSetAside(ex, cmd string) {
-	if keep := keepDir(pathJoin(ex, ".exclave/caches")); len(keepEntries(pathJoin(ex, ".exclave/caches"))) > 0 {
+	if keep := keepDir(pathJoin(ex, format.CachesDir)); len(keepEntries(pathJoin(ex, format.CachesDir))) > 0 {
 		fail("refusing to %s: a run of exclave caches that did not end set directories of the tree aside in %s; "+
 			"exclave caches %s puts them back", cmd, keep, ex)
 	}
@@ -954,7 +956,7 @@ func texLive(c *cacheRun, root string) []cache {
 // lockExclave holds an exclusive lock on the exclave's .exclave/ for the rest of the process, so
 // that two runs of exclave caches never share a staging directory; a second is refused.
 func lockExclave(ex string) {
-	d := pathJoin(ex, ".exclave")
+	d := pathJoin(ex, format.MetaDir)
 	fd, err := unix.Open(d, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		failErrno(d, err)
@@ -1037,14 +1039,14 @@ func cmdCaches(args []string) int {
 		fail("refusing: %s is an exclave for %s, and its generators run here, on %s: make its caches on an %s "+
 			"machine", ex, launcherMachine.uname, ownMachine().uname, launcherMachine.uname)
 	}
-	root := pathJoin(ex, "tree")
-	staging := pathJoin(ex, ".exclave/caches")
+	root := pathJoin(ex, format.TreeDir)
+	staging := pathJoin(ex, format.CachesDir)
 	lockExclave(ex)
 	// a run killed while generators wrote in place left their directories aside: put them back first
 	if n := restoreInPlace(root, staging); n > 0 {
 		fmt.Fprintf(out, "%s: %s a killed run left aside put back\n", ex, plural(n, "directory"))
 	}
-	if rec := find(loadHashes(pathJoin(ex, ".exclave/hashes")), "tree"); treeHash(root) != rec.F[0].V {
+	if rec := find(loadHashes(pathJoin(ex, format.HashesFile)), "tree"); treeHash(root) != rec.F[0].V {
 		fail("refusing: %s's tree differs from the hash its hashes file records; exclave check reports it, and "+
 			"exclave wrap records the tree as it is", ex)
 	}

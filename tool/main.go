@@ -230,7 +230,7 @@ func cmdHash(args []string) int {
 		return 0
 	}
 	requireExclave(args[0], "hash")
-	fmt.Fprintln(out, treeHash(pathJoin(args[0], "tree")))
+	fmt.Fprintln(out, treeHash(pathJoin(args[0], format.TreeDir)))
 	return 0
 }
 

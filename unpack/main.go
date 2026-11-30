@@ -25,6 +25,8 @@ import (
 	"exclave/unpack/ldcache"
 	"exclave/unpack/reader"
 	"exclave/unpack/root"
+
+	"exclave/tool/format"
 )
 
 // ldconfigCommand writes the cache of the tree at path as its ldconfig would (10.1).
@@ -76,8 +78,8 @@ func unpack(out string, paths []string, log logger) error {
 	if len(formats) > 1 {
 		return refuse("the package files mix formats %s: one format per exclave", pylist(keys(formats)))
 	}
-	format := packageFormat(paths[0])
-	rd := readers[format]
+	kind := packageFormat(paths[0])
+	rd := readers[kind]
 	var packages []*Package
 	seen := map[string]string{}
 	for _, p := range paths {
@@ -94,7 +96,7 @@ func unpack(out string, paths []string, log logger) error {
 		}
 		seen[name] = p
 		packages = append(packages,
-			&Package{Name: name, Path: p, Fields: fields, Scripts: scripts, Format: format, Reader: rd})
+			&Package{Name: name, Path: p, Fields: fields, Scripts: scripts, Format: kind, Reader: rd})
 	}
 	arches := map[string]bool{}
 	for _, p := range packages {
@@ -113,10 +115,10 @@ func unpack(out string, paths []string, log logger) error {
 			os.RemoveAll(out)
 		}
 	}()
-	if err := os.MkdirAll(filepath.Join(out, ".exclave"), 0o777); err != nil {
+	if err := os.MkdirAll(filepath.Join(out, format.MetaDir), 0o777); err != nil {
 		return err
 	}
-	rootPath := filepath.Join(out, "tree")
+	rootPath := filepath.Join(out, format.TreeDir)
 	err := func() error {
 		if err := extract(rootPath, packages, log); err != nil {
 			return err

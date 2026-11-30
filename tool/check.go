@@ -179,7 +179,7 @@ func (s *scan) dir(dir, rel string) {
 		s.file(rel+"/"+e[i].name, &e[i].st, pathJoin(dir, e[i].name))
 	}
 	for i := range e {
-		if !e[i].isDir || isLnk(&e[i].st) || e[i].name == ".real" {
+		if !e[i].isDir || isLnk(&e[i].st) || e[i].name == format.RealDir {
 			continue
 		}
 		s.dir(pathJoin(dir, e[i].name), rel+"/"+e[i].name)
@@ -324,7 +324,7 @@ func staticCheck(ex string, own *ownership, data []string, l *listing) *report {
 		}
 	}
 	// the tree is read as its launcher's machine's loader reads it (10.1): nothing of it runs
-	root := pathJoin(ex, "tree")
+	root := pathJoin(ex, format.TreeDir)
 	cache, hasCache := readCache(root)
 	switch {
 	case hostOwned("/etc", own): // the loader would read the host's cache and preload list
@@ -486,7 +486,7 @@ func dynamicCheck(ex string, logs []string, own *ownership) *report {
 			rep.errorf("library opened on the host: %s", lib)
 		}
 	}
-	root := pathJoin(ex, "tree")
+	root := pathJoin(ex, format.TreeDir)
 	var mods []string
 	userDB := map[string]bool{} // a module named for passwd or group, which musl reaches through nscd
 	if _, err := os.Stat("/etc/nsswitch.conf"); err == nil {
@@ -583,7 +583,7 @@ type launcherID struct {
 }
 
 func launcherOf(ex string) launcherID {
-	l := launcherID{path: pathJoin(ex, ".exclave/launcher")}
+	l := launcherID{path: pathJoin(ex, format.LauncherFile)}
 	st, err := stat(l.path)
 	if err != nil {
 		failErrno(l.path, err)
@@ -613,7 +613,7 @@ func isWrapper(real string, st *unix.Stat_t, l *launcherID) bool {
 // yet wrapped are not problems here.
 func wrapperProblems(ex string, data []string, ls *listing) []string {
 	l := launcherOf(ex)
-	root := pathJoin(ex, "tree")
+	root := pathJoin(ex, format.TreeDir)
 	var out []string
 	ls.walkFiles(root, func(real, v string, st *unix.Stat_t) {
 		if !isReg(st) || underAny(v, data) {
@@ -656,7 +656,7 @@ func locatedLinks(ex string, l *listing) []string {
 		places = append(places, real)
 	}
 	var out []string
-	l.walkFiles(pathJoin(ex, "tree"), func(real, v string, st *unix.Stat_t) {
+	l.walkFiles(pathJoin(ex, format.TreeDir), func(real, v string, st *unix.Stat_t) {
 		if !isLnk(st) {
 			return
 		}
@@ -668,7 +668,7 @@ func locatedLinks(ex string, l *listing) []string {
 			if !under(text, place) {
 				continue
 			}
-			inside := relpath(text, pathJoin(place, "tree"))
+			inside := relpath(text, pathJoin(place, format.TreeDir))
 			if !strings.HasPrefix(inside, "..") && inside != "." {
 				out = append(out, fmt.Sprintf("link naming the exclave's own location: %s -> %s; ln -sfn /%s %s", v,
 					text, inside, real))
@@ -694,9 +694,9 @@ func shortcutProblems(ex string) []string {
 	if abs, err := filepath.Abs(ex); err == nil {
 		ex = abs
 	}
-	treeAt, err := filepath.EvalSymlinks(pathJoin(ex, "tree"))
+	treeAt, err := filepath.EvalSymlinks(pathJoin(ex, format.TreeDir))
 	if err != nil {
-		failErrno(pathJoin(ex, "tree"), err)
+		failErrno(pathJoin(ex, format.TreeDir), err)
 	}
 	var out []string
 	for _, name := range names {
@@ -740,7 +740,7 @@ func printReport(rep *report) {
 func staticReport(ex string, l *listing) int {
 	data := dataPrefixes(ex)
 	if l == nil {
-		l = listTree(pathJoin(ex, "tree"))
+		l = listTree(pathJoin(ex, format.TreeDir))
 	}
 	rep := staticCheck(ex, ownershipOf(ex), data, l)
 	printReport(rep)
@@ -761,7 +761,7 @@ func cmdCheck(args []string) int {
 	refuseSetAside(ex, "check")
 	data := dataPrefixes(ex)
 	l := launcherOf(ex)
-	root, hashes := pathJoin(ex, "tree"), pathJoin(ex, ".exclave/hashes")
+	root, hashes := pathJoin(ex, format.TreeDir), pathJoin(ex, format.HashesFile)
 	ls := listTree(root) // the tree is read five times over and not changed: listed once
 	problems := append(append(wrapperProblems(ex, data, ls), locatedLinks(ex, ls)...), shortcutProblems(ex)...)
 	ls.walkFiles(root, func(real, v string, st *unix.Stat_t) {

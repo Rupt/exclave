@@ -23,6 +23,19 @@ import (
 // shipped. test/tables_test.py holds them to the launcher's.
 var VolatileDirs = []string{"/proc", "/dev", "/sys", "/tmp", "/var/tmp", "/run"}
 
+// The parts of an exclave, relative to its directory (6.1): its own directory, the launcher,
+// manifest and hashes file there and the staging exclave caches keeps there while it runs; the
+// tree; and the directory beside a wrapper that holds its original.
+const (
+	MetaDir      = ".exclave"
+	LauncherFile = MetaDir + "/launcher"
+	ManifestFile = MetaDir + "/manifest"
+	HashesFile   = MetaDir + "/hashes"
+	CachesDir    = MetaDir + "/caches"
+	TreeDir      = "tree"
+	RealDir      = ".real"
+)
+
 // HashPrefix names the hash of every digest the hashes file records (6.4): BLAKE3-256.
 const HashPrefix = "b3:"
 
