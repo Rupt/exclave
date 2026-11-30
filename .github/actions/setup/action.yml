@@ -10,14 +10,8 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: the pinned uv, its Python and its package cache, from the last run with the same pins
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: .uv
-        key: uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-uv', '.python-version', 'uv.lock') }}
-    - name: the pinned uv, its Python and the locked tools
-      shell: bash
-      run: scripts/install-uv
+    - name: the pinned uv, its Python and the locked tools, through their cache
+      uses: ./.github/actions/uv
     - name: the pinned Go, its modules and its build cache, from the last run with the same pins
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

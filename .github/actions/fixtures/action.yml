@@ -1,0 +1,33 @@
+# The suite's pruned fixture (docs/DESIGN.md 17), kept in the cache under the sources it is made
+# from (test/suite.py's fixture_keys) and restored from the last run with the same sources or
+# another: the gate makes or refreshes it and saves it, the matrix restores it for its VMs.
+name: fixtures
+description: the suite's pruned fixture, from the cache
+inputs:
+  save:
+    description: whether the job saves the fixture it leaves, as the gate does
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: the key of the fixture's sources
+      id: key
+      shell: bash
+      run: >
+        echo "key=fixtures-${{ runner.arch }}-${{ hashFiles('test/regress_*.py', 'test/run.py',
+        'test/harness.py', 'test/suite.py', 'test/tree.py', 'test/packages.py', 'test/progs/**', 'src/**',
+        'tool/**', 'unpack/**') }}" >> "$GITHUB_OUTPUT"
+    - name: the fixture, saved when the job ends
+      if: inputs.save == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: build/fixtures
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: fixtures-${{ runner.arch }}-
+    - name: the fixture, restored alone
+      if: inputs.save != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: build/fixtures
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: fixtures-${{ runner.arch }}-

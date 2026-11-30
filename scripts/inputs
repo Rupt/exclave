@@ -146,7 +146,6 @@ file() { # file URL NAME HASH: one file into DIR/src, verified by its BLAKE3-256
     fi
 }
 
-fedora=https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os
 # Ubuntu's and Alpine's archive keys the fetchers carry (fetch/keys). An rpm repository's signing key, which
 # they check every package against (10), is pinned here by its BLAKE3-256, so that the key is this file's and
 # not the network's
@@ -157,14 +156,14 @@ mirror=http://gb.archive.ubuntu.com/ubuntu
 # the gate's: its four exclaves, the arm64 gcc exclave, and Docker's default seccomp profile
 ! wanted gcc13 || item both gcc13 debs-gcc13 debs gcc-13 libc6-dev
 ! wanted alpine || item both alpine apks apks --branch v3.21 gcc musl-dev binutils make linux-headers
-! wanted f42 || item both f42 rpms-f42 rpms --keyring "$dir/src/RPM-GPG-KEY-fedora-42-primary" --repo $fedora --choose glibc-langpack=glibc-minimal-langpack gcc glibc-devel binutils make
+! wanted f42 || item both f42 rpms-f42 rpms --keyring "$dir/src/RPM-GPG-KEY-fedora-42-primary" --repo https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os --choose glibc-langpack=glibc-minimal-langpack gcc glibc-devel binutils make
 ! wanted clang || item both clang debs-clang debs clang-18 libc6-dev libgcc-13-dev libstdc++-13-dev binutils
-# the aarch64 launcher this machine builds: its own on aarch64, the cross-built one on x86-64 with the cross compiler
-case $(uname -m) in
-aarch64) aarch64_launcher=$ROOT/build/launcher ;;
-*) aarch64_launcher=$ROOT/build/launcher-aarch64 ;;
-esac
 arm64() {
+    # the aarch64 launcher this machine builds: its own on aarch64, the cross-built one on x86-64 with the cross compiler
+    case $(uname -m) in
+    aarch64) aarch64_launcher=$ROOT/build/launcher ;;
+    *) aarch64_launcher=$ROOT/build/launcher-aarch64 ;;
+    esac
     fetch debs-arm64 debs --arch arm64 --mirror http://ports.ubuntu.com/ubuntu-ports gcc-13 libc6-dev &&
         if [ -x "$aarch64_launcher" ]; then
             make_exclave gcc13-arm64 debs-arm64 "$aarch64_launcher"

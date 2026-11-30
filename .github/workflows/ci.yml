@@ -57,11 +57,7 @@ jobs:
         with:
           names: ${{ matrix.inputs }}
       - name: the suite's pruned fixture, from the last run with the same sources or another
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/fixtures
-          key: fixtures-${{ runner.arch }}-${{ hashFiles('test/regress_*.py', 'test/run.py', 'test/harness.py', 'test/suite.py', 'test/tree.py', 'test/packages.py', 'test/progs/**', 'src/**', 'tool/**', 'unpack/**') }}
-          restore-keys: fixtures-${{ runner.arch }}-
+        uses: ./.github/actions/fixtures
       - name: the C checks that passed, recorded by a key of their inputs (scripts/check)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -106,11 +102,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: the pinned uv, for test/affected.py
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .uv
-          key: uv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-uv', '.python-version', 'uv.lock') }}
-      - run: scripts/install-uv
+        uses: ./.github/actions/uv
       # the rows run only when the changes since the matrix last passed reach the VMs; the job passes
       # either way, saying which
       - name: whether the matrix is due
@@ -148,11 +140,9 @@ jobs:
           names: gcc13 docker-seccomp
       - name: the suite's pruned fixture the gate kept, which the VMs run on
         if: steps.due.outputs.due == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/fixtures
         with:
-          path: build/fixtures
-          key: fixtures-${{ runner.arch }}-${{ hashFiles('test/regress_*.py', 'test/run.py', 'test/harness.py', 'test/suite.py', 'test/tree.py', 'test/packages.py', 'test/progs/**', 'src/**', 'tool/**', 'unpack/**') }}
-          restore-keys: fixtures-${{ runner.arch }}-
+          save: "false"
       # Rocky's and CentOS 7's VMs spend most of a boot installing packages through their slow
       # mirrors: each is kept once it passes, packages installed (scripts/matrix --prepare), and
       # cached for the week, so that the row still meets its distribution's updates
