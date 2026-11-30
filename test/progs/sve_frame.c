@@ -53,8 +53,8 @@ static void on_alrm(int s, siginfo_t *si, void *ctx)
             /* fpsr and fpcr, then the 32 vector registers of 16 bytes */
             unsigned char *v = r + off + 16;
             found = 1;
-            if (!low_kept(v + 8 * 16)) wrong++;
-            memcpy(v + 9 * 16, want9, 16);
+            if (!low_kept(v + 8L * 16)) wrong++;
+            memcpy(v + 9L * 16, want9, 16);
         }
         /* an SVE record that carries registers: vl at 8, the z registers from 16, each of vl bytes */
         if (magic == SVE_MAGIC_ && size > 16) {

@@ -124,7 +124,7 @@ static struct seen frame_of(void *ucv)
         if (!magic || size < 8) break;
         if (magic == 0x46508001U) {
             s.fp = 1;
-            memcpy(&s.vec, r + off + 16 + 7 * 16, 8);
+            memcpy(&s.vec, r + off + 16 + 7L * 16, 8);
             break;
         }
         off += size;
