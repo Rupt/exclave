@@ -8,8 +8,12 @@ unpack share, and test/tree.py, the one the tests share; the identity directorie
 src/vis.c, tool/paths.go and test/tree.py; and the syscalls
 src/filter.c traps are exactly the ones `dispatch` in src/handler.c has a case for, since a trapped
 call without one is answered ENOSYS (7.4.3), and the ones `sysname` there names for the log, but
-for the three it leaves to its default. Each is read from its source here, so a table changed in
-one place fails the gate's unit step. Prints one line per table; the exit status is the number
+for the three it leaves to its default. The values others restate are held to their sources too:
+the syscall page's address, the cache's kinds and PATH_MAX in the unit tests that cannot include
+src/common.h beside libc's headers, and the syscall ceiling in test/filter_test.c; the log
+format's version in tool/log.go; and the CPU levels a manifest may name, in tool/search.go and
+src/isa.c. Each is read from its source here, so a table changed in one place fails the gate's
+unit step. Prints one line per table; the exit status is the number
 that differ.
 """
 
@@ -47,6 +51,15 @@ def go_strings(path: str, name: str) -> tuple[str, ...]:
         msg = f"{path} has no slice {name}"
         raise ValueError(msg)
     return tuple(re.findall(r'"([^"]*)"', m.group(1)))
+
+
+def c_define(path: str, name: str) -> str:
+    """The value of the C `#define name` in the file, as written."""
+    m = re.search(r"^#define " + re.escape(name) + r" +(\S+)", read(path), re.MULTILINE)
+    if m is None:
+        msg = f"{path} has no #define {name}"
+        raise ValueError(msg)
+    return m.group(1)
 
 
 def c_syscalls(path: str, name: str) -> set[str]:
@@ -117,6 +130,60 @@ def main() -> int:
         {
             "src/filter.c traps": sorted(trapped - unnamed),
             "src/handler.c sysname": sorted(handler_cases("static const char *sysname(int nr)")),
+        },
+    )
+    same(
+        "the syscall page's address",
+        {
+            p: c_define(p, "SC_PAGE")
+            for p in ("src/sys.h", "test/cache_test.c", "test/scratch_test.c")
+        },
+    )
+    kinds = re.search(r"enum \{ CK_NONE = 1, CK_DIR, CK_LINK", read("src/common.h"))
+    same(
+        "the cache's kinds",
+        {
+            "src/common.h": ("2", "3") if kinds else (),
+            "test/cache_test.c": (
+                c_define("test/cache_test.c", "CK_DIR"),
+                c_define("test/cache_test.c", "CK_LINK"),
+            ),
+        },
+    )
+    same(
+        "PATH_MAX",
+        {
+            "src/common.h": c_define("src/common.h", "PATH_MAX"),
+            "test/cache_test.c": c_define("test/cache_test.c", "PATH_MAX_TEST"),
+        },
+    )
+    same(
+        "the syscall ceiling",
+        {
+            "src/filter.c": c_define("src/filter.c", "HIGHEST_KNOWN_SYSCALL"),
+            "test/filter_test.c": c_define("test/filter_test.c", "HIGHEST"),
+        },
+    )
+    go_log = re.search(r"^const logVersion = (\d+)$", read("tool/log.go"), re.MULTILINE)
+    same(
+        "the log format's version",
+        {
+            "src/common.h": c_define("src/common.h", "LOG_VERSION").strip('"'),
+            "tool/log.go": go_log.group(1) if go_log else "",
+        },
+    )
+    # the levels each launcher knows, by the names src/isa.c compares (aarch64's block, then
+    # x86-64's), and the command's lists in its machines' order, x86-64 first
+    isa = read("src/isa.c")
+    a64, x86 = isa[isa.index("#if defined(__aarch64__)") :].split("#else", 1)
+    go_cpus = re.findall(r'\[\]string\{("[^}]*")\}\},', read("tool/search.go"))
+    same(
+        "CPU levels",
+        {
+            "src/isa.c": [
+                sorted(set(re.findall(r'xstrcmp\(isa, "([^"]+)"\)', b))) for b in (x86, a64)
+            ],
+            "tool/search.go": [sorted(re.findall(r'"([^"]+)"', c)) for c in go_cpus],
         },
     )
     print(f"{tables - fails} tables agree, {fails} differ")

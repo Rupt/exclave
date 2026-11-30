@@ -6688,7 +6688,11 @@ its time, ok, SKIP or FAIL:
   (8.4), the volatile directories (8.1), the identity directories
   (8.1 rule 5), the cases of the handler's dispatch, which are the
   syscalls the filter traps, and the names the launcher logs for them,
-  from each source and fails when they differ; and `test/affected_test.py`, which holds the
+  and the values one part restates from another, the syscall page's
+  address, the cache's kinds, `PATH_MAX` and the syscall ceiling in the
+  unit tests, the log format's version in the command and the CPU
+  levels a manifest may name, from each source and fails when they
+  differ; and `test/affected_test.py`, which holds the
   derivation above to changes whose steps are known, a fetcher's
   source, a launcher's, a document, a path nothing names;
 - the stack budget of both launchers (the aarch64 one when it is
