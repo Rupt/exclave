@@ -67,6 +67,26 @@ export GOFLAGS="-trimpath -buildvcs=false"
 export GOPROXY=off
 export CGO_ENABLED=0
 
+# build_commit [DIR]: the commit a build of DIR (the checkout) names itself by (7, 10), -dirty for uncommitted
+# changes; a copy of the sources without the checkout, as scripts/reproduce makes, names its commit in the file COMMIT
+build_commit() {
+    git -C "${1:-$ROOT}" describe --always --dirty --exclude='*' 2>/dev/null || cat "${1:-$ROOT}/COMMIT" 2>/dev/null ||
+        echo unknown
+}
+
+# build_version [DIR]: the version a build of DIR names itself by: the project's version and the commit
+build_version() { echo "$(cat "${1:-$ROOT}/VERSION")+$(build_commit "${1:-$ROOT}")"; }
+
+# The sources a build is made of, which scripts/reproduce copies and scripts/release holds to the commit: the
+# launcher's, the command's packages and module, the licence the launcher carries, the version, and the two scripts
+# that build them.
+# shellcheck disable=SC2034  # read by scripts/reproduce and scripts/release
+REPRODUCED="src tool unpack fetch go.mod go.sum LICENSE VERSION scripts/build scripts/lib.sh"
+
+# The archive of a release's commands (DESIGN.md 10.5) and its sums, as scripts/release names them, for this machine
+release_pkg="exclave-$(uname -m)"
+release_sums=SHA256SUMS
+
 # go_build ARCH OUT PKG VERSION: the Go command PKG, a package path from the current directory, for ARCH, static
 # (cgo off and the paths trimmed, above) and stripped, VERSION in it as `exclave version` prints it. scripts/build
 # and scripts/reproduce call it.
@@ -80,6 +100,17 @@ go_build() {
         return 1
     fi
     echo "built $out ($(stat -c %s "$out") bytes, $arch)"
+}
+
+# go_commands ARCH VERSION LAUNCHER: from the current directory, the exclave command carrying LAUNCHER and
+# exclave-fetch for ARCH, as build/exclave and build/exclave-fetch, ARCH's name after each for another machine's; and
+# for this machine's, build/NOTICES (scripts/build, scripts/reproduce)
+go_commands() {
+    sfx=
+    [ "$1" = "$(uname -m)" ] || sfx=-$1
+    cp "$3" "tool/launcher-$1" && go_build "$1" "build/exclave$sfx" ./tool "$2" &&
+        go_build "$1" "build/exclave-fetch$sfx" ./fetch/exclave-fetch "$2" &&
+        { [ -n "$sfx" ] || go_notices build/NOTICES ./tool ./fetch/exclave-fetch; }
 }
 
 # go_notices OUT PKG...: the licence texts of Go itself, whose library and runtime every Go program links, and of
@@ -248,26 +279,27 @@ release_head() {
 
 # release_files N: release_dir holds release N's files, built from HEAD: the commands' archive and the sums, each
 # sum right, and the command in the archive and its VERSION naming it exclave N+COMMIT, COMMIT as scripts/build
-# names HEAD.
+# names HEAD; prints that name.
 release_files() {
-    pkg=exclave-x86_64
+    pkg=$release_pkg
     [ "$(find "$release_dir" -mindepth 1 -maxdepth 1 -printf "%f\n" 2>/dev/null | LC_ALL=C sort | tr "\n" " ")" = \
-        "SHA256SUMS $pkg.tar.gz " ] || {
+        "$release_sums $pkg.tar.gz " ] || {
         echo "release: $release_dir does not hold release $1's files: run scripts/release-prepare $1" >&2
         return 1
     }
-    (cd "$release_dir" && sha256sum --quiet -c SHA256SUMS) || {
+    (cd "$release_dir" && sha256sum --quiet -c "$release_sums") || {
         echo "release: a file in $release_dir does not match its sum" >&2
         return 1
     }
-    release_name="exclave $1+$(git -C "$ROOT" describe --always --exclude='*')"
+    name="exclave $(build_version)"
     unpacked=$(mktemp -d)
     tar -C "$unpacked" -xzf "$release_dir/$pkg.tar.gz"
     got=$("$unpacked/$pkg/exclave" version 2>&1) || got="no command that runs"
     [ "$(cat "$unpacked/$pkg/VERSION" 2>/dev/null)" = "$got" ] || got="$got, its VERSION another"
     rm -rf "$unpacked"
-    [ "$got" = "$release_name" ] || {
-        echo "release: $release_dir is not of $release_name but $got: run scripts/release-prepare $1" >&2
+    [ "$got" = "$name" ] || {
+        echo "release: $release_dir is not of $name but $got: run scripts/release-prepare $1" >&2
         return 1
     }
+    echo "$name"
 }

@@ -42,10 +42,7 @@ cd "$ROOT" || exit 2
 mkdir -p build || exit 2
 stamp=build/.built
 native=$(uname -m)
-# the build's version (7, 10): the project's version and the commit, -dirty for uncommitted changes; a copy of the
-# sources without the checkout, as scripts/reproduce makes, names its commit in the file COMMIT
-commit=$(git describe --always --dirty --exclude='*' 2>/dev/null) || commit=$(cat COMMIT 2>/dev/null) || commit=unknown
-version=$(cat VERSION)+$commit
+version=$(build_version "$ROOT")
 [ "$(cat build/.version 2>/dev/null)" = "$version" ] || fresh=false
 cross=$(c_arches | grep -vx "$native")
 
@@ -138,12 +135,6 @@ launcher() {
     echo "built $out ($(stat -c %s "$out") bytes stripped, $arch)"
 }
 
-go_command() { # go_command ARCH OUT: the exclave command for ARCH, carrying ARCH's launcher, built just before it
-    launcher=build/launcher
-    [ "$1" = "$native" ] || launcher=build/launcher-$1
-    cp "$launcher" "tool/launcher-$1" && go_build "$1" "$2" ./tool "$version"
-}
-
 rm -f "$stamp" build/launcher*.debug-*.ci
 # the machine's own launcher first, so that a compile error is told once
 launcher "$native" build/launcher -fcallgraph-info=su -dumpdir build/launcher.debug- || exit 1
@@ -155,12 +146,9 @@ for arch in $cross; do
     launcher "$arch" "build/launcher-old-$arch" -DFILTER_VERSION=1 || status=1
 done
 if [ -n "$gobuilds" ]; then
-    go_command "$native" build/exclave || status=1
-    go_build "$native" build/exclave-fetch ./fetch/exclave-fetch "$version" || status=1
-    go_notices build/NOTICES ./tool ./fetch/exclave-fetch || status=1
+    go_commands "$native" "$version" build/launcher || status=1
     for arch in $cross; do
-        [ -e "build/launcher-$arch" ] && { go_command "$arch" "build/exclave-$arch" || status=1; }
-        go_build "$arch" "build/exclave-fetch-$arch" ./fetch/exclave-fetch "$version" || status=1
+        go_commands "$arch" "$version" "build/launcher-$arch" || status=1
     done
 else
     echo "build: no Go at $GO (scripts/install-go): build/exclave not built"

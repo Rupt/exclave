@@ -57,5 +57,5 @@ rm -rf "$release_dir"
     echo "release-prepare: scripts/release failed; $logs/release.log has its output" >&2
     exit 1
 }
-release_files "$n"
-echo "release-prepare: $release_dir holds $release_name; scripts/release-publish $n publishes it"
+name=$(release_files "$n")
+echo "release-prepare: $release_dir holds $name; scripts/release-publish $n publishes it"

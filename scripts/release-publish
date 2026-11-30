@@ -22,7 +22,7 @@ command -v gh >/dev/null || {
     echo "release-publish: VERSION is $(cat "$ROOT/VERSION"), not $n: run scripts/release-prepare $n" >&2
     exit 1
 }
-release_files "$n"
+release_files "$n" >/dev/null
 head=$(git -C "$ROOT" rev-parse HEAD)
 
 git -C "$ROOT" fetch -q origin main

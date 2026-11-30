@@ -23,17 +23,15 @@ done
     echo "reproduce: $ex has no $(uname -m)-linux-gnu-gcc-N" >&2
     exit 2
 }
-commit=$(git -C "$ROOT" describe --always --dirty --exclude='*' 2>/dev/null) || commit=$(cat "$ROOT/COMMIT")
+commit=$(build_commit)
 rm -rf "$dir"
 mkdir -p "$dir/scripts"
-cp -R "$ROOT/src" "$ROOT/tool" "$ROOT/LICENSE" "$ROOT/VERSION" "$dir/"
-rm -f "$dir"/tool/launcher-* # the checkout's copies of its launchers: the command here carries the one built inside
-# the command's other packages and its module, for the build here; a copy of the sources without them, as the
-# matrix carries into its VMs, builds the launcher alone
-for p in unpack fetch go.mod go.sum; do
-    [ -e "$ROOT/$p" ] && cp -R "$ROOT/$p" "$dir/"
+# the sources a build is made of; a copy without the command's packages and module, as the matrix carries into its
+# VMs, builds the launcher alone
+for p in $REPRODUCED; do
+    [ -e "$ROOT/$p" ] && cp -R "$ROOT/$p" "$dir/$p"
 done
-cp "$ROOT/scripts/build" "$ROOT/scripts/lib.sh" "$dir/scripts/"
+rm -f "$dir"/tool/launcher-* # the checkout's copies of its launchers: the command here carries the one built inside
 printf '%s\n' "$commit" >"$dir/COMMIT"
 # the exclave's own programs alone on PATH, so that no tool of the machine's takes part
 env -i HOME="$dir" PATH="$ex/tree/usr/bin:$ex/tree/bin" CC="$cc" \
@@ -44,21 +42,9 @@ env -i HOME="$dir" PATH="$ex/tree/usr/bin:$ex/tree/bin" CC="$cc" \
 }
 built="launcher"
 if [ -x "$GO" ] && [ -e "$dir/go.mod" ]; then
-    version=$(cat "$dir/VERSION")+$commit
-    cp "$dir/build/launcher" "$dir/tool/launcher-$(uname -m)"
-    (cd "$dir" && go_build "$(uname -m)" build/exclave ./tool "$version") >>"$dir/build.log" 2>&1 || {
+    (cd "$dir" && go_commands "$(uname -m)" "$(build_version "$dir")" build/launcher) >>"$dir/build.log" 2>&1 || {
         tail -n 20 "$dir/build.log" >&2
-        echo "reproduce: the command's build from $dir failed; $dir/build.log has its output" >&2
-        exit 1
-    }
-    (cd "$dir" && go_build "$(uname -m)" build/exclave-fetch ./fetch/exclave-fetch "$version") >>"$dir/build.log" 2>&1 || {
-        tail -n 20 "$dir/build.log" >&2
-        echo "reproduce: exclave-fetch's build from $dir failed; $dir/build.log has its output" >&2
-        exit 1
-    }
-    (cd "$dir" && go_notices build/NOTICES ./tool ./fetch/exclave-fetch) >>"$dir/build.log" 2>&1 || {
-        tail -n 20 "$dir/build.log" >&2
-        echo "reproduce: the notices of the commands' modules could not be written" >&2
+        echo "reproduce: the commands' build from $dir failed; $dir/build.log has its output" >&2
         exit 1
     }
     built="$built exclave exclave-fetch"
