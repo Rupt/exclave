@@ -1,15 +1,15 @@
 /* vis.c — the visibility rule (DESIGN.md section 8) and wrapper redirect (7.4.4).
  *
- * Decides, for a virtual path, whether it is the host's or the exclave's, and
- * turns it into a real path. The table is built once at startup from the
- * tree, the manifest, the working directory and the host identity files.
+ * Decides whether a virtual path is the host's or the exclave's, and turns it
+ * into a real path. Startup builds the table once from the tree, the manifest,
+ * the working directory and the host identity files.
  */
 #include "common.h"
 
 static const char *volatile_dirs[] = {"/proc", "/dev", "/sys", "/tmp", "/var/tmp", "/run", 0};
-/* 8.1.5: the host's by default; an own record naming one exactly removes it. /etc/localtime is the host's zone, a
- * TZif file any libc reads through the host's link into its zoneinfo, and TZ is dropped at the border (6.2). The trust
- * bundles and Java's keystores come in pairs, Debian's path and Red Hat's. */
+/* 8.1.5: the host's by default. An own record naming one exactly removes it. /etc/localtime is the host's zone, a TZif
+ * file any libc reads through the host's link into its zoneinfo. TZ is dropped at the border (6.2). The trust bundles
+ * and Java's keystores come in pairs, Debian's path and Red Hat's. */
 static const char *identity_files[] = {"/etc/passwd",
                                        "/etc/group",
                                        "/etc/nsswitch.conf",
@@ -24,18 +24,18 @@ static const char *identity_files[] = {"/etc/passwd",
                                        0};
 _Static_assert(sizeof identity_files / sizeof identity_files[0] == N_IDENTITY + 1,
                "N_IDENTITY counts the identity files");
-/* 8.1.5, 8.4: the identity directories, the host's by default with the links at and below them followed on the host:
- * the two trust directories, where a host keeps its authorities one to a name, and SSSD's state, whose socket and
- * memory cache its lookup module reads (13 item 17); an own record naming one exactly removes it */
+/* 8.1.5, 8.4: the identity directories, the host's by default, with the links at and below them followed on the host.
+ * They are the two trust directories, where a host keeps its authorities one to a name, and SSSD's state, whose
+ * socket and memory cache its lookup module reads (13 item 17). An own record naming one exactly removes it. */
 static const char *identity_dirs[] = {"/etc/ssl/certs", "/etc/pki/tls/certs", "/var/lib/sss", 0};
 _Static_assert(sizeof identity_dirs / sizeof identity_dirs[0] == N_IDENTITY_DIRS + 1,
                "N_IDENTITY_DIRS counts the identity directories");
-/* identity files the host lacks, the exclave's copies (8.1.5): where one lies in an identity directory the host has,
- * the rule names it the exclave's (rule_build) */
+/* identity files the host lacks, whose copies are the exclave's (8.1.5). Where one lies in an identity directory the
+ * host has, the rule names it the exclave's (rule_build). */
 static const char *absent[N_IDENTITY];
 static int nabsent;
-/* the real path of each such copy, and of each path an own record makes the exclave's inside an identity directory, its
- * directory as the tree resolves it, where the tool places a copy */
+/* the real path of each such copy, and of each path an own record makes the exclave's inside an identity directory.
+ * Its directory is the one the tree resolves, where the tool places a copy. */
 static const char *absent_real[N_IDENTITY + MAX_OWN_RECORDS];
 static size_t absent_real_len[N_IDENTITY + MAX_OWN_RECORDS];
 /* the directory the kernel named at startup for each identity directory whose host name is a link (vis_init) */
@@ -47,14 +47,17 @@ static int nmapped;
 static __attribute__((noreturn)) void top_die(const char *real, long err)
 { die("cannot read a top-level directory of tree/", real, err); }
 
-/* does the directory path, relative to dfd, hold anything but . and ..? 1 where it does, 0 where it is empty, or the
- * negative errno of a read that could not say. Read until an entry or the end, since only a read that returns nothing
- * proves a directory empty. A directory that cannot be listed is not a placeholder: it counts as the exclave's, and a
- * failure that is not the directory's own, no descriptor left or an I/O error, is an error, never a silent answer of
- * "the host's" (6.3). The descriptor is borrowed under the hard limit where the soft one is full (7.4.5). The buffer is
- * on the stack, the handler's as well as the start's (7.5.4), and small: . and .., 24 bytes each, and one more entry
- * of a short name, so that a directory that holds anything mostly says so in its first read; an entry the kernel has
- * and the buffer cannot hold, which getdents64 answers EINVAL (fs/readdir.c, filldir64), is an entry all the same. */
+/* Does the directory path, relative to dfd, hold anything but . and ..? 1 where it does, 0 where it is empty, or the
+ * negative errno of a read that could not say.
+ * - It reads until an entry or the end, since only a read that returns nothing proves a directory empty.
+ * - A directory that cannot be listed is not a placeholder. It counts as the exclave's.
+ * - A failure that is not the directory's own, no descriptor left or an I/O error, is an error, never a silent answer
+ *   of "the host's" (6.3).
+ * - The descriptor is borrowed under the hard limit where the soft one is full (7.4.5).
+ * - The buffer is on the stack, the handler's as well as the start's (7.5.4). It is small: . and .., 24 bytes each,
+ *   and one more entry of a short name, so a directory that holds anything mostly says so in its first read.
+ * - An entry the buffer cannot hold makes getdents64 answer EINVAL (fs/readdir.c, filldir64). It is an entry all the
+ *   same. */
 static int dir_nonempty(int dfd, const char *path)
 {
     unsigned long buf[11];
@@ -77,8 +80,8 @@ static int dir_nonempty(int dfd, const char *path)
     return r;
 }
 
-/* 8.1.3: a top-level name that is a volatile directory, /tmp say, is the host's whatever the tree ships there, so
- * whether it is a placeholder decides nothing */
+/* 8.1.3: a top-level volatile directory, /tmp say, is the host's whatever the tree ships there, so whether it is a
+ * placeholder decides nothing */
 static int volatile_top(const char *name)
 {
     for (int i = 0; volatile_dirs[i]; i++)
@@ -86,12 +89,12 @@ static int volatile_top(const char *name)
     return 0;
 }
 
-/* the top-level directories of the tree the start has not read (8.1.1), each by its virtual name, which is the tail of
- * its real path in the arena, so that the read needs no buffer to spell it; 0 for one read since. Startup's: from
+/* the top-level directories of the tree the start has not read (8.1.1), or 0 for one read since. Each is held by its
+ * virtual name, the tail of its real path in the arena, so the read needs no buffer to spell it. Startup's only: from
  * rule_build on, the rule's entry holds the name and says whether the directory was read (R_TOP). */
 static const char *top[MAX_UNREAD_TOP];
 static int ntop;
-/* where the tree's entries start in C.own, after the manifest's own records: the tree has 256 slots of its own */
+/* where the tree's entries start in C.own, after the manifest's own records. The tree has 256 slots of its own. */
 static int own_at;
 
 static void own_top(const char *v)
@@ -100,7 +103,7 @@ static void own_top(const char *v)
         die("more than " ASM_STR(MAX_TOP_LEVEL) " top-level entries in tree/", C.root, 0);
     C.own[C.nown++] = v;
 }
-/* startup: the directory top[k] read after all, the exclave's where it holds anything, and no longer waiting */
+/* startup: reads top[k] after all. It is the exclave's where it holds anything, and no longer waits. */
 static void top_read_now(int k)
 {
     const char *v = top[k];
@@ -112,13 +115,16 @@ static void top_read_now(int k)
 }
 
 /* 8.1.1: the exclave owns every top-level entry of its tree that is not an empty directory. The start reads the tree's
- * top level, so an edited tree needs no index to be refreshed: an entry that is no directory is the exclave's, and a
- * directory is noted, to be read when a path first reaches it (rule_flags), since a start that never names /srv need
- * not learn whether it is empty (16.6 item 11). A volatile directory is neither read nor noted, and takes no slot
- * (8.1.3). A directory past the MAX_UNREAD_TOP noted, or whose real path would not fit PATH_MAX, is read here, by its
- * name in tree/; and where the entries and the directories noted could together be more than the table's 256, every
- * directory is read here, since a placeholder takes no slot. The manifest's own records are added by the parser
- * before this runs. The listing is read into S->rest. */
+ * top level, so an edited tree needs no index to be refreshed.
+ * - An entry that is not a directory is the exclave's.
+ * - A directory is noted, to be read when a path first reaches it (rule_flags). A start that never names /srv need
+ *   not learn whether it is empty (16.6 item 11).
+ * - A volatile directory is neither read nor noted, and takes no slot (8.1.3).
+ * - A directory past the MAX_UNREAD_TOP noted, or whose real path would not fit PATH_MAX, is read here, by its name in
+ *   tree/.
+ * - Where the entries and the directories noted could together exceed the table's 256, every directory is read here,
+ *   since a placeholder takes no slot.
+ * The parser adds the manifest's own records before this runs. The listing is read into S->rest. */
 static void own_from_tree(struct scratch *S)
 {
     char *buf = S->rest;
@@ -172,8 +178,8 @@ static void own_from_tree(struct scratch *S)
         for (int k = 0; k < ntop; k++) top_read_now(k);
 }
 
-/* 8.1.5: the identity files and directories join the host table unless an own record names one; the table has room
- * for them after the manifest's records by construction */
+/* 8.1.5: the identity files and directories join the host table unless an own record names one. By construction the
+ * table has room for them after the manifest's records. */
 static void host_default(const char *v, int is_dir)
 {
     for (int j = 0; j < C.nown; j++)
@@ -208,7 +214,7 @@ void vis_init(struct scratch *S, const char *cwd)
     int nrec = C.nhost; /* the manifest's host records come first */
     identity_defaults();
     own_from_tree(S);
-    /* identity files and directories and host records: resolve each on the host; drop the ones the host lacks */
+    /* identity files and directories and host records: resolve each on the host, and drop the ones the host lacks */
     int n = 0, nextra = 0;
     const char *extra[N_IDENTITY_DIRS] = {0};
     nabsent = 0;
@@ -227,10 +233,10 @@ void vis_init(struct scratch *S, const char *cwd)
             n++;
             continue;
         }
-        /* an identity directory that is a host link: the name stays an identity directory, passed by name and
-         * followed by the kernel at each call, and the directory the host resolves it to, as the kernel names it, is
-         * one too at its own name, where a working directory or a descriptor there is named (8.4). One that leads to
-         * no directory, or that the kernel names outside this root, is the exclave's. */
+        /* An identity directory that is a host link. The name stays an identity directory, passed by name and
+         * followed by the kernel at each call. The directory the host resolves it to, as the kernel names it, is one
+         * too at its own name, where a working directory or a descriptor there is named (8.4). One that leads to no
+         * directory, or that the kernel names outside this root, is the exclave's. */
         if (idir) {
             char *dir = S->tmp;
             long fd = (st.st_mode & S_IFMT) == S_IFLNK ? sys_open(v, O_PATH | O_CLOEXEC | O_DIRECTORY, 0) : -ENOTDIR;
@@ -250,8 +256,8 @@ void vis_init(struct scratch *S, const char *cwd)
             nextra++;
             continue;
         }
-        /* a file, or a link the host resolves: the host's name is its real path, so that a call follows the host's
-         * link as the host has it at that moment, in the host's space (8.4) */
+        /* a file, or a link the host resolves. The host's name is its real path, so a call follows the host's link as
+         * the host has it at that moment, in the host's space (8.4). */
         if ((st.st_mode & S_IFMT) == S_IFLNK && sys_stat(v, &st) < 0) {
             log_msg("host path unresolvable, using the exclave's", v);
             if (ifile) absent[nabsent++] = v;
@@ -264,8 +270,8 @@ void vis_init(struct scratch *S, const char *cwd)
         n++;
     }
     for (int i = 0; i < nextra; i++) {
-        /* an own record naming the directory reached removes it, as it removes any default (8.1.5), and so does a
-         * top-level directory of the tree by that name that holds anything, which is read here to say */
+        /* An own record naming the directory reached removes it, as it removes any default (8.1.5). So does a
+         * top-level directory of the tree by that name that holds anything, which is read here to say. */
         for (int k = 0; k < ntop; k++)
             if (top[k] && xstrcmp(top[k], extra[i]) == 0) top_read_now(k);
         int owned = 0;
@@ -282,19 +288,22 @@ void vis_init(struct scratch *S, const char *cwd)
     claim_cwd(S, cwd);
 }
 
-/* The rule compiled (DESIGN.md 16.2, 16.6 item 3). Every string the rule matches a path against, an owned path,
- * a host record, an identity file, a volatile directory, and every proper ancestor of an identity file, is an
- * entry of one table built at startup, with what it is. starts_dir(v, p) holds exactly when p is v cut at a '/'
- * or at its end, so the prefixes of v the rule can match are found by one pass over v, hashing as it goes and
- * looking each cut up: a path's answer costs one pass over its length. The table is written once before
- * anything traps and only read afterwards, but for one word: the flags of a top-level directory not yet read (R_TOP)
- * change once, by a compare-and-swap, to what its read found (top_settle), whichever thread, nested handler or vfork
- * child reads it first. No entry is added and no string moves, so a lookup beside the change finds what it would have
- * found before or after it. */
-/* R_IDDIR: an identity directory the host has (8.4), and R_IDLINK where its host name is a link; R_EXREAL: an exclave
- * path in an identity directory the host has, at absent_real[mapped], and its subtree (rule_build); R_TOP: a top-level
- * directory of the tree that no path has reached, the exclave's if it holds anything (8.1.1), its string the tail of
- * its real path */
+/* The rule compiled (DESIGN.md 16.2, 16.6 item 3). One table built at startup holds every string the rule matches a
+ * path against, with what it is: an owned path, a host record, an identity file, a volatile directory, and every
+ * proper ancestor of an identity file.
+ *
+ * starts_dir(v, p) holds exactly when p is v cut at a '/' or at its end. One pass over v, hashing as it goes and
+ * looking up each cut, therefore finds every prefix the rule can match. A path's answer costs one pass over its length.
+ *
+ * The table is written once before anything traps and only read afterwards, but for one word. The flags of a
+ * top-level directory not yet read (R_TOP) change once, by a compare-and-swap, to what its read found (top_settle).
+ * Whichever thread, nested handler or vfork child reads it first makes the change. No entry is added and no string
+ * moves, so a lookup beside the change finds what it would have found before or after it. */
+/* - R_IDDIR: an identity directory the host has (8.4). R_IDLINK where its host name is a link.
+ * - R_EXREAL: an exclave path in an identity directory the host has, at absent_real[mapped], and its subtree
+ *   (rule_build).
+ * - R_TOP: a top-level directory of the tree that no path has reached, the exclave's if it holds anything (8.1.1).
+ *   Its string is the tail of its real path. */
 enum {
     R_OWN = 1,
     R_HOSTDIR = 2,
@@ -307,7 +316,6 @@ enum {
     R_TOP = 256
 };
 #define RULE_SLOTS 2048
-/* host: the index of a file's record */
 static struct rule {
     const char *s;
     unsigned len;
@@ -316,8 +324,8 @@ static struct rule {
     int mapped; /* R_EXREAL: the index of its real path in absent_real; R_IDLINK: of its target in link_reached */
 } rules[RULE_SLOTS];
 static int nrules;                                             /* entries placed, at most half the slots in use */
-/* the slots in use, less one: the first of the table, enough for twice the entries rule_build can place, so that the
- * pages a start touches are the ones its entries need (16.6 item 9) */
+/* the slots in use, less one. They are the first of the table, enough for twice the entries rule_build can place, so
+ * the pages a start touches are the ones its entries need (16.6 item 9). */
 static unsigned rule_mask = RULE_SLOTS - 1;
 /* a rule string "/", which starts_dir lets match every absolute path */
 static int root_flags;
@@ -354,7 +362,7 @@ static struct rule *rule_add(const char *v, unsigned len, unsigned flags, int ho
         r->host = -1;
         r->mapped = -1;
     }
-    /* a file named twice: the first record, as the scans found it */
+    /* a file named twice keeps the first record the scans found */
     if ((flags & R_HOSTFILE) && !(r->flags & R_HOSTFILE)) r->host = host;
     r->flags |= flags;
     return r;
@@ -372,20 +380,23 @@ static void rule_map(struct scratch *S, const char *v)
     mapped_v[nmapped] = v;
     r->mapped = nmapped++;
 }
-/* the real path in the tree of v, an exclave path in an identity directory the host has: its directory resolved
- * through the tree's links as a chroot would resolve it, a missing component taken as a directory, then its name,
- * which is where the tool places an identity file's copy (tool/layout.go, treeRealDir), so that a Fedora tree's link
- * /etc/ssl/certs -> /etc/pki/tls/certs is followed in the tree and not by the kernel on the host. A component that is
- * a file, a loop, a link that cannot be read, a path too long or a directory under a volatile one has no place, as
- * the tool places nothing there: the path then fails, as one under the launcher, a file, does (ENOTDIR). Startup
- * only, in the start's chunk: the walk's buffers in the walk's roles, rest, cur, tmp for a link's text and real. */
+/* The real path in the tree of v, an exclave path in an identity directory the host has. Its directory is resolved
+ * through the tree's links as a chroot would resolve it, a missing component taken as a directory, and its name
+ * follows. That is where the tool places an identity file's copy (tool/layout.go, treeRealDir). A Fedora tree's link
+ * /etc/ssl/certs -> /etc/pki/tls/certs is thus followed in the tree, not by the kernel on the host.
+ *
+ * The tool places nothing under a file, a loop, a link that cannot be read, a path too long or a directory under a
+ * volatile one, so such a path has no place. It then fails as a path under the launcher, a file, does (ENOTDIR).
+ *
+ * Startup only, in the start's chunk. The walk's buffers keep the walk's roles: rest, cur, tmp for a link's text, and
+ * real. */
 static const char *tree_real_of(struct scratch *S, const char *v)
 {
     char *cur = S->cur, *rest = S->rest, *text = S->tmp, *real = S->real;
-    /* the longest path whose every component this start found a directory, across calls, in S->v, which rule_build
-     * empties first: a component on it is not lstat'ed again when a link sends the resolution back over it, so the
-     * start lstats each real path once (16.6 item 6), and the tree is not changed while an exclave process runs
-     * (7.4.4) */
+    /* S->v holds, across calls, the longest path whose every component this start found a directory. rule_build
+     * empties it first. A component on it is not lstat'ed again when a link sends the resolution back over it, so the
+     * start lstats each real path once (16.6 item 6). The tree does not change while an exclave process runs
+     * (7.4.4). */
     char *known = S->v;
     const char *base = xstrrchr(v, '/');
     size_t dl = (size_t)(base - v);
@@ -440,13 +451,13 @@ static const char *tree_real_of(struct scratch *S, const char *v)
         text[n] = 0;
         cur[curl] = 0;
         if (text[0] == '/') cur[0] = 0;
-        /* the link's text, a slash and what was left to walk, which lies in rest already and is moved first */
+        /* the link's text, a slash and what was left to walk. The rest lies in rest already and moves first. */
         memmove(rest + n + 1, rp, rl + 1);
         xmemcpy(rest, text, (size_t)n);
         rest[n] = '/';
         rp = rest;
     }
-    /* a directory under a volatile one is the host's whatever the tree holds there (8.1.3): no place in the tree */
+    /* a directory under a volatile one is the host's whatever the tree holds there (8.1.3), so it has no place */
     for (int i = 0; placed && volatile_dirs[i]; i++)
         if (starts_dir(cur, volatile_dirs[i])) placed = 0;
     scpy(real, C.root, PATH_MAX);
@@ -473,8 +484,8 @@ static void rule_build(struct scratch *S)
         for (const char *p = absent[i]; *p; p++) most += *p == '/';
     while (rule_mask + 1 > 64 && rule_mask / 2 + 1 >= 2 * most) rule_mask /= 2;
     for (int i = 0; i < C.nown; i++) rule_add(C.own[i], (unsigned)xstrlen(C.own[i]), R_OWN, -1);
-    /* a top-level directory not yet read: its entry's string is the one in the arena, whatever record named the path
-     * first; one an own record names is the exclave's whatever it holds, and is never read */
+    /* A top-level directory not yet read. Its entry's string is the one in the arena, whatever record named the path
+     * first. One an own record names is the exclave's whatever it holds, and is never read. */
     for (int k = 0; k < ntop; k++) {
         struct rule *r = top[k] ? rule_add(top[k], (unsigned)xstrlen(top[k]), 0, -1) : 0;
         if (!r || (r->flags & R_OWN)) continue;
@@ -505,9 +516,9 @@ static void rule_build(struct scratch *S)
         /* and the root, which starts_dir lets lead to every absolute path */
         if (v[0] == '/') root_flags |= R_LEADS;
     }
-    /* 8.1.5: an identity file the host lacks, in an identity directory the host has, is the exclave's copy; the walk
-     * asks the rule of every name below the directory before the host's entry (8.4), and the directories between are
-     * directories to it, as the way to any identity file is, so that it reaches the copy where the host lacks them */
+    /* 8.1.5: an identity file the host lacks, in an identity directory the host has, is the exclave's copy. The walk
+     * asks the rule of every name below the directory before the host's entry (8.4). The directories between are
+     * directories to it, as the way to any identity file is, so it reaches the copy where the host lacks them. */
     for (int i = 0; i < nabsent; i++)
         for (int j = 0; j < C.nhost; j++) {
             const char *d = C.host[j].v;
@@ -519,8 +530,8 @@ static void rule_build(struct scratch *S)
                 if (absent[i][k] == '/') rule_add(absent[i], k, R_LEADS, -1);
             break;
         }
-    /* an own record inside an identity directory the host has: the walk reached it through the host's directory, so
-     * the tree's links on the way to it are followed in the tree, as for an identity file's copy */
+    /* An own record inside an identity directory the host has. The walk reaches it through the host's directory, so
+     * the tree's links on the way to it are followed in the tree, as for an identity file's copy. */
     for (int i = 0; i < C.nown; i++)
         for (int j = 0; j < C.nhost; j++) {
             const char *d = C.host[j].v;
@@ -530,10 +541,10 @@ static void rule_build(struct scratch *S)
         }
 }
 
-/* 8.1.1: the top-level directory of r, R_TOP, read: its flags from then on, R_TOP gone and R_OWN there where the
- * directory holds anything, or the negative errno of a read that could not say, the entry left as it was for the next
- * path to ask again. Whoever reads first decides: a thread, a nested handler or a vfork child that read beside it takes
- * the answer already there, so the word changes once. */
+/* 8.1.1: reads the top-level directory of r, an R_TOP entry. Answers its flags from then on, R_TOP gone and R_OWN set
+ * where the directory holds anything. A read that could not say answers its negative errno and leaves the entry as it
+ * was, for the next path to ask again. Whoever reads first decides. A thread, nested handler or vfork child that read
+ * beside it takes the answer already there, so the word changes once. */
 static long top_settle(struct rule *r)
 {
     unsigned fl = r->flags;
@@ -544,10 +555,10 @@ static long top_settle(struct rule *r)
     unsigned was = __sync_val_compare_and_swap(&r->flags, fl, now);
     return was == fl ? now : was;
 }
-/* an entry's flags, a top-level directory not yet read being read first. Where that read fails, *err is its error and
- * the directory counts as the exclave's for this question: a walk answers the error (vis_owned, 13 item 64), since a
- * handler does not end a program for a call it can refuse, and a question with no error to give, of a descriptor's
- * name say, fails closed, never to the host (6.3). */
+/* an entry's flags, reading a top-level directory not yet read first. Where that read fails, *err is its error and
+ * the directory counts as the exclave's for this question.
+ * - A walk answers the error (vis_owned, 13 item 64), since a handler does not end a program for a call it can refuse.
+ * - A question with no error to give, of a descriptor's name say, fails closed, never to the host (6.3). */
 static unsigned rule_flags(struct rule *r, int *err)
 {
     unsigned fl = r->flags;
@@ -559,7 +570,7 @@ static unsigned rule_flags(struct rule *r, int *err)
 }
 
 /* what the rule's strings say of v: the identity file it is, the longest host record and owned path that are prefixes
- * of it, whether a volatile directory is */
+ * of it, and whether a volatile directory is one */
 struct facts {
     struct rule *exact;
     long best_host, best_own;
@@ -617,7 +628,7 @@ static struct rule *rule_exact(const char *v)
     return len ? rule_find(v, len, h) : 0;
 }
 
-/* 8.1 without the two subtrees given to the host: identity file > volatile > host records > own > default host;
+/* 8.1 without the two subtrees given to the host: identity file > volatile > host records > own > default host. The
  * longest prefix wins. The root directory itself is the tree's, so ls / lists the tree and its placeholders (8.3). */
 static int base_is_host_facts(const char *v, const struct facts *f, const char **real)
 {
@@ -637,10 +648,10 @@ static int base_is_host_facts(const char *v, const struct facts *f, const char *
     }
     return 0;
 }
-/* EXCLAVE_CWD's value, as a launcher of this exclave tells the ones it execs (7.4.5): the tree's root, its device and
- * its inode in decimal with a dot between them, then the real path of the run's working directory, or nothing where
- * the run's was given to no one. 1 with *path at the path, or at the empty string; 0 for a value that is not this
- * exclave's, another's or none at all. */
+/* EXCLAVE_CWD's value, as a launcher of this exclave tells the ones it execs (7.4.5). It is the tree root's device and
+ * inode in decimal with a dot between them, then the real path of the run's working directory, or nothing where the
+ * run's was given to no one. Answers 1 with *path at the path or at the empty string. Answers 0 for a value that is
+ * not this exclave's: another's, or none at all. */
 static int told(const char *v, const char **path)
 {
     unsigned long n[2] = {0, 0};
@@ -654,12 +665,14 @@ static int told(const char *v, const char **path)
     *path = v;
     return 1;
 }
-/* 8.1.4: the working directory of the run, given to the host where it is the host's own. A run of an exclave starts
- * where a process enters it, at the border or from another exclave's process, and its directory is the one that
- * start finds itself in; every launcher of the run is told it by the one that exec'd it, given, and takes it in place
- * of its own, so that each process of the run has one view wherever it was started. A launcher told nothing of this
- * exclave's, another's value or none, starts a run. What it tells in turn is what it gives the host, nothing where it
- * gives nothing, so that a launcher of the run never takes a directory of its own. */
+/* 8.1.4: the working directory of the run, given to the host where it is the host's own.
+ * - A run of an exclave starts where a process enters it, at the border or from another exclave's process. Its
+ *   directory is the one that start finds itself in.
+ * - Every launcher of the run is told the directory given by the launcher that exec'd it, and takes it in place of its
+ *   own. Each process of the run then has one view wherever it was started.
+ * - A launcher told nothing of this exclave's, another's value or none, starts a run.
+ * - What a launcher tells in turn is what it gives the host, nothing where it gives nothing. A launcher of the run
+ *   therefore never takes a directory of its own. */
 static void claim_cwd(struct scratch *S, const char *given)
 {
     char *real = S->real;
@@ -670,11 +683,11 @@ static void claim_cwd(struct scratch *S, const char *given)
     else if (sys_getcwd(real, PATH_MAX) <= 0) real[0] = 0;
     /* the workload's directory, for the dynamic check (10.3) */
     else if (C.boundary) log_msg("cwd", real);
-    /* inside the tree: virtual path, nothing given (8.1.4); the root itself is the tree's (8.3): nothing to give */
+    /* inside the tree: a virtual path, nothing given (8.1.4). The root itself is the tree's (8.3), nothing to give. */
     int own = real[0] && !starts_dir(real, C.root) && !(real[0] == '/' && real[1] == 0);
     if (own) {
-        /* a real host path: give it to the host as a subtree if the base rule would otherwise hand it to the exclave;
-         * the subtrees given do not count, or a cwd above the exclave's directory would never be given */
+        /* A real host path: give it to the host as a subtree if the base rule would otherwise hand it to the exclave.
+         * The subtrees given do not count, or a cwd above the exclave's directory would never be given. */
         const char *r;
         struct facts f;
         rule_facts(real, &f);
@@ -711,15 +724,15 @@ static int is_host_facts(const char *v, const struct facts *fp, const char **rea
         *real = C.host[f.exact->host].r;
         return 1;
     }
-    /* 8.1.4: a working directory given to the host is the host's as a subtree, and so is every directory on the way to
-     * it, or realpath and pwd -P could not walk the path the process was started in */
+    /* 8.1.4: a working directory given to the host is the host's as a subtree. So is every directory on the way to it,
+     * or realpath and pwd -P could not walk the path the process was started in. */
     if (C.cwdclaim_len && on_the_way(v, f.len, C.cwdclaim, (unsigned)C.cwdclaim_len)) {
         *real = v;
         return 1;
     }
-    /* 8.1.6: the exclave's own directory is the host's as a subtree, and so are the directories on the way to it: a
+    /* 8.1.6: the exclave's own directory is the host's as a subtree, and so are the directories on the way to it. A
      * program that locates its files relative to its real executable path, as gcc does, must reach them wherever the
-     * exclave lives, including under a prefix its own tree owns */
+     * exclave lives, including under a prefix its own tree owns. */
     if (on_the_way(v, f.len, C.dir, dir_len)) {
         *real = v;
         return 1;
@@ -750,9 +763,10 @@ static int leads_facts(const char *v, const struct facts *f)
     if (!v[0] || (v[0] == '/' && !v[1])) return (root_flags & R_LEADS) != 0;
     return f->exact && (f->exact->flags & R_LEADS);
 }
-/* the one-step host check's question (DESIGN.md 16.6 item 4): is every '/'-boundary prefix of p at least from long
- * plain host, the host's by the full rule, not an identity file, not on the way to one and not the tree's root by its
- * name, so that a walk through them would do nothing but lstat each and find a directory? One pass, as rule_facts. */
+/* The one-step host check's question (DESIGN.md 16.6 item 4): is every '/'-boundary prefix of p at least from long
+ * plain host? Plain host means the host's by the full rule, not an identity file, not on the way to one and not the
+ * tree's root by its name. A walk through such prefixes would do nothing but lstat each and find a directory. One
+ * pass, as rule_facts. */
 int vis_plain_host_chain(const char *p, unsigned from)
 {
     struct facts f;
@@ -771,7 +785,7 @@ int vis_plain_host_chain(const char *p, unsigned from)
         if (i > 0 && (c == '/' || c == 0)) {
             struct rule *r = rule_find(p, i, h);
             unsigned fl = r ? rule_flags(r, &f.err) : 0;
-            /* a top-level directory that could not be read: the walk's, which answers the error */
+            /* a top-level directory that could not be read is left to the walk, which answers the error */
             if (f.err) return 0;
             if (fl & R_OWN) f.best_own = i;
             if (fl & R_HOSTDIR) f.best_host = i;
@@ -790,11 +804,15 @@ int vis_plain_host_chain(const char *p, unsigned from)
         h = rule_hash(h, c);
     }
 }
-/* the walk's questions of a candidate in one pass (7.4.4): whether it is an identity file, whether it is a directory on
- * the way to one, whether it is an identity directory or the host's below one, and whose it is; 1 if the host's, *real
- * its real path. *idd is 1 at an identity directory the host has as a directory, 2 at one whose host name is a link, 3
- * below either where the rule gives the name to the host, and 0 otherwise (8.4). Or the negative errno of the read
- * of a top-level directory that v reaches first, as vis_owned answers it, with nothing else said */
+/* The walk's questions of a candidate in one pass (7.4.4): is it an identity file, a directory on the way to one, an
+ * identity directory or the host's below one, and whose is it? Answers 1 if the host's, with *real its real path.
+ * *idd is (8.4):
+ * - 1 at an identity directory the host has as a directory;
+ * - 2 at one whose host name is a link;
+ * - 3 below either, where the rule gives the name to the host;
+ * - 0 otherwise.
+ * Or answers the negative errno of reading the top-level directory v lies under, when v is the first path to reach it
+ * (8.1.1), as vis_owned does, and says nothing else. */
 int vis_walk_facts(const char *v, int *identity, int *leads, int *idd, const char **real)
 {
     struct facts f;
@@ -813,8 +831,7 @@ int is_wrapper_st(const char *real, const struct kstat *st, char *tmp)
 {
     if ((st->st_mode & S_IFMT) != S_IFREG) return 0;
     if ((st->st_dev != C.launcher_dev || st->st_ino != C.launcher_ino) && st->st_size != C.launcher_size) return 0;
-    /* the launcher's inode or a copy: a wrapper only where its original exists;
-     * .exclave/launcher itself is not one */
+    /* the launcher's inode or a copy is a wrapper only where its original exists. .exclave/launcher is not one. */
     struct kstat pst;
     return payload_of(real, tmp) && sys_lstat(tmp, &pst) == 0;
 }
@@ -871,7 +888,7 @@ char *to_real(const char *v, char *out, char *tmp)
     if ((k == CK_WRAPPER || (!k && is_wrapper_real(out, tmp))) && payload_of(out, tmp)) scpy(out, tmp, PATH_MAX);
     return out;
 }
-/* the longest prefix of v that the rule maps (R_EXREAL), *at its length, or 0; at v's '/' boundaries, as rule_facts */
+/* the longest prefix of v at a '/' boundary that the rule maps (R_EXREAL), with *at its length, or 0. As rule_facts. */
 static struct rule *mapped_prefix(const char *v, unsigned *at)
 {
     struct rule *best = 0;
@@ -899,7 +916,7 @@ int from_real(char *r)
     }
     if (r[C.rootlen] != '/') return 0;
     /* a mapped path, by the tree's name for it, is the virtual path it stands for (8.4), where the tree's plain name
-     * would name something else: the host's, or another mapped path */
+     * would name something else, the host's or another mapped path */
     const char *plain = r + C.rootlen, *hreal;
     int best = -1;
     size_t bl = 0;
@@ -942,7 +959,7 @@ int vis_readlink_identity(const char *v, char *out)
 {
     struct rule *r = rule_exact(v);
     if (!r || !(r->flags & R_HOSTFILE)) return 0;
-    /* the host's link as it is now: the kernel's EINVAL for a file, ENOENT for a name the host has removed */
+    /* the host's link as it is now. The kernel answers EINVAL for a file, ENOENT for a name the host has removed. */
     long n = sys_readlink(C.host[r->host].v, out, PATH_MAX - 1);
     if (n < 0) return (int)n;
     out[n] = 0;

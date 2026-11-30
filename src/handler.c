@@ -1,11 +1,16 @@
 /* handler.c — the SIGSYS handler (DESIGN.md 7.4.3, 7.5, 8.2).
  *
- * Runs in the program's thread on every trapped syscall. It canonicalises the path in virtual space, decides host or
- * exclave, applies the read-only rule for the exclave, re-issues the syscall through the syscall page, and writes the
- * result into the frame. It uses at most 3 KB of the program's stack (7.5.4); everything larger lives in scratch
- * memory. It never blocks a signal, and it edits the program's signal mask only through the frame the kernel
- * restores. Its own syscalls go through the syscall page (sys.h), so a signal handler that interrupts one of them
- * cannot inherit a marker that would let its syscalls bypass translation.
+ * Runs in the program's thread on every trapped syscall. For each call it:
+ * - canonicalises the path in virtual space;
+ * - decides host or exclave;
+ * - applies the read-only rule for the exclave;
+ * - re-issues the syscall through the syscall page;
+ * - writes the result into the frame.
+ *
+ * It uses at most 3 KB of the program's stack (7.5.4). Everything larger lives in scratch memory. It never blocks a
+ * signal, and it edits the program's signal mask only through the frame the kernel restores. Its own syscalls go
+ * through the syscall page (sys.h). A signal handler that interrupts one of them therefore cannot inherit a marker
+ * that would let its syscalls bypass translation.
  */
 #include "common.h"
 
@@ -14,19 +19,20 @@ static int nsec_valid(long ns) { return ns == UTIME_OMIT || ns == UTIME_NOW || (
 
 static inline long *gregs(void *uc) { return (long *)((char *)uc + UC_GREGS_OFF); }
 static inline unsigned long *frame_mask(void *uc) { return (unsigned long *)((char *)uc + UC_SIGMASK_OFF); }
-/* the program's call, through the re-issue slot, which a program's handler's redirect stops (7.5.7) */
+/* the program's call, through the re-issue slot. A program's handler's redirect stops it (7.5.7). */
 #define RE5(nr, a, b, c, d, e) __sc6_reissue((nr), (long)(a), (long)(b), (long)(c), (long)(d), (long)(e), 0)
 #define RE6(nr, a, b, c, d, e, f) __sc6_reissue((nr), (long)(a), (long)(b), (long)(c), (long)(d), (long)(e), (long)(f))
-/* every other call here is the launcher's own, on the way to the program's or after it, through the page's first slot
- * (SCn and the sys_ wrappers): it leaves the program's call not made */
+/* Every other call here is the launcher's own, on the way to the program's or after it. It goes through the page's
+ * first slot (SCn and the sys_ wrappers) and leaves the program's call not made. */
 
 /* ---------- copying from the program's memory with EFAULT fidelity (7.5.6) ---------- */
-/* process_vm_readv refused: copies go through a pipe (13 item 15) */
+/* process_vm_readv refused, so copies go through a pipe (13 item 15) */
 static int no_readv;
-/* Whether this thread's PKRU, the program's once the handler has loaded it (program_keys), denies a key but 0 and is
- * not the kernel's initial one, which denies every key a program has not opened, so that it has set its keys itself:
- * process_vm_readv and process_vm_writev reach memory whatever its key, so a copy then goes through the pipe, whose
- * write() and read() the kernel checks against the PKRU as it checks the syscall's own copy (7.5.6). */
+/* Whether the program has set its protection keys itself. That holds where this thread's PKRU, the program's once the
+ * handler has loaded it (program_keys), denies a key but 0 and is not the kernel's initial one. The initial one denies
+ * every key a program has not opened. process_vm_readv and process_vm_writev reach memory whatever its key, so a copy
+ * then goes through the pipe. The kernel checks the pipe's write() and read() against the PKRU as it checks the
+ * syscall's own copy (7.5.6). */
 static int keys_restricted(void)
 {
 #if defined(__x86_64__)
@@ -36,12 +42,13 @@ static int keys_restricted(void)
     return 0;
 #endif
 }
-/* Where process_vm_readv is refused, EPERM under a seccomp profile that gates it on a capability, as Docker's does
- * before kernel 4.8, the copy goes through a pipe: write() from program memory and read() into it fault as the
- * syscall's own copy would (13 item 15). A write that faults partway gives the pipe nothing (pipe_write), so a step
- * ends where a 4 KB page of the source does, as a mapping ends at one: a step is copied whole or not at all, and the
- * copy is short at the boundary. A step always fits an empty pipe, which lives for the copy alone. Returns the bytes
- * copied, or pipe2's -errno. */
+/* The copy where process_vm_readv is refused, EPERM under a seccomp profile that gates it on a capability, as Docker's
+ * does before kernel 4.8. write() from program memory and read() into it fault as the syscall's own copy would
+ * (13 item 15).
+ *
+ * A write that faults partway gives the pipe nothing (pipe_write). A step therefore ends where a 4 KB page of the
+ * source does, as a mapping ends at one. A step is copied whole or not at all, and the copy is short at the boundary.
+ * A step always fits an empty pipe, which lives for the copy alone. Returns the bytes copied, or pipe2's -errno. */
 static long pipe_copy(void *dst, const void *src, size_t n)
 {
     int fds[2];
@@ -61,10 +68,10 @@ static long pipe_copy(void *dst, const void *src, size_t n)
     sys_close(fds[1]);
     return done;
 }
-/* Copies n bytes of program memory at src into dst; returns the bytes copied, short at a fault, -EFAULT when none can
- * be, or pipe2's -errno. Every copy names the pid of the trap it serves, recorded in the trap's own chunk: a
- * process-wide value would be a vfork child's while a thread of the parent is in its handler, and name the child's new
- * image once it has exec'd (7.5.4). */
+/* Copies n bytes of program memory at src into dst. Returns the bytes copied, short at a fault, -EFAULT when none can
+ * be, or pipe2's -errno. Every copy names the pid of the trap it serves, recorded in the trap's own chunk. A
+ * process-wide value would be a vfork child's while a thread of the parent is in its handler, and would name the
+ * child's new image once it has exec'd (7.5.4). */
 static long copy_in(pid_t pid, void *dst, const void *src, size_t n)
 {
     unsigned long p = (unsigned long)src;
@@ -89,7 +96,7 @@ static long copy_in(pid_t pid, void *dst, const void *src, size_t n)
     long g = pipe_copy(dst, src, n);
     return g < 0 ? g : g > 0 || n == 0 ? g : -EFAULT;
 }
-/* NUL-terminated string into dst[PATH_MAX]; returns its length or -EFAULT/-ENAMETOOLONG */
+/* a NUL-terminated string into dst[PATH_MAX]. Returns its length or -EFAULT/-ENAMETOOLONG. */
 static long copy_str_in(pid_t pid, char *dst, const char *src)
 {
     long got = copy_in(pid, dst, src, 256);
@@ -108,7 +115,7 @@ static long copy_exact(pid_t pid, void *dst, const void *src, size_t n)
     long g = copy_in(pid, dst, src, n);
     return g == (long)n ? 0 : -EFAULT;
 }
-/* the mirror of copy_in: the only writes into program memory the kernel has not just validated */
+/* the mirror of copy_in, and the only writes into program memory the kernel has not just validated */
 static long copy_out(pid_t pid, void *dst, const void *src, size_t n)
 {
     unsigned long p = (unsigned long)dst;
@@ -148,7 +155,7 @@ static long may_mknod(unsigned short mode)
     default: return -EINVAL;
     }
 }
-/* import_xattr_name (fs/xattr.c): the name, read before the path, ERANGE when empty or longer than XATTR_NAME_MAX */
+/* import_xattr_name (fs/xattr.c): the name, read before the path. ERANGE when empty or longer than XATTR_NAME_MAX. */
 static long xattr_name(struct scratch *S, const char *name)
 {
     long got = copy_in(S->pid, S->tmp, name, XATTR_NAME_MAX + 1);
@@ -167,50 +174,52 @@ static long setxattr_args(struct scratch *S, const char *name, size_t size, int 
 }
 
 /* ---------- path resolution ---------- */
-/* The re-issue of a resolved path (7.4.3): the real path from the root, or, for a walk relative to a descriptor that
- * never touched the exclave, the path as given relative to that descriptor, which the kernel then resolves from the
- * directory itself, immune to a rename of the directory's ancestors, with no flag the handler adds. A path relative to
- * the working directory is re-issued as its real path: the working directory can change under the walk (13 item 14),
- * and a re-issue as given after such a change could write into the tree. */
+/* The re-issue of a resolved path (7.4.3).
+ * - Normally it is the real path from the root.
+ * - For a walk relative to a descriptor that never touched the exclave, it is the path as given relative to that
+ *   descriptor. The kernel then resolves it from the directory itself, immune to a rename of the directory's
+ *   ancestors, with no flag the handler adds.
+ * - A path relative to the working directory is re-issued as its real path. The working directory can change under
+ *   the walk (13 item 14), and a re-issue as given after such a change could write into the tree. */
 static int as_given(const struct scratch *S) { return !S->touched_exclave && S->dfd != AT_FDCWD; }
 #define RE_DFD(S) (as_given(S) ? (S)->dfd : AT_FDCWD)
 #define RE_PATH(S) (as_given(S) ? (S)->given : (S)->real)
-/* args[pi] relative to args[di] (or the cwd when di < 0) into S->v; 1 means "empty path with AT_EMPTY_PATH: fd-based".
- * follow is canon's rule for the last component: WALK_FOLLOW, WALK_PARENT, or 0 for a lookup that stops at a link.
- * allow_empty: 1 accepts the empty string, 2 also a NULL path, as getname_maybe_null does under AT_EMPTY_PATH for
- * newfstatat and statx (6.11+), the *xattrat calls and file_getattr and file_setattr; every other syscall answers
- * EFAULT for NULL, AT_EMPTY_PATH or not (oracle 17.7) */
+/* Resolves args[pi] relative to args[di] (or the cwd when di < 0) into S->v. Returns 1 for an empty path with
+ * AT_EMPTY_PATH, which names the descriptor.
+ * - follow is canon's rule for the last component: WALK_FOLLOW, WALK_PARENT, or 0 for a lookup that stops at a link.
+ * - allow_empty 1 accepts the empty string. 2 also accepts a NULL path, as getname_maybe_null does under AT_EMPTY_PATH
+ *   for newfstatat and statx (6.11+), the *xattrat calls, file_getattr and file_setattr. Every other syscall answers
+ *   EFAULT for NULL, AT_EMPTY_PATH or not (oracle 17.7). */
 static long resolve(struct scratch *S, long *a, int pi, int di, int follow, int allow_empty)
 {
     S->follow_end = 0;
     S->touched_exclave = 0;
-    /* the descriptor is recorded before the empty-path answers, so that a call on the descriptor's own file is
-     * re-issued through it as given (7.4.3) and the kernel's rule for AT_EMPTY_PATH is its own: linkat's
-     * CAP_DAC_READ_SEARCH check before 6.10 (oracle 17.7) */
+    /* The descriptor is recorded before the empty-path answers. A call on the descriptor's own file is then re-issued
+     * through it as given (7.4.3), and the kernel applies its own rule for AT_EMPTY_PATH, such as linkat's
+     * CAP_DAC_READ_SEARCH check before 6.10 (oracle 17.7). */
     int dfd = di < 0 ? AT_FDCWD : (int)a[di];
     S->dfd = dfd;
     if (!a[pi] && allow_empty == 2) return 1;
     long r = copy_str_in(S->pid, S->given, (const char *)a[pi]);
     if (r < 0) return r;
     if (S->given[0] == 0) return allow_empty ? 1 : -ENOENT;
-    /* a relative path starts with the kernel's search check on the directory it
-     * starts from (link_path_walk): EACCES, ENOTDIR or EBADF before any lookup,
-     * which the absolute re-issue would otherwise skip (oracle 17.7) */
+    /* a relative path starts with the kernel's search check on the directory it starts from (link_path_walk):
+     * EACCES, ENOTDIR or EBADF before any lookup. The absolute re-issue would otherwise skip it (oracle 17.7). */
     if (S->given[0] != '/') {
         r = sys_faccessat(dfd, ".", X_OK);
         if (r < 0) return r;
     }
     r = canon(S, S->given, dfd, follow, S->v);
-    /* a walk from a host directory that failed at a host component: the handler walked from its own reading of
-     * the directory's name, which a rename of an ancestor meanwhile makes stale where the kernel, walking from the
-     * directory itself, sees nothing; the failed walk is the kernel's own to make too, so the path is spelt through
-     * the descriptor's magic link and re-issued as given (7.4.3), the length errors excepted */
+    /* A walk from a host directory that failed at a host component. The handler walked from its own reading of the
+     * directory's name. A rename of an ancestor meanwhile makes that stale, where the kernel, walking from the
+     * directory itself, sees nothing. The failed walk is the kernel's own to make too. The path is therefore spelt
+     * through the descriptor's magic link and re-issued as given (7.4.3), the length errors excepted. */
     if (r < 0 && r != -ENAMETOOLONG && as_given(S)) return through_magic(S, S->given, dfd, S->v);
     if (r < 0) scpy(S->v, S->given, PATH_MAX);                    /* the log names what was asked for, as given */
     return r;
 }
-/* Sets S->real to v's real path; 1 when v exists, with st's type set (and only its type when the cache answers), 0
- * when it does not. */
+/* Sets S->real to v's real path. Returns 1 when v exists, with st's type set (and only its type when the cache
+ * answers), and 0 when it does not. */
 static int exists_exclave(struct scratch *S, const char *v, struct kstat *st)
 {
     to_real_exec(v, S->real);
@@ -225,15 +234,15 @@ static int exists_exclave(struct scratch *S, const char *v, struct kstat *st)
     return sys_lstat(S->real, st) == 0;
 }
 
-/* the lstat error behind "absent", which the kernel reports before EROFS wherever it looks the name up first:
- * ENOTDIR for a trailing slash on a file, EILSEQ from a filesystem that refuses the name, ENOENT otherwise */
+/* the lstat error behind "absent", which the kernel reports before EROFS wherever it looks the name up first. ENOTDIR
+ * for a trailing slash on a file, EILSEQ from a filesystem that refuses the name, ENOENT otherwise. */
 static long absent_errno(struct scratch *S)
 {
     long r = sys_lstat(S->real, &S->st);
     return r < 0 && r != -ENOENT ? r : -ENOENT;
 }
-/* the kernel classifies a path's last component before it looks it up (fs/namei.c): "." and ".." are never
- * created, deleted or renamed, and neither is the root; each syscall has its own answer */
+/* the kernel classifies a path's last component before it looks it up (fs/namei.c). "." and ".." are never created,
+ * deleted or renamed, and neither is the root. Each syscall has its own answer. */
 static int last_special(const char *p) /* 0: a name; 1: "."; 2: ".."; 3: the root */
 {
     size_t n = xstrlen(p);
@@ -248,7 +257,7 @@ static int last_special(const char *p) /* 0: a name; 1: "."; 2: ".."; 3: the roo
 
 /* 8.2: the kernel-matching answers for a read-only exclave, in the kernel's order (oracle 17.7). ro_create, ro_attr
  * and ro_delete each return 0 to re-issue on S->real, which they set, or -errno. A create (filename_create) looks the
- * name up first, so EEXIST for what exists and the name's own error come before EROFS, and a trailing slash on
+ * name up first. EEXIST for what exists and the name's own error therefore come before EROFS. A trailing slash on
  * something that is not a directory being made is ENOENT. */
 static long ro_create(struct scratch *S, const char *v, int is_dir)
 {
@@ -259,7 +268,7 @@ static long ro_create(struct scratch *S, const char *v, int is_dir)
     scpy(S->cur, v, PATH_MAX);
     size_t l = xstrlen(S->cur);
     int slash = l > 1 && S->cur[l - 1] == '/';
-    /* the lookup is of the name; the slash only says "a directory" */
+    /* the lookup is of the name. The slash only says "a directory". */
     if (slash) S->cur[l - 1] = 0;
     int ex = exists_exclave(S, S->cur, &S->st);
     if (ex) return -EEXIST;
@@ -267,7 +276,7 @@ static long ro_create(struct scratch *S, const char *v, int is_dir)
     if (e != -ENOENT) return e;
     return slash && !is_dir ? -ENOENT : -EROFS;
 }
-/* an attribute change: the file must exist, so its absence answers before EROFS */
+/* an attribute change. The file must exist, so its absence answers before EROFS. */
 static long ro_attr(struct scratch *S, const char *v)
 {
     struct kstat st;
@@ -275,15 +284,15 @@ static long ro_attr(struct scratch *S, const char *v)
     if (!is_exclave_path(v)) return 0;
     return ex ? -EROFS : absent_errno(S);
 }
-/* an overlong last component of a delete: do_unlinkat and do_rmdir take the write lock on the parent
- * before they look the name up, so an exclave parent answers EROFS first, where an overlong earlier
- * component fails in the walk (oracle 17.7) */
+/* an overlong last component of a delete. do_unlinkat and do_rmdir take the write lock on the parent before they look
+ * the name up, so an exclave parent answers EROFS first. An overlong earlier component fails in the walk
+ * (oracle 17.7). */
 static long delete_overlong(struct scratch *S, int dfd)
 {
     char *p = S->given;
     size_t n = 0;
     while (n < PATH_MAX && p[n]) n++;
-    if (n >= PATH_MAX) return -ENAMETOOLONG; /* getname's own answer: no NUL within PATH_MAX */
+    if (n >= PATH_MAX) return -ENAMETOOLONG; /* getname's own answer for no NUL within PATH_MAX */
     while (n > 1 && p[n - 1] == '/') n--; /* a trailing slash names the same component */
     size_t s = n;
     while (s > 0 && p[s - 1] != '/') s--; /* p[s..n) is the last component */
@@ -301,28 +310,30 @@ static long delete_overlong(struct scratch *S, int dfd)
     scpy(S->v, S->given, PATH_MAX); /* the log names what was asked for */
     return r;
 }
-/* a delete: EROFS before the last component is looked up at all */
+/* a delete answers EROFS before the last component is looked up at all */
 static long ro_delete(struct scratch *S, const char *v)
 {
     to_real_exec(v, S->real);
     return is_exclave_path(v) ? -EROFS : 0;
 }
-/* The empty path or the NULL an AT_EMPTY_PATH call was given, for its re-issue: the kernel does not read the program's
+/* The empty path or the NULL an AT_EMPTY_PATH call was given, for its re-issue. The kernel does not read the program's
  * memory again, which another thread could have changed since the handler read it. */
 static long empty_as_given(long path) { return path ? (long)"" : 0; }
-/* A no-follow flag for a re-issue on the resolved real path, which names the object the walk found; none when the walk
- * ended on a link the kernel is to follow: a magic link to an object with no path, which it reaches only through the
- * link, or an identity file's host link, followed on the host (canon, 8.4). */
+/* A no-follow flag for a re-issue on the resolved real path, which names the object the walk found. There is none
+ * where the walk ended on a link the kernel is to follow (canon, 8.4):
+ * - a magic link to an object with no path, which the kernel reaches only through the link;
+ * - an identity file's host link, followed on the host. */
 static long nofollow(const struct scratch *S, long flag) { return S->follow_end ? 0 : flag; }
 /* a no-follow flag the handler adds to a re-issue on the real path, which names what the walk found */
 static long re_flag(const struct scratch *S, long flag) { return as_given(S) ? 0 : nofollow(S, flag); }
 static int dfd_virtual(int fd, char *out);
 
 /* ---------- open ---------- */
-/* build_open_how and build_open_flags (fs/open.c): the flag word's own rules, before getname and any lookup. open and
- * openat keep the flags the kernel knows and let O_PATH drop every companion but its own, where openat2 has refused
- * the rest first (do_openat2); then O_DIRECTORY with O_CREAT is EINVAL (6.3), and O_TMPFILE wants O_DIRECTORY beside
- * it and write access. */
+/* build_open_how and build_open_flags (fs/open.c): the flag word's own rules, before getname and any lookup.
+ * - open and openat keep the flags the kernel knows, and O_PATH drops every companion but its own. openat2 has
+ *   refused the rest first (do_openat2).
+ * - O_DIRECTORY with O_CREAT is then EINVAL (6.3).
+ * - O_TMPFILE wants O_DIRECTORY beside it and write access. */
 static long open_flags_check(long *flags, int nr)
 {
     long f = *flags;
@@ -335,21 +346,21 @@ static long open_flags_check(long *flags, int nr)
     *flags = f;
     return 0;
 }
-/* openat and openat2, and open and creat as openat, with the call's flags and mode: the read-only
- * answers, then the re-issue on the real path. Returns the descriptor or -errno. */
+/* openat and openat2, and open and creat as openat, with the call's flags and mode. The read-only answers come first,
+ * then the re-issue on the real path. Returns the descriptor or -errno. */
 static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
 {
     long r = open_flags_check(&flags, nr);
     if (r < 0) return r;
-    /* build_open_flags: O_CREAT|O_EXCL is O_NOFOLLOW too, and O_PATH keeps no O_CREAT; a create looks the last name
-     * up in its parent (lookup_fast_for_open: a trailing slash is EISDIR before the lookup, so before any link there,
-     * RESOLVE_NO_SYMLINKS or not) and then follows what it found */
+    /* build_open_flags: O_CREAT|O_EXCL is O_NOFOLLOW too, and O_PATH keeps no O_CREAT. A create looks the last name
+     * up in its parent and then follows what it found. In lookup_fast_for_open a trailing slash is EISDIR before the
+     * lookup, so before any link there, RESOLVE_NO_SYMLINKS or not. */
     int creat = (flags & O_CREAT) && !(flags & O_PATH);
     int follow = (flags & O_NOFOLLOW) || (creat && (flags & O_EXCL)) ? 0 : WALK_FOLLOW;
     if (creat) follow |= WALK_PARENT;
     r = resolve(S, a, 1, 0, follow, 0);
-    /* a walk that never touched the exclave is the kernel's own to make, with every
-     * resolve flag, on the host's own mounts (13 item 22); RESOLVE_CACHED dropped */
+    /* a walk that never touched the exclave is the kernel's own to make, with every resolve flag, on the host's own
+     * mounts (13 item 22). RESOLVE_CACHED is dropped. */
     if (nr == NR_openat2 && r <= 0 && r != -EFAULT && r != -ENAMETOOLONG && !S->touched_exclave) {
         S->how0[2] &= ~(unsigned long)RESOLVE_CACHED;
         return RE5(NR_openat2, a[0], S->given, S->how0, 24, 0); /* the path the handler read */
@@ -359,14 +370,15 @@ static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
     int wr = acc == O_WRONLY || acc == O_RDWR || (flags & O_TRUNC) || (flags & O_TMPFILE) == O_TMPFILE;
     if (flags & O_PATH) wr = 0;
     size_t vl = xstrlen(S->v);
-    /* lookup_fast_for_open: O_CREAT with a trailing slash, before any lookup; a last name that is "." or ".." is the
-     * directory itself (handle_dots), where do_open answers O_EXCL's EEXIST before EISDIR, as for any directory */
+    /* lookup_fast_for_open: O_CREAT with a trailing slash is EISDIR before any lookup. A last name that is "." or ".."
+     * is the directory itself (handle_dots), where do_open answers O_EXCL's EEXIST before EISDIR, as for any
+     * directory. */
     if (creat && vl > 1 && S->v[vl - 1] == '/' && !last_special(S->given)) return -EISDIR;
-    /* the kernel protects a running program; the launcher protects the one it loaded (13 items 29 and 40), a
-     * regular file, which a directory wanted of it (O_DIRECTORY, O_TMPFILE) refuses with the lookup's ENOTDIR first,
-     * from the rules below or from the re-issue. may_open checks the permission first, EACCES, with O_TRUNC
-     * asking for write access under any access mode (build_open_flags); the ETXTBSY of do_dentry_open and
-     * handle_truncate comes after it */
+    /* The kernel protects a running program, and the launcher protects the one it loaded (13 items 29 and 40). That
+     * is a regular file. A directory wanted of it (O_DIRECTORY, O_TMPFILE) refuses with the lookup's ENOTDIR first,
+     * from the rules below or from the re-issue. may_open checks the permission first, EACCES, and O_TRUNC asks for
+     * write access under any access mode (build_open_flags). The ETXTBSY of do_dentry_open and handle_truncate comes
+     * after it. */
     if (wr && !(flags & O_DIRECTORY) && C.loader_mode && xstrcmp(S->v, C.program) == 0) {
         int want = (acc == O_RDONLY ? R_OK : acc == O_WRONLY ? W_OK : R_OK | W_OK) | ((flags & O_TRUNC) ? W_OK : 0);
         to_real(S->v, S->real, S->tmp);
@@ -382,10 +394,10 @@ static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
         ae = ex ? 0 : absent_errno(S);
         dir = ex && (st.st_mode & S_IFMT) == S_IFDIR;
     }
-    /* do_tmpfile: a directory looked up (path_lookupat, LOOKUP_DIRECTORY), then the mount wanted writable */
+    /* do_tmpfile looks up a directory (path_lookupat, LOOKUP_DIRECTORY), then wants the mount writable */
     if (in && (flags & O_TMPFILE) == O_TMPFILE) return !ex ? ae : dir ? -EROFS : -ENOTDIR;
-    /* do_open, path_lookupat: O_DIRECTORY wants a directory, ENOTDIR, before may_open's answers, a symlink's ELOOP
-     * among them, and before the write access a read-only mount refuses */
+    /* do_open, path_lookupat: O_DIRECTORY wants a directory, ENOTDIR. That comes before may_open's answers, a
+     * symlink's ELOOP among them, and before the write access a read-only mount refuses. */
     if (in && (flags & O_DIRECTORY) && ex && !dir) return -ENOTDIR;
     /* an identity file that is a host symlink (8.4), the host's own: the lookup's ENOTDIR, then may_open's ELOOP */
     if ((flags & O_NOFOLLOW) && !(flags & O_PATH) && vis_readlink_identity(S->v, S->tmp) == 1)
@@ -397,9 +409,9 @@ static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
             if (!ex) return ae != -ENOENT ? ae : creat ? -EROFS : -ENOENT;
             if (dir) return -EISDIR;
             /* do_open, may_open, do_dentry_open: a special file is opened as the kernel opens it, since the
-             * read-only mount does not protect it (ENXIO for a socket, a FIFO's own rules); on a regular file
-             * O_TRUNC wants the mount writable before anything, EROFS, and otherwise the permission comes
-             * first, EACCES, and the mount after it */
+             * read-only mount does not protect it (ENXIO for a socket, a FIFO's own rules). On a regular file
+             * O_TRUNC wants the mount writable before anything, EROFS. Otherwise the permission comes first,
+             * EACCES, and the mount after it. */
             struct kstat rs;
             to_real(S->v, S->real, S->tmp);
             if (sys_lstat(S->real, &rs) < 0 || (rs.st_mode & S_IFMT) == S_IFREG) {
@@ -409,7 +421,7 @@ static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
             }
         }
         if (creat && !ex) return ae != -ENOENT ? ae : -EROFS;
-        flags &= ~O_CREAT; /* O_CREAT on an existing file, read-only: succeeds */
+        flags &= ~O_CREAT; /* O_CREAT on an existing file, opened read-only, succeeds */
     }
     /* O_PATH|O_NOFOLLOW on an identity symlink opens the host's link itself */
     to_real(S->v, S->real, S->tmp);
@@ -418,7 +430,7 @@ static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
     if (nr == NR_openat2) {
         unsigned long *how = S->how;
         how[0] = (unsigned long)flags;
-        /* the walk ended on a host link the kernel follows on the host (8.4): what it reaches may be a magic link */
+        /* the walk ended on a host link the kernel follows on the host (8.4). What it reaches may be a magic link. */
         how[2] = S->follow_end == 2 ? S->how0[2] & (unsigned long)RESOLVE_NO_MAGICLINKS : 0;
         /* build_open_flags: a mode only with a create */
         how[1] = (flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE ? (unsigned long)mode : 0;
@@ -429,18 +441,18 @@ static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
 
 static long do_openat(struct scratch *S, long *a) { return do_open(S, NR_openat, a, a[2], a[3]); }
 
-/* openat2 (7.4.3): the kernel's checks on struct open_how first, in its order (build_open_flags), then the
- * same open as openat with the resolve flags honoured by the walk (canon.c) and dropped from the re-issue;
- * RESOLVE_CACHED refuses what no cached lookup can do, and is otherwise dropped, which openat2(2) permits,
- * since a resolved path is opened without it */
+/* openat2 (7.4.3). The kernel's checks on struct open_how come first, in its order (build_open_flags). Then comes the
+ * same open as openat, with the resolve flags honoured by the walk (canon.c) and dropped from the re-issue.
+ * RESOLVE_CACHED refuses what no cached lookup can do, and is otherwise dropped, which openat2(2) permits, since a
+ * resolved path is opened without it. */
 static long do_openat2(struct scratch *S, long *a)
 {
     unsigned long how[3];
     long size = a[3], r;
     if (size < 24) return -EINVAL;
-    /* an extended struct: the tail must be zero (copy_struct_from_user) */
+    /* an extended struct's tail must be zero (copy_struct_from_user) */
     if (size > 24) {
-        /* up to a page, the kernel's page (13 item 43), read a scratch buffer at a time */
+        /* up to the kernel's page (13 item 43), read a scratch buffer at a time */
         if ((unsigned long)size > C.pagesz) return -E2BIG;
         for (long off = 0; off < size; off += (long)sizeof S->extra) {
             long n = size - off < (long)sizeof S->extra ? size - off : (long)sizeof S->extra;
@@ -462,16 +474,16 @@ static long do_openat2(struct scratch *S, long *a)
         if ((flags & O_ACCMODE) == O_RDONLY) return -EINVAL;
     }
     if ((flags & O_PATH) && (flags & ~(unsigned long)O_PATH_FLAGS)) return -EINVAL;
-    /* a create, a truncate or a temporary file under RESOLVE_CACHED: EAGAIN before any lookup (5.12) */
+    /* a create, a truncate or a temporary file under RESOLVE_CACHED is EAGAIN before any lookup (5.12) */
     if ((rf & RESOLVE_CACHED) && (flags & (O_TRUNC | O_CREAT | (O_TMPFILE & ~O_DIRECTORY)))) return -EAGAIN;
-    /* as given, for a host-only walk; canon decides */
+    /* as given, for a host-only walk. canon decides. */
     S->how0[0] = flags;
     S->how0[1] = mode;
     S->how0[2] = rf;
-    /* the scope: the descriptor's directory, a directory it must be */
+    /* the scope is the descriptor's directory, which must be a directory */
     if (rf & (RESOLVE_IN_ROOT | RESOLVE_BENEATH)) {
         int dfd = (int)a[0];
-        /* getname first: EFAULT, ENAMETOOLONG */
+        /* getname first, for EFAULT and ENAMETOOLONG */
         if ((r = copy_str_in(S->pid, S->given, (const char *)a[1])) < 0) return r;
         if (S->given[0] == 0) return -ENOENT; /* an empty path, before the descriptor is looked at */
         if ((rf & RESOLVE_BENEATH) && S->given[0] == '/') return -EXDEV; /* nd_jump_root: an absolute path, likewise */
@@ -481,11 +493,11 @@ static long do_openat2(struct scratch *S, long *a)
             if ((st->st_mode & S_IFMT) != S_IFDIR && (rf & RESOLVE_IN_ROOT)) return -ENOTDIR;
         }
         r = dfd_virtual(dfd, S->v2);
-        /* a scope whose file has no path, a removed directory, a memfd, an O_TMPFILE file, a pipe or a socket, is
-         * one the handler cannot name and the walk cannot leave: the kernel walks from the descriptor itself
+        /* A scope whose file has no path: a removed directory, a memfd, an O_TMPFILE file, a pipe or a socket. The
+         * handler cannot name it, and the walk cannot leave it. The kernel walks from the descriptor itself
          * (path_init) and finds nothing the exclave owns there, since a removed directory is empty and the rest is
-         * no directory at all, so the call is the kernel's own as given, like the unscoped walk through the
-         * descriptor's magic link (7.4.3), with RESOLVE_CACHED dropped as for any host-only walk */
+         * no directory at all. The call is therefore the kernel's own as given, like the unscoped walk through the
+         * descriptor's magic link (7.4.3). RESOLVE_CACHED is dropped as for any host-only walk. */
         if (r == -ENOENT || (r == 0 && S->v2[0] != '/')) {
             S->how0[2] &= ~(unsigned long)RESOLVE_CACHED;
             return RE5(NR_openat2, dfd, S->given, S->how0, 24, 0);
@@ -503,12 +515,12 @@ static long do_openat2(struct scratch *S, long *a)
 static long exec_target(struct scratch *S, const char *v, const char *given, char **argv, char **envp, int depth,
                         int cloexec);
 
-/* the first bytes of a file the exec must look at: the kernel needs no descriptor for its own exec, so a program at its
- * descriptor limit may still exec; the handler needs one and borrows it under the hard limit (7.4.5) */
+/* opens a file whose first bytes the exec must look at. The kernel needs no descriptor for its own exec, so a program
+ * at its descriptor limit may still exec. The handler needs one, and borrows it under the hard limit (7.4.5). */
 static long open_header(const char *real) { return open_borrowed(AT_FDCWD, real, O_RDONLY); }
 
-/* A pointer vector of n entries: a scratch region when it fits, an anonymous mapping otherwise, set in *big; NULL
- * when the mapping fails. A mapping made by a vfork child stays in the parent, unused. */
+/* A pointer vector of n entries: a scratch region when it fits, otherwise an anonymous mapping, set in *big. NULL when
+ * the mapping fails. A mapping made by a vfork child stays in the parent, unused. */
 static char **vector(void *region, size_t region_size, long n, void **big)
 {
     *big = 0;
@@ -523,10 +535,13 @@ static void vector_free(void *big, long n)
     if (big) sys_munmap(big, VEC_BYTES(n));
 }
 
-/* The program's argv or envp, read through copy_in as the paths are: a NULL vector is empty, a bad pointer is EFAULT,
- * one of more than vec_max entries is E2BIG, and a vector that cannot be mapped is ENOMEM. Returns the count or
- * -errno; *out has count + extra + 1 slots, the entries first, then a NULL, and *big is the mapping to free, if any.
- * S->tmp is the probe buffer. */
+/* The program's argv or envp, read through copy_in as the paths are.
+ * - A NULL vector is empty.
+ * - A bad pointer is EFAULT.
+ * - A vector of more than vec_max entries is E2BIG.
+ * - A vector that cannot be mapped is ENOMEM.
+ * Returns the count or -errno. *out has count + extra + 1 slots, the entries first, then a NULL. *big is the mapping
+ * to free, if any. S->tmp is the probe buffer. */
 static long vec_read(struct scratch *S, void *region, size_t region_size, char **user, long extra, char ***out,
                      void **big)
 {
@@ -554,35 +569,40 @@ static long vec_read(struct scratch *S, void *region, size_t region_size, char *
     return n;
 }
 
-/* The execve the handler re-issues, preceded by a vfork child's deferred PTRACE_TRACEME (7.4.5): by now the handler has
- * answered what the kernel would refuse without exec'ing, so the request is made where the kernel's exec follows it at
- * once, and the post-exec SIGTRAP stops the new image for the tracer as it would natively. An exec the kernel still
- * refuses leaves the child traced, as the request made at its own time would have. A parent that died meanwhile, which
- * would have detached its tracee, has no request made for it: the child's new parent, a reaper, never asked. asked:
- * the request is to be made. */
+/* The execve the handler re-issues, preceded by a vfork child's deferred PTRACE_TRACEME (7.4.5). asked says the request
+ * is to be made.
+ * - By now the handler has answered what the kernel would refuse without exec'ing. The request is therefore made
+ *   where the kernel's exec follows it at once, and the post-exec SIGTRAP stops the new image for the tracer as it
+ *   would natively.
+ * - An exec the kernel still refuses leaves the child traced, as the request made at its own time would have.
+ * - A parent that died meanwhile would have detached its tracee, so no request is made for it. The child's new parent,
+ *   a reaper, never asked. */
 static long exec_reissue(const char *path, char **argv, char **envp, int asked)
 {
     if (asked) SC5(NR_ptrace, PTRACE_TRACEME, 0, 0, 0, 0);
     return RE5(NR_execve, path, argv, envp, 0, 0);
 }
 
-/* The exec of a wrapper, or of the launcher for a program on the loader path, with the identity the kernel would
- * give the program carried in the launcher's own variables (7.4.5, 7.6): EXCLAVE_EXEC names the loader-path
- * target, EXCLAVE_EXECFN the path the program is exec'd by as the kernel spells it, EXCLAVE_COMM the name the
- * kernel would set as comm, EXCLAVE_TRACED a process its exec leaves newly traced, and EXCLAVE_CWD the working
- * directory of this exclave's run (8.1.4). S->v2 and S->comm hold the second and third from
- * do_execve; an inherited copy of any of the five is dropped, and every launcher strips them before a program runs.
- * The strings are the kernel's to validate. Returns execve's -errno when it fails. */
+/* The exec of a wrapper, or of the launcher for a program on the loader path. The launcher's own variables carry the
+ * identity the kernel would give the program (7.4.5, 7.6):
+ * - EXCLAVE_EXEC, the loader-path target;
+ * - EXCLAVE_EXECFN, the path the program is exec'd by as the kernel spells it;
+ * - EXCLAVE_COMM, the name the kernel would set as comm;
+ * - EXCLAVE_TRACED, a process its exec leaves newly traced;
+ * - EXCLAVE_CWD, the working directory of this exclave's run (8.1.4).
+ * S->v2 and S->comm hold the second and third from do_execve. An inherited copy of any of the five is dropped, and
+ * every launcher strips them before a program runs. The strings are the kernel's to validate. Returns execve's -errno
+ * when it fails. */
 static long exec_env(struct scratch *S, const char *path, char **argv, char **envp, const char *v, int loader)
 {
     void *big;
     char **env;
     long envc = vec_read(S, S->extra, sizeof S->extra, envp, EXEC_ENV_EXTRA, &env, &big);
     if (envc < 0) return envc;
-    /* the head of every variable, VAR_HEAD bytes, which tell the launcher's own, read in one process_vm_readv for as
-     * many as tmp holds at a time rather than one call each (16.4); a variable the batch could not read whole, near
-     * the end of a mapping, is read on its own, and the batch resumes after it. tmp holds the heads, rest the iovecs:
-     * both free until the end */
+    /* The head of every variable, VAR_HEAD bytes, tells the launcher's own. One process_vm_readv reads as many heads
+     * as tmp holds, rather than one call each (16.4). A variable the batch could not read whole, near the end of a
+     * mapping, is read on its own, and the batch resumes after it. tmp holds the heads and rest the iovecs, both free
+     * until the end. */
     long n = 0;
     char head[VAR_HEAD], *heads = S->tmp;
     struct iovec *riov = (struct iovec *)S->rest;
@@ -615,8 +635,8 @@ static long exec_env(struct scratch *S, const char *path, char **argv, char **en
         vector_free(big, envc + EXEC_ENV_EXTRA + 1);
         return -ENAMETOOLONG;
     }
-    /* after the program's own variables, so that the kernel lays the program's strings out contiguously after its
-     * arguments, as a program that writes its title over them expects, with the launcher's at the end */
+    /* after the program's own variables. The kernel then lays the program's strings out contiguously after its
+     * arguments, as a program that writes its title over them expects, with the launcher's at the end. */
     scpy(S->cur, VAR_EXECFN "=", PATH_MAX);
     scat(S->cur, S->v2, PATH_MAX);
     scpy(S->rest, VAR_COMM "=", PATH_MAX);
@@ -629,9 +649,9 @@ static long exec_env(struct scratch *S, const char *path, char **argv, char **en
         scat(S->tmp, v, PATH_MAX);
         env[n++] = S->tmp;
     }
-    /* a vfork child whose deferred PTRACE_TRACEME exec_reissue makes, or a debugger's shell that has passed it on: the
-     * launcher execs itself once more, so that a debugger counting its start's execs meets a later one and reads the
-     * launcher (7.6) */
+    /* A vfork child whose deferred PTRACE_TRACEME exec_reissue makes, or a debugger's shell that has passed it on. The
+     * launcher execs itself once more, so a debugger counting its start's execs meets a later one and reads the
+     * launcher (7.6). */
     static char traced[] = VAR_TRACED "=" TRACED_AGAIN;
     pid_t tracer = scratch_deferred(S->pid, S->tid, 1);
     int asked = tracer && sys_getppid() == tracer;
@@ -644,9 +664,9 @@ static long exec_env(struct scratch *S, const char *path, char **argv, char **en
     return r;
 }
 
-/* a script that is not a wrapper (a host script, 7.4.5): the interpreter is resolved in the exclave's world,
- * the script is passed by its virtual path. Kernel convention: argv = interp [arg] script args... */
-/* inlined into both callers: one frame per script level (7.5.4) */
+/* A script that is not a wrapper (a host script, 7.4.5). The interpreter is resolved in the exclave's world, and the
+ * script is passed by its virtual path. Kernel convention: argv = interp [arg] script args...
+ * Inlined into both callers, for one frame per script level (7.5.4). */
 static inline __attribute__((always_inline)) long exec_script(struct scratch *S, const char *given, char **argv,
                                                               char **envp, int depth)
 {
@@ -689,18 +709,18 @@ static inline __attribute__((always_inline)) long exec_script(struct scratch *S,
     return r;
 }
 
-/* cloexec: the script came through a close-on-exec descriptor, which its interpreter could not open: the kernel refuses
- * such an exec with ENOENT before it runs anything (fs/exec.c, BINPRM_FLAGS_PATH_INACCESSIBLE) */
+/* cloexec: the script came through a close-on-exec descriptor, which its interpreter could not open. The kernel refuses
+ * such an exec with ENOENT before it runs anything (fs/exec.c, BINPRM_FLAGS_PATH_INACCESSIBLE). */
 static long exec_target(struct scratch *S, const char *v, const char *given, char **argv, char **envp, int depth,
                         int cloexec)
 {
     /* binfmt_script: five interpreters may nest, the sixth is ELOOP (measured) */
     if (depth > BINPRM_MAX_DEPTH) return -ELOOP;
-    /* in the scratch, not the frame: six of these frames may nest (7.5.4) */
+    /* in the scratch, not the frame, since six of these frames may nest (7.5.4) */
     struct kstat *st = &S->st;
     long e;
-    /* a data directory's EACCES (6.2), the name's own error, ENOENT or ENOTDIR for a trailing slash, then the kernel's
-     * answer for this process (exec_checks) */
+    /* in order: a data directory's EACCES (6.2), the name's own error, ENOENT or ENOTDIR for a trailing slash, then the
+     * kernel's answer for this process (exec_checks) */
     if ((e = exec_checks(v, S->real, st)) < 0) return e;
     /* remembered by the walk (7.4.4) */
     int wrapper =
@@ -713,43 +733,47 @@ static long exec_target(struct scratch *S, const char *v, const char *given, cha
     sys_close((int)fd);
     int script = n >= 2 && h[0] == '#' && h[1] == '!', elf = n == 4 && elf_magic((const unsigned char *)h);
     if (script && cloexec) return -ENOENT;
-    /* a comm left for the file finally run (7.6): this ELF's name; a wrapped script's interpreter is the child's */
+    /* a comm left for the file finally run (7.6) is this ELF's name. A wrapped script's interpreter is the child's. */
     if (!S->comm[0] && elf) scpy(S->comm, base_name(v), sizeof S->comm);
     if (wrapper) {
         if (!script && !elf) return -ENOEXEC;
         return exec_env(S, S->real, argv, envp, v, 0); /* the kernel runs the launcher under the program's name */
     }
-    /* not a wrapper: a host program, or an unwrapped exclave file */
+    /* not a wrapper, so a host program or an unwrapped exclave file */
     if (script) return exec_script(S, given, argv, envp, depth);
     if (!elf) return -ENOEXEC;
-    /* 7.4.5: a file carrying a launcher's note is another launcher: exec it as it is, with the launcher's variables;
-     * one of another filter version refuses this process's filter at its start, by name (7.4.2) */
+    /* 7.4.5: a file carrying a launcher's note is another launcher. Exec it as it is, with the launcher's variables.
+     * One of another filter version refuses this process's filter at its start, by name (7.4.2). */
     int another;
     int pr = elf_probe(S->real, S->tmp, &another, S->extra);
     /* load_elf_binary's answer before its point of no return: ENOEXEC for a type, a machine or program headers it
-     * cannot load, or an interpreter path without its NUL, EIO for one the file does not hold whole */
+     * cannot load, or an interpreter path without its NUL. EIO for one the file does not hold whole. */
     if (pr < 0) return pr;
     if (another) return exec_env(S, S->real, argv, envp, v, 0);
-    /* the loader the header names, resolved as loader_run resolves it (7.3), checked as load_elf_binary checks it
-     * before its point of no return: open_exec's answer first, the name's own error, EACCES for a directory, a special
-     * file or one without execute permission, then its header, EIO for one the file does not hold whole and ELIBBAD
-     * for one that is not this machine's ELF; one that passes but is not the exclave's own file, a host path or a data
-     * directory, is left to the child launcher, which refuses it by name */
+    /* The loader the header names, resolved as loader_run resolves it (7.3). It is checked as load_elf_binary checks it
+     * before its point of no return:
+     * - open_exec's answer first: the name's own error, or EACCES for a directory, a special file or one without
+     *   execute permission;
+     * - then its header: EIO for one the file does not hold whole, ELIBBAD for one that is not this machine's ELF.
+     * One that passes but is not the exclave's own file, a host path or a data directory, is left to the child
+     * launcher, which refuses it by name. */
     if (pr == 1) {
         scpy(S->arg, S->tmp, PATH_MAX);
         if ((e = canon(S, S->arg, AT_FDCWD, WALK_FOLLOW, S->tmp)) < 0) return e;
-        to_real(S->tmp, S->real, S->cur); /* through the wrapper redirect: ld.so is wrapped */
+        to_real(S->tmp, S->real, S->cur); /* through the wrapper redirect, since ld.so is wrapped */
         if ((e = exec_file_checks(S->real, st)) < 0) return e;
         if ((e = elf_interp_probe(S->real, S->extra)) < 0) return e;
     }
     return exec_env(S, C.launcher, argv, envp, v, 1);
 }
 
-/* a descriptor with no path (13 item 25): a memfd, or a file unlinked since it was opened. The kernel runs the file
- * behind the descriptor; the launcher runs it on the loader path named through /proc/self/fd, by a dup without
- * close-on-exec that the child launcher closes once the segments are mapped, and the child answers the link's text for
- * /proc/self/exe as the kernel does. A script goes to its interpreter as /dev/fd/N, the kernel's spelling, and a
- * close-on-exec script is ENOENT, since the interpreter could not open it (execveat(2)) */
+/* A descriptor with no path (13 item 25): a memfd, or a file unlinked since it was opened. The kernel runs the file
+ * behind the descriptor.
+ * - The launcher runs it on the loader path, named through /proc/self/fd by a dup without close-on-exec. The child
+ *   launcher closes the dup once the segments are mapped, and answers the link's text for /proc/self/exe as the kernel
+ *   does.
+ * - A script goes to its interpreter as /dev/fd/N, the kernel's spelling. A close-on-exec script is ENOENT, since the
+ *   interpreter could not open it (execveat(2)). */
 static long exec_descriptor(struct scratch *S, int fd, char **argv, char **envp)
 {
     /* buffers from the scratch (7.5.4): the number, the stat, the header */
@@ -775,7 +799,7 @@ static long exec_descriptor(struct scratch *S, int fd, char **argv, char **envp)
         if (fl < 0) return fl;
         if (fl & FD_CLOEXEC) return -ENOENT;
         S->comm[0] = 0; /* a script's comm is its interpreter's, the file finally run (7.6) */
-        /* S->real is read; /dev/fd/N, the kernel's spelling, is what the interpreter gets */
+        /* S->real is read. The interpreter gets /dev/fd/N, the kernel's spelling. */
         scpy(S->v, S->v2, PATH_MAX);
         return exec_script(S, S->v, argv, envp, 0);
     }
@@ -796,21 +820,22 @@ static long do_execve(struct scratch *S, long *a)
 {
     long r, flags = a[4];
     char **argv = (char **)a[2], **envp = (char **)a[3];
-    /* execveat: a flag the kernel does not know is EINVAL before the name is read (oracle 17.7) */
+    /* execveat answers EINVAL for a flag the kernel does not know, before the name is read (oracle 17.7) */
     if (flags & ~(long)(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH | AT_EXECVE_CHECK)) return -EINVAL;
     r = resolve(S, a, 1, 0, !(flags & AT_SYMLINK_NOFOLLOW), (flags & AT_EMPTY_PATH) != 0);
     if (r < 0) return r;
-    /* AT_EXECVE_CHECK (6.14) asks whether the file could be run and runs nothing: the kernel's own answer for the file
-     * the walk found, re-issued with the flags as given, a wrapper answering as the launcher it is; a kernel before
-     * 6.14 answers EINVAL for the flag (7.4.5) */
+    /* AT_EXECVE_CHECK (6.14) asks whether the file could be run, and runs nothing. The answer is the kernel's own for
+     * the file the walk found, re-issued with the flags as given. A wrapper answers as the launcher it is. A kernel
+     * before 6.14 answers EINVAL for the flag (7.4.5). */
     if (flags & AT_EXECVE_CHECK) {
         if (r == 1) return RE5(NR_execveat, a[0], empty_as_given(a[1]), (long)argv, (long)envp, flags);
         to_real(S->v, S->real, S->tmp);
         return RE5(NR_execveat, RE_DFD(S), RE_PATH(S), (long)argv, (long)envp, flags | re_flag(S, AT_SYMLINK_NOFOLLOW));
     }
     int dfd = (int)a[0], byfd = r == 1, cloexec = 0;
-    /* the name the program is exec'd by, spelt as the kernel spells it (fs/exec.c, alloc_bprm): the path as given, or
-     * through a descriptor /dev/fd/N and /dev/fd/N/rel; a script's $0, AT_EXECFN and comm come from it (7.6) */
+    /* the name the program is exec'd by, spelt as the kernel spells it (fs/exec.c, alloc_bprm). It is the path as
+     * given, or through a descriptor /dev/fd/N and /dev/fd/N/rel. A script's $0, AT_EXECFN and comm come from it
+     * (7.6). */
     if (dfd != AT_FDCWD && (byfd || S->given[0] != '/')) {
         char *num = S->tmp;
         ltoa_(dfd, num);
@@ -823,15 +848,14 @@ static long do_execve(struct scratch *S, long *a)
         }
     } else scpy(S->v2, S->given, PATH_MAX);
     if (byfd) {
-        /* a descriptor on a symlink itself (O_PATH|O_NOFOLLOW) cannot be run (fs/exec.c) */
         struct kstat st;
         /* AT_FDCWD with an empty path is the working directory, no descriptor */
         if (dfd != AT_FDCWD) {
             if (sys_fstat(dfd, &st) == 0) {
                 unsigned m = st.st_mode & S_IFMT;
-                /* a symlink descriptor (O_PATH|O_NOFOLLOW) cannot be run */
+                /* a descriptor on a symlink itself (O_PATH|O_NOFOLLOW) cannot be run (fs/exec.c) */
                 if (m == S_IFLNK) return -ELOOP;
-                /* do_open_execat: only a regular file is exec'd; a pipe or socket has no path to spell */
+                /* do_open_execat: only a regular file is exec'd. A pipe or socket has no path to spell. */
                 if (m != S_IFREG) return -EACCES;
             }
             r = sys_fcntl(dfd, F_GETFD, 0);
@@ -839,11 +863,11 @@ static long do_execve(struct scratch *S, long *a)
             cloexec = (r & FD_CLOEXEC) != 0;
         }
         r = dfd_virtual(dfd, S->v);
-        /* fd_virtual: the link ends " (deleted)": no path */
+        /* fd_virtual: the link ends " (deleted)", so the file has no path */
         if (r == -ENOENT) return exec_descriptor(S, dfd, argv, envp);
         if (r < 0) return r;
         /* through a bare descriptor, comm is the name of the file finally run (comm_from_dentry, fs/exec.c since
-         * 6.12): an ELF's own, a script's interpreter's; left empty here and set where that file is found */
+         * 6.12): an ELF's own, a script's interpreter's. It is left empty here and set where that file is found. */
         S->comm[0] = 0;
     } else {
         if (flags & AT_SYMLINK_NOFOLLOW) { /* the kernel refuses to run a symlink itself, an identity link included */
@@ -856,13 +880,13 @@ static long do_execve(struct scratch *S, long *a)
     return exec_target(S, S->v, S->v2, argv, envp, 0, cloexec);
 }
 
-/* ---------- readlink: /proc links and identity files answer in virtual terms (8.4); any other link's text is
- * returned as stored, as the kernel returns it ---------- */
+/* ---------- readlink: /proc links and identity files answer in virtual terms (8.4). Any other link's text is
+ * returned as stored, as the kernel returns it. ---------- */
 static long do_readlink(struct scratch *S, long *a)
 {
     char *buf = (char *)a[2];
-    long bufsiz = (int)a[3]; /* an int: the kernel truncates, so must the copy's bound */
-    if (bufsiz <= 0) return -EINVAL; /* do_readlinkat: before the path is read at all */
+    long bufsiz = (int)a[3]; /* an int: the kernel truncates it, so the copy's bound must too */
+    if (bufsiz <= 0) return -EINVAL; /* do_readlinkat answers this before the path is read at all */
     long r = resolve(S, a, 1, 0, 0, 1);
     if (r < 0) return r;
     const char *ans = 0;
@@ -884,8 +908,8 @@ static long do_readlink(struct scratch *S, long *a)
     }
     if (!ans) {
         to_real_exec(S->v, S->real);
-        /* 16.6 item 8: the walk remembered an exclave path's kind (7.4.4), so a directory or a file answers EINVAL and
-         * a link its text without asking the kernel again; what is not remembered, absent above all, is asked */
+        /* 16.6 item 8: the walk remembered an exclave path's kind (7.4.4). A directory or a file then answers EINVAL,
+         * and a link its text, without asking the kernel again. What is not remembered, absent above all, is asked. */
         int k = is_exclave_path(S->v) ? cache_get(S->v, S->tmp) : 0;
         if (k == CK_DIR || k == CK_FILE || k == CK_WRAPPER) return -EINVAL;
         if (k != CK_LINK) {
@@ -897,9 +921,8 @@ static long do_readlink(struct scratch *S, long *a)
         int o = other_exe(S, S->v, S->tmp);
         if (!o && xstrncmp(S->v, "/proc/", 6) == 0 && from_real(S->tmp) < 0) return -ENAMETOOLONG; /* real paths */
         ans = S->tmp;
-        /* another process's exe link that names a wrapped script: that process runs the script's interpreter,
-         * which is what the kernel would report natively; a tracer reads its tracee's link as the kernel gives it
-         * (7.6) */
+        /* another process's exe link that names a wrapped script. That process runs the script's interpreter, which
+         * is what the kernel would report natively. A tracer reads its tracee's link as the kernel gives it (7.6). */
         if (o >= 0 && xstrncmp(S->v, "/proc/", 6) == 0 && xstrlen(S->v) > 4 &&
             xstrcmp(S->v + xstrlen(S->v) - 4, "/exe") == 0 && is_exclave_path(ans)) {
             scpy(S->v2, ans, PATH_MAX);
@@ -928,7 +951,7 @@ static long do_readlink(struct scratch *S, long *a)
     return l;
 }
 
-/* ---------- signal masks (7.5.2): SIGSYS is never blocked, never handled by the program ---------- */
+/* ---------- signal masks (7.5.2): SIGSYS is never blocked and never handled by the program ---------- */
 static long do_sigaction(struct scratch *S, long *a)
 {
     int sig = (int)a[0];
@@ -941,20 +964,21 @@ static long do_sigaction(struct scratch *S, long *a)
         long r = copy_exact(S->pid, &k, act, sizeof k);
         if (r) return r;
     }
-    /* the kernel's EINVAL, before a slot is taken */
+    /* the kernel's EINVAL comes before a slot is taken */
     if (sig < 1 || sig > 64 || (act && (sig == SIGKILL || sig == SIGSTOP)))
         return RE5(NR_rt_sigaction, sig, act, old, size, 0);
-    /* accepted, ignored (13 item 23), once act has been read as sys_rt_sigaction reads it; old reports the truth */
+    /* accepted and ignored (13 item 23), once act has been read as sys_rt_sigaction reads it. old reports the truth. */
     if (act && sig == SIGSYS) return old ? RE5(NR_rt_sigaction, sig, 0, old, size, 0) : 0;
     if (act) {
-        /* a handler, behind its slot's trampoline (7.5.7); a stub's own address is its slot's handler */
+        /* a handler goes behind its slot's trampoline (7.5.7). A stub's own address stands for its slot's handler. */
         long i = tramp_slot_of(k.handler);
         if (i >= 0) k.handler = (unsigned long)exclave_slots[i].h;
         /* an address among the stubs that is no published slot's: a delivery there would find no handler */
         else if (k.handler - (unsigned long)exclave_stubs < TRAMP_SLOTS * TRAMP_STUB) return -EINVAL;
         if (k.handler > 1) {
-            /* the stub tells a delivery from a call by the restorer installed with it, so one is always installed:
-             * the program's, or on aarch64 where it gives none the launcher's, where the kernel would use the vDSO's */
+            /* the trampoline's entry tells a delivery from a call by the restorer installed with the stub, so one is
+             * always installed. It is the program's, or, on aarch64 where the program gives none, the launcher's,
+             * where the kernel would use the vDSO's. */
             unsigned long forced = 0;
 #if defined(__aarch64__)
             forced = !(k.flags & SA_RESTORER);
@@ -965,7 +989,7 @@ static long do_sigaction(struct scratch *S, long *a)
 #endif
             unsigned long s =
                 tramp_stub_for(k.handler, k.mask & ~(1UL << (SIGKILL - 1) | 1UL << (SIGSTOP - 1)), k.restorer, forced);
-            if (s == k.handler && forced) { /* no slot left: installed directly, as given */
+            if (s == k.handler && forced) { /* no slot left, so installed directly, as given */
                 k.flags &= ~(unsigned long)SA_RESTORER;
                 k.restorer = 0;
             }
@@ -975,7 +999,7 @@ static long do_sigaction(struct scratch *S, long *a)
     }
     long r = RE5(NR_rt_sigaction, sig, act ? &k : 0, old ? &o : 0, size, 0);
     if (r || !old) return r;
-    /* the old action as the program wrote it: a stub's slot names the handler and the mask */
+    /* the old action as the program wrote it. A stub's slot names the handler and the mask. */
     long i = tramp_slot_of(o.handler);
     if (i >= 0) {
         o.handler = (unsigned long)exclave_slots[i].h;
@@ -985,7 +1009,7 @@ static long do_sigaction(struct scratch *S, long *a)
             o.restorer = 0;
         }
     }
-    /* written last, as sys_rt_sigaction writes it: a bad pointer is EFAULT with the new action in force */
+    /* written last, as sys_rt_sigaction writes it. A bad pointer is EFAULT with the new action in force. */
     return copy_out(S->pid, old, &o, sizeof o);
 }
 static long do_sigprocmask(struct scratch *S, long *a, void *uc)
@@ -1002,12 +1026,12 @@ static long do_sigprocmask(struct scratch *S, long *a, void *uc)
     unsigned long was;
     r = RE5(NR_rt_sigprocmask, how, &m, &was, size, 0);
     if (r) return r;
-    /* the mask now in force into the frame, read by blocking every signal but SIGSYS, so that none lands between the
-     * read and the store, where a program's handler's mask would be overwritten (7.5.7): a signal arriving now waits
-     * for the trap's return, as natively one arriving during the call is delivered after it */
+    /* The mask now in force goes into the frame. It is read by blocking every signal but SIGSYS, so none lands between
+     * the read and the store, where a program's handler's mask would be overwritten (7.5.7). A signal arriving now
+     * waits for the trap's return, as natively one arriving during the call is delivered after it. */
     unsigned long cur, all = ~SIGSYS_BIT;
     if (SC5(NR_rt_sigprocmask, SIG_SETMASK, &all, &cur, 8, 0) == 0) *frame_mask(uc) = cur;
-    /* the old mask is written last, as sys_rt_sigprocmask writes it: a bad pointer is EFAULT with the mask changed */
+    /* the old mask is written last, as sys_rt_sigprocmask writes it. A bad pointer is EFAULT with the mask changed. */
     return old ? copy_out(S->pid, old, &was, KSIGSET_SIZE) : 0;
 }
 static long do_sigsuspend(struct scratch *S, long *a)
@@ -1020,10 +1044,11 @@ static long do_sigsuspend(struct scratch *S, long *a)
     m &= ~SIGSYS_BIT;
     return RE5(NR_rt_sigsuspend, &m, size, 0, 0, 0);
 }
-/* The timeout of a wait that carries a mask, read and checked ahead of the mask: ppoll, do_pselect and epoll_pwait2
- * call get_timespec64 and poll_select_set_timeout before set_user_sigmask, so a bad pointer is EFAULT and a bad
- * timespec EINVAL before the mask's own answers, and io_pgetevents reads its timeout before its mask pair and
- * never checks it. The re-issued syscall reads the program's timeout again. */
+/* The timeout of a wait that carries a mask, read and checked ahead of the mask.
+ * - ppoll, do_pselect and epoll_pwait2 call get_timespec64 and poll_select_set_timeout before set_user_sigmask. A bad
+ *   pointer is therefore EFAULT, and a bad timespec EINVAL, before the mask's own answers.
+ * - io_pgetevents reads its timeout before its mask pair and never checks it.
+ * The re-issued syscall reads the program's timeout again. */
 static long check_timeout(struct scratch *S, const void *tsp, int valid)
 {
     if (!tsp) return 0;
@@ -1089,9 +1114,9 @@ static long do_io_pgetevents(struct scratch *S, long *a)
 }
 
 /* ---------- descriptors that name exclave files ---------- */
-/* ST_RDONLY into the flag word of a statfs the kernel just filled (8.2), through the copies of 7.5.6
- * like every other write into program memory: the kernel validated the buffer a moment ago, but
- * another thread may have unmapped it since */
+/* sets ST_RDONLY in the flag word of a statfs the kernel just filled (8.2). It goes through the copies of 7.5.6, like
+ * every other write into program memory. The kernel validated the buffer a moment ago, but another thread may have
+ * unmapped it since. */
 static long ro_flag(struct scratch *S, void *flags)
 {
     long f;
@@ -1104,21 +1129,23 @@ static int dfd_virtual(int fd, char *out) { return fd == AT_FDCWD ? cwd_virtual(
 static long fd_exclave(struct scratch *S, int fd)
 {
     long r = dfd_virtual(fd, S->v);
-    if (r < 0) return 0; /* pipes, sockets, deleted: the kernel decides */
+    if (r < 0) return 0; /* the kernel decides for pipes, sockets and deleted files */
     return S->v[0] == '/' && is_exclave_path(S->v);
 }
 
 /* ---------- bind and connect (7.4.3, 13 item 31) ---------- */
-/* a sockaddr_un's path is a path like any other, under the visibility rule. The kernel reads the family and the
- * path out of the structure, so the handler does the same and answers for an exclave path what the kernel answers
- * on a read-only bind mount (oracle 17.7): bind is a create (unix_bind_bsd), the name looked up first, EEXIST read
- * as EADDRINUSE, then EROFS; connect looks the name up (unix_find_bsd), needs write permission on what it finds,
- * and finds no listener behind a file in the tree, ECONNREFUSED, since nothing can bind there. A host path, an
- * abstract name, an unnamed address or another family is re-issued as given; a bad length is the kernel's EINVAL. */
+/* A sockaddr_un's path is a path like any other, under the visibility rule. The kernel reads the family and the path
+ * out of the structure. The handler does the same, and answers for an exclave path what the kernel answers on a
+ * read-only bind mount (oracle 17.7).
+ * - bind is a create (unix_bind_bsd). The name is looked up first, EEXIST read as EADDRINUSE, then EROFS.
+ * - connect looks the name up (unix_find_bsd) and needs write permission on what it finds. It finds no listener behind
+ *   a file in the tree, ECONNREFUSED, since nothing can bind there.
+ * A host path, an abstract name, an unnamed address or another family is re-issued as given. A bad length is the
+ * kernel's EINVAL. */
 static long do_sockaddr(struct scratch *S, int nr, long *a)
 {
-    /* addrlen is an int: the kernel truncates, and a length past the word must not
-     * turn an exclave path into one re-issued as written */
+    /* addrlen is an int. The kernel truncates it, and a length past the word must not turn an exclave path into one
+     * re-issued as written. */
     long len = (int)a[2];
     scpy(S->v, "-", PATH_MAX);
     if (len < 2 || len > (long)(2 + SUN_PATH_MAX) || !a[1]) return RE5(nr, a[0], a[1], a[2], 0, 0);
@@ -1137,17 +1164,17 @@ static long do_sockaddr(struct scratch *S, int nr, long *a)
         r = sys_faccessat(AT_FDCWD, ".", X_OK);
         if (r < 0) return r;
     }
-    /* unix_bind_bsd creates the name (start_creating_path); connect looks it up (LOOKUP_FOLLOW) */
+    /* unix_bind_bsd creates the name (start_creating_path). connect looks it up (LOOKUP_FOLLOW). */
     if ((r = canon(S, S->given, AT_FDCWD, nr == NR_connect ? WALK_FOLLOW : WALK_PARENT, S->v)) < 0) {
         scpy(S->v, S->given, PATH_MAX);
         return r;
     }
     if (!is_exclave_path(S->v)) {
-        /* a relative walk that stayed in the host's domain is the kernel's own, as given: from a working directory of
-         * any depth, and getsockname answers the program's own name */
+        /* a relative walk that stayed in the host's domain is the kernel's own, as given. It then works from a working
+         * directory of any depth, and getsockname answers the program's own name. */
         if (!S->touched_exclave) return RE5(nr, a[0], S->extra, len, 0, 0);
-        /* otherwise the kernel gets the resolved real path, as for every other syscall, since an exclave symlink or a
-         * rewritten magic link may have led here (oracle 17.7) */
+        /* otherwise the kernel gets the resolved real path, as for every other syscall. An exclave symlink or a
+         * rewritten magic link may have led here (oracle 17.7). */
         to_real(S->v, S->real, S->tmp);
         size_t rl = xstrlen(S->real), gl = xstrlen(S->given);
         /* a trailing slash is the kernel's to judge (filename_create) */
@@ -1159,8 +1186,8 @@ static long do_sockaddr(struct scratch *S, int nr, long *a)
             return RE5(nr, a[0], S->extra, 2 + rl + slash + 1, 0, 0);
         }
         /* sun_path holds SUN_PATH_MAX bytes with the terminator, and a real path can be longer than the program's
-         * own: the name is re-issued through a descriptor of its directory, /proc/self/fd/N/NAME, which the kernel
-         * walks as it walks the path (13 item 31) */
+         * own. The name is then re-issued through a descriptor of its directory, /proc/self/fd/N/NAME, which the
+         * kernel walks as it walks the path (13 item 31). */
         char *e = S->real + rl;
         while (e > S->real && e[-1] == '/') e--;
         char *b = e;
@@ -1199,10 +1226,11 @@ static long do_sockaddr(struct scratch *S, int nr, long *a)
     return -ECONNREFUSED;
 }
 
-/* Whether the directory the stat named holds .real/: for a path, the exclave's virtual S->v, by the cache under
- * S->v/.real, which is the exclave's and so never changes (7.4.4), the kernel asked on a miss and the answer kept;
- * for a descriptor, the kernel asked, and then whether the descriptor is the exclave's. A path the cache knows is no
- * directory is no such directory. */
+/* Whether the directory the stat named holds .real/.
+ * - For a path, the exclave's virtual S->v, the cache answers under S->v/.real. That is the exclave's, so it never
+ *   changes (7.4.4). On a miss the kernel is asked and the answer kept.
+ * - For a descriptor, the kernel is asked, and then whether the descriptor is the exclave's.
+ * A path the cache knows is no directory is no such directory. */
 static int holds_real(struct scratch *S, int dfd, const char *path)
 {
     if (!path)
@@ -1224,13 +1252,15 @@ static int holds_real(struct scratch *S, int dfd, const char *path)
     return k == CK_DIR;
 }
 
-/* A directory of the tree that holds .real/, as upstream's tree would stat it (8.3): a link fewer where links count
- * subdirectories, so not on a filesystem that gives every directory one, and on a filesystem whose directory size
- * counts entries, ZFS one an entry, btrfs twice its name and tmpfs 20 bytes, a size without .real's, where the
- * directory is on the tree's own filesystem. A stat has just written the program's buffer at at, statx's or struct
- * stat's, which is read back and written again only for such a directory; a field statx was not asked for is left
- * alone. The directory is path from dfd as the stat named it, its virtual path S->v, ours whether that is the
- * exclave's; or with path 0 the descriptor dfd itself. Anything that fails leaves the kernel's answer as it is. */
+/* A directory of the tree that holds .real/, as upstream's tree would stat it (8.3).
+ * - Its link count is one fewer where links count subdirectories, so not on a filesystem that gives every directory
+ *   one.
+ * - Its size leaves out .real's on a filesystem whose directory size counts entries, where the directory is on the
+ *   tree's own filesystem. ZFS counts one an entry, btrfs twice its name and tmpfs 20 bytes.
+ * A stat has just written the program's buffer at at, statx's or struct stat's. It is read back and written again only
+ * for such a directory, and a field statx was not asked for is left alone. The directory is path from dfd as the stat
+ * named it, with its virtual path in S->v and ours saying whether that is the exclave's. With path 0 it is the
+ * descriptor dfd itself. Anything that fails leaves the kernel's answer as it is. */
 static void dir_upstream(struct scratch *S, int statx, long at, int dfd, const char *path, int ours)
 {
     if (!ours || !holds_real(S, dfd, path)) return;
@@ -1286,7 +1316,7 @@ static long do_stat(struct scratch *S, int nr, long *a)
         if (r == 0) dir_upstream(S, 0, a[2], RE_DFD(S), RE_PATH(S), is_exclave_path(S->v));
         return r;
     case NR_statx: {
-        /* statx: the mask, the two sync flags at once and any other flag, before the name */
+        /* statx checks the mask, the two sync flags at once and any other flag before the name */
         unsigned fl = (unsigned)a[2];
         if (((unsigned)a[3] & STATX__RESERVED) || (fl & AT_STATX_SYNC_TYPE) == AT_STATX_SYNC_TYPE ||
             (fl & ~(unsigned)(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_EMPTY_PATH | AT_STATX_SYNC_TYPE)))
@@ -1306,8 +1336,8 @@ static long do_stat(struct scratch *S, int nr, long *a)
     }
 }
 
-/* faccessat and faccessat2, and access as faccessat: the kernel's answers, then a write the permission
- * allows on the exclave's file is EROFS */
+/* faccessat and faccessat2, and access as faccessat. The kernel's answers come first. Then a write the permission
+ * allows on the exclave's file is EROFS. */
 static long do_access(struct scratch *S, int nr, long *a)
 {
     long r;
@@ -1323,8 +1353,8 @@ static long do_access(struct scratch *S, int nr, long *a)
         r = nr == NR_faccessat2 ? RE5(nr, RE_DFD(S), RE_PATH(S), mode, fl | re_flag(S, AT_SYMLINK_NOFOLLOW), 0)
                                 : RE5(NR_faccessat, RE_DFD(S), RE_PATH(S), mode, 0, 0);
     }
-    /* do_faccessat: the lookup's and the permission's own answers come first; then a write the permission allows on
-     * a regular file, a directory or a symlink under a read-only mount is EROFS, and a special file never is */
+    /* do_faccessat: the lookup's and the permission's own answers come first. Then a write the permission allows on a
+     * regular file, a directory or a symlink under a read-only mount is EROFS. A special file never is. */
     if (r < 0 || !(mode & W_OK) || !(empty ? fd_exclave(S, (int)a[0]) : is_exclave_path(S->v))) return r;
     struct kstat st;
     if ((empty ? sys_fstat(a[0], &st) : sys_lstat(S->real, &st)) < 0) return r;
@@ -1340,7 +1370,7 @@ static long do_getcwd(struct scratch *S, long *a)
     if (r <= 0) return r;
     if (starts_dir(S->tmp, C.root) && from_real(S->tmp) < 0) return -ENAMETOOLONG;
     r = (long)xstrlen(S->tmp) + 1;
-    /* size is unsigned: all ones is a large buffer, not a negative one */
+    /* size is unsigned, so all ones is a large buffer, not a negative one */
     if ((unsigned long)r > (unsigned long)a[1]) return -ERANGE;
     {
         long e = copy_out(S->pid, (void *)a[0], S->tmp, (size_t)r);
@@ -1353,9 +1383,9 @@ static long do_getcwd(struct scratch *S, long *a)
 static long do_truncate(struct scratch *S, long *a)
 {
     long r;
-    if (a[1] < 0) return -EINVAL; /* do_sys_truncate: the length first */
+    if (a[1] < 0) return -EINVAL; /* do_sys_truncate checks the length first */
     if ((r = resolve(S, a, 0, -1, WALK_FOLLOW, 0)) < 0) return r;
-    /* the loaded program (13 item 29): vfs_truncate checks the permission, EACCES, before its ETXTBSY */
+    /* the loaded program (13 item 29). vfs_truncate checks the permission, EACCES, before its ETXTBSY. */
     if (C.loader_mode && xstrcmp(S->v, C.program) == 0) {
         to_real(S->v, S->real, S->tmp);
         r = sys_faccessat(AT_FDCWD, S->real, W_OK);
@@ -1368,7 +1398,7 @@ static long do_truncate(struct scratch *S, long *a)
         if (!ex) return absent_errno(S);
         if ((st->st_mode & S_IFMT) == S_IFDIR) return -EISDIR;
         if (sys_lstat(S->real, st) == 0 && (st->st_mode & S_IFMT) != S_IFREG) return -EINVAL;
-        /* vfs_truncate: the permission, EACCES, before the mount, EROFS */
+        /* vfs_truncate checks the permission, EACCES, before the mount, EROFS */
         to_real(S->v, S->real, S->tmp);
         r = sys_faccessat(AT_FDCWD, S->real, W_OK);
         if (r < 0) return r;
@@ -1378,8 +1408,8 @@ static long do_truncate(struct scratch *S, long *a)
     return RE5(NR_truncate, S->real, a[1], 0, 0, 0);
 }
 
-/* mkdirat, mknodat and symlinkat, and mkdir, mknod and symlink as them: the new name's parent, then the read-only
- * rule */
+/* mkdirat, mknodat and symlinkat, and mkdir, mknod and symlink as them. The new name's parent comes first, then the
+ * read-only rule. */
 static long do_mkdir(struct scratch *S, long *a)
 {
     long r;
@@ -1398,7 +1428,7 @@ static long do_mknod(struct scratch *S, long *a)
 static long do_symlink(struct scratch *S, long *a)
 {
     long r;
-    /* do_symlinkat: the target is read before the new name */
+    /* do_symlinkat reads the target before the new name */
     if ((r = copy_str_in(S->pid, S->extra, (const char *)a[0])) < 0) return r;
     if (S->extra[0] == 0) return -ENOENT;
     if ((r = resolve(S, a, 2, 1, WALK_PARENT, 0)) < 0) return r;
@@ -1412,18 +1442,19 @@ static long do_unlink(struct scratch *S, long *a)
     long r, fl = a[2];
     if ((unsigned)fl & ~(unsigned)AT_REMOVEDIR) return -EINVAL;
     if ((r = resolve(S, a, 1, 0, WALK_PARENT, 0)) < 0) return r == -ENAMETOOLONG ? delete_overlong(S, (int)a[0]) : r;
-    int sp = last_special(S->given); /* do_rmdir, do_unlinkat: answered before any lookup */
+    int sp = last_special(S->given); /* do_rmdir and do_unlinkat answer this before any lookup */
     if (sp) return (fl & AT_REMOVEDIR) ? (sp == 1 ? -EINVAL : sp == 2 ? -ENOTEMPTY : -EBUSY) : -EISDIR;
     if ((r = ro_delete(S, S->v))) return r;
-    to_real_exec(S->v, S->real); /* an identity symlink: the host's link is what is deleted */
+    to_real_exec(S->v, S->real); /* for an identity symlink, the host's link is what is deleted */
     return RE5(NR_unlinkat, RE_DFD(S), RE_PATH(S), fl, 0, 0);
 }
 
-/* The parent of a name whose last component is "." or ".." (sp 1 or 2), kept for a rename: the kernel resolves every
+/* The parent of a name whose last component is "." or ".." (sp 1 or 2), kept for a rename. The kernel resolves every
  * component before it (filename_parentat) and leaves the last one to do_renameat2, which compares the parent's mount
- * before it refuses the name. v gets the parent's virtual path, walked from the given without its last component,
- * the last of what remains followed as an intermediate component is; real gets the parent's real path with the
- * component after it, for the re-issue. */
+ * before it refuses the name.
+ * - v gets the parent's virtual path, walked from the given without its last component. The last of what remains is
+ *   followed, as an intermediate component is.
+ * - real gets the parent's real path with the component after it, for the re-issue. */
 static long parent_kept(struct scratch *S, const char *given, int dfd, int sp, char *v, char *real)
 {
     scpy(real, given, PATH_MAX);
@@ -1433,7 +1464,7 @@ static long parent_kept(struct scratch *S, const char *given, int dfd, int sp, c
     while (n > 1 && real[n - 1] == '/') n--;
     if (n == 0) scpy(real, ".", PATH_MAX); /* the directory the name is relative to */
     else real[n] = 0;
-    /* real may be S->real, canon's own buffer: walk_start copies the path into S->rest before the walk writes it */
+    /* real may be S->real, canon's own buffer. walk_start copies the path into S->rest before the walk writes it. */
     long r = canon(S, real, dfd, WALK_FOLLOW, v);
     if (r < 0) return r;
     to_real_exec(v, real);
@@ -1447,7 +1478,7 @@ static long do_rename(struct scratch *S, int nr, long *a)
 {
     long r;
     unsigned fl = nr == NR_renameat2 ? (unsigned)a[4] : 0;
-    /* do_renameat2: the flags first */
+    /* do_renameat2 checks the flags first */
     if (fl & ~(unsigned)(RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT)) return -EINVAL;
     if ((fl & (RENAME_NOREPLACE | RENAME_WHITEOUT)) && (fl & RENAME_EXCHANGE)) return -EINVAL;
     if ((r = resolve(S, a, 1, 0, WALK_PARENT, 0)) < 0) return r;
@@ -1455,17 +1486,19 @@ static long do_rename(struct scratch *S, int nr, long *a)
     scpy(S->v2, S->v, PATH_MAX); /* old */
     scpy(S->given2, S->given, PATH_MAX);
     int old_given = as_given(S), odfd = S->dfd;
-    /* a last component that is "." or "..": the parent is what the kernel compares, and what it is given back; the
-     * root is the tree's */
+    /* for a last component that is "." or "..", the parent is what the kernel compares and what it is given back. The
+     * root is the tree's. */
     if ((osp == 1 || osp == 2) && (r = parent_kept(S, S->given2, odfd, osp, S->v2, S->real2)) < 0) return r;
     if ((r = resolve(S, a, 3, 2, WALK_PARENT, 0)) < 0) return r;
     int nsp = last_special(S->given);
     int new_given = as_given(S), ndfd = S->dfd;
     if ((nsp == 1 || nsp == 2) && (r = parent_kept(S, S->given, ndfd, nsp, S->v, S->real)) < 0) return r;
-    /* the kernel's order (do_renameat2, oracles 17.1 and 17.7): different mounts first, the exclave's against the
-     * host's, then, for two names the exclave owns, a last component that is "." or "..", then the write check; two
-     * names the host owns are the kernel's own, the special last component kept, since the host's mounts may differ
-     * among themselves, which the kernel sees before the name (oracle 17.7) */
+    /* The kernel's order (do_renameat2, oracles 17.1 and 17.7):
+     * - different mounts first, the exclave's against the host's;
+     * - then, for two names the exclave owns, a last component that is "." or "..";
+     * - then the write check.
+     * Two names the host owns are the kernel's own, the special last component kept. The host's mounts may differ among
+     * themselves, which the kernel sees before the name (oracle 17.7). */
     int oc = is_exclave_path(S->v2), nc = is_exclave_path(S->v);
     if (oc != nc) return -EXDEV;
     if (oc) {
@@ -1473,7 +1506,7 @@ static long do_rename(struct scratch *S, int nr, long *a)
         if (nsp) return (fl & RENAME_NOREPLACE) ? -EEXIST : -EBUSY;
         return -EROFS;
     }
-    /* neither name is followed: an identity symlink is the host's link on either side */
+    /* neither name is followed, so an identity symlink is the host's link on either side */
     if (!osp) to_real_exec(S->v2, S->real2);
     if (!nsp) to_real_exec(S->v, S->real);
     const char *old = old_given ? S->given2 : S->real2, *new = new_given ? S->given : S->real;
@@ -1493,25 +1526,25 @@ static long do_link(struct scratch *S, long *a)
     if ((r = resolve(S, a, 1, 0, (fl & AT_SYMLINK_FOLLOW) != 0, (fl & AT_EMPTY_PATH) != 0)) < 0) return r;
     if (r == 1) {
         r = dfd_virtual((int)a[0], S->v);
-        /* a descriptor whose file has no path, a pipe, a socket, an anonymous inode, an unlinked file or directory,
-         * names nothing the exclave owns: the old name is the descriptor's own, which the kernel links or refuses
-         * through the descriptor as given (EPERM for a directory, EXDEV across mounts, or the link itself since 6.10
-         * allowed AT_EMPTY_PATH under the opener's credentials; oracle 17.7) */
+        /* A descriptor whose file has no path names nothing the exclave owns: a pipe, a socket, an anonymous inode, an
+         * unlinked file or directory. The old name is the descriptor's own. The kernel links or refuses it through
+         * the descriptor as given: EPERM for a directory, EXDEV across mounts, or the link itself, since 6.10 allowed
+         * AT_EMPTY_PATH under the opener's credentials (oracle 17.7). */
         if (r == -ENOENT || (r == 0 && S->v[0] != '/')) pathless = 1;
         else if (r < 0) return r;
     }
     scpy(S->v2, S->v, PATH_MAX); /* old */
     scpy(S->given2, S->given, PATH_MAX);
     int old_given = as_given(S), odfd = S->dfd;
-    /* an old name the walk leaves the kernel to follow, a magic link to a file with no path or an identity file's
-     * host link, is followed, as the caller asked */
+    /* an old name the walk leaves the kernel to follow is followed, as the caller asked. That is a magic link to a
+     * file with no path or an identity file's host link. */
     long old_follow = S->follow_end ? AT_SYMLINK_FOLLOW : 0;
-    /* do_linkat: the old name is looked up before the new one is read at all: its own error, ENOTDIR for a slash on
-     * a file */
+    /* do_linkat looks the old name up before the new one is read at all. It answers its own error, ENOTDIR for a
+     * slash on a file. */
     if (!pathless && !exists_exclave(S, S->v2, &st)) return absent_errno(S);
     if ((r = resolve(S, a, 3, 2, WALK_PARENT, 0)) < 0) return r;
-    /* then the new name, in either domain (EEXIST, the name's own error), then the read-only rule for a
-     * new name the exclave owns, then EXDEV for an old one it owns */
+    /* then the new name, in either domain (EEXIST, the name's own error), then the read-only rule for a new name the
+     * exclave owns, then EXDEV for an old one it owns */
     scpy(S->cur, S->v, PATH_MAX);
     {
         size_t l = xstrlen(S->cur);
@@ -1520,10 +1553,10 @@ static long do_link(struct scratch *S, long *a)
     if (exists_exclave(S, S->cur, &st)) return -EEXIST;
     if ((r = ro_create(S, S->v, 0))) return r;
     if (!pathless && is_exclave_path(S->v2)) return -EXDEV;
-    /* an old name that is an identity symlink is the host's link unless AT_SYMLINK_FOLLOW; a new name never follows */
+    /* an old name that is an identity symlink is the host's link unless AT_SYMLINK_FOLLOW. A new name never follows. */
     to_real_exec(S->v2, S->real2);
     to_real_exec(S->v, S->real);
-    /* an old name as given keeps its own flags; a resolved one names what the walk found */
+    /* an old name as given keeps its own flags. A resolved one names what the walk found. */
     if (old_given) return RE5(NR_linkat, odfd, S->given2, RE_DFD(S), RE_PATH(S), fl);
     return RE5(NR_linkat, AT_FDCWD, S->real2, RE_DFD(S), RE_PATH(S),
                (fl & ~AT_SYMLINK_FOLLOW & ~AT_EMPTY_PATH) | old_follow);
@@ -1537,7 +1570,7 @@ static long do_chmod(struct scratch *S, int nr, long *a)
     if ((unsigned)fl & ~(unsigned)(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH))
         return -EINVAL; /* do_fchmodat: the flags first */
     if ((r = resolve(S, a, 1, 0, !(fl & AT_SYMLINK_NOFOLLOW), (fl & AT_EMPTY_PATH) != 0)) < 0) return r;
-    /* AT_EMPTY_PATH: the descriptor's own file, read-only if it is the exclave's */
+    /* AT_EMPTY_PATH names the descriptor's own file, read-only if it is the exclave's */
     if (r == 1) return fd_exclave(S, (int)a[0]) ? -EROFS : RE5(nr, a[0], "", a[2], fl, 0);
     if ((r = ro_attr(S, S->v))) return r;
     to_real(S->v, S->real, S->tmp);
@@ -1565,12 +1598,14 @@ static long do_times(struct scratch *S, int nr, long *a)
 {
     long r;
     int pi = nr == NR_utime ? 0 : 1, di = nr == NR_utime ? -1 : 0;
-    long fl = nr == NR_utimensat ? (int)a[3] : 0; /* an int: bits above the word are not flags */
+    long fl = nr == NR_utimensat ? (int)a[3] : 0; /* an int, so bits above the word are not flags */
     long ts[4] = {0, 0, 0, 0};
     int badns = 0;
-    /* the kernel's order (fs/utimes.c): the times read, two UTIME_OMITs a no-op, the flags,
-     * then the lookup or the descriptor, then vfs_utimes, where a nanosecond out of range is
-     * EINVAL before the mount's EROFS */
+    /* The kernel's order (fs/utimes.c):
+     * - the times are read, and two UTIME_OMITs are a no-op;
+     * - the flags;
+     * - the lookup or the descriptor;
+     * - vfs_utimes, where a nanosecond out of range is EINVAL before the mount's EROFS. */
     if (nr == NR_utimensat) {
         if (a[2]) {
             if ((r = copy_exact(S->pid, ts, (const void *)a[2], sizeof ts))) return r;
@@ -1578,22 +1613,22 @@ static long do_times(struct scratch *S, int nr, long *a)
             badns = !nsec_valid(ts[1]) || !nsec_valid(ts[3]);
         }
         if (fl & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH)) return -EINVAL;
-        /* a NULL path names the descriptor, with no flag allowed; with AT_FDCWD it is getname's EFAULT */
+        /* a NULL path names the descriptor, with no flag allowed. With AT_FDCWD it is getname's EFAULT. */
         if (a[1] == 0) {
-            /* the descriptor is an int in the register: glibc's syscall() zero-extends it */
+            /* the descriptor is an int in the register, since glibc's syscall() zero-extends it */
             if ((int)a[0] == AT_FDCWD) return -EFAULT;
             if (fl) return -EINVAL;
             if (!fd_exclave(S, (int)a[0])) return RE5(nr, a[0], 0, a[2], a[3], 0);
             return badns ? -EINVAL : -EROFS;
         }
     } else if (nr == NR_futimesat && a[2]) {
-        /* do_futimesat: a microsecond out of range is EINVAL before the lookup */
+        /* do_futimesat answers EINVAL for a microsecond out of range before the lookup */
         long tv[4];
         if ((r = copy_exact(S->pid, tv, (const void *)a[2], sizeof tv))) return r;
         if (tv[1] < 0 || tv[1] >= 1000000 || tv[3] < 0 || tv[3] >= 1000000) return -EINVAL;
     }
     if ((r = resolve(S, a, pi, di, !(fl & AT_SYMLINK_NOFOLLOW), (fl & AT_EMPTY_PATH) != 0)) < 0) return r;
-    if (r == 1) { /* AT_EMPTY_PATH: the descriptor itself (5.9+) */
+    if (r == 1) { /* AT_EMPTY_PATH names the descriptor itself (5.9+) */
         if (!fd_exclave(S, (int)a[0])) return RE5(nr, a[0], empty_as_given(a[1]), a[2], a[3], 0);
         return badns ? -EINVAL : -EROFS;
     }
@@ -1609,8 +1644,8 @@ static long do_times(struct scratch *S, int nr, long *a)
     return RE5(NR_utimensat, RE_DFD(S), RE_PATH(S), a[2], fl | re_flag(S, AT_SYMLINK_NOFOLLOW), 0);
 }
 
-/* the extended attributes by path and the chattr syscalls: the name and flags the kernel reads first, then the
- * read-only rule for a change */
+/* the extended attributes by path and the chattr syscalls. The name and flags the kernel reads come first, then the
+ * read-only rule for a change. */
 static long do_xattr(struct scratch *S, int nr, long *a)
 {
     long r;
@@ -1659,7 +1694,7 @@ static long do_xattr(struct scratch *S, int nr, long *a)
     case NR_lgetxattr:
     case NR_listxattr:
     case NR_llistxattr:
-        /* path_getxattrat: the name before the path */
+        /* path_getxattrat reads the name before the path */
         r = nr == NR_getxattr || nr == NR_lgetxattr ? xattr_name(S, (const char *)a[1]) : 0;
         if (r) return r;
         if ((r = resolve(S, a, 0, -1, nr == NR_getxattr || nr == NR_listxattr, 0)) < 0) return r;
@@ -1675,7 +1710,7 @@ static long do_watch(struct scratch *S, int nr, long *a)
     long r;
     switch (nr) {
     case NR_inotify_add_watch: {
-        /* the mask, then the descriptor, which must be an inotify instance, then the path */
+        /* in order: the mask, the descriptor, which must be an inotify instance, then the path */
         unsigned mask = (unsigned)a[2];
         if (!(mask & ALL_INOTIFY_BITS) || ((mask & IN_MASK_ADD) && (mask & IN_MASK_CREATE))) return -EINVAL;
         if (fd_real_path((int)a[0], S->tmp) < 0) return -EBADF;
@@ -1685,9 +1720,9 @@ static long do_watch(struct scratch *S, int nr, long *a)
         return RE5(nr, a[0], S->real, a[2] | nofollow(S, IN_DONT_FOLLOW), 0, 0);
     }
     case NR_fanotify_mark: {
-        /* do_fanotify_mark: the mask's upper half, the command and its mask, then the descriptor, which must be a
-         * fanotify instance, before the path; a flush names none. The flag bits and mark types each kernel knows are
-         * its own to refuse, after the handler's lookup (13 item 41) */
+        /* do_fanotify_mark checks the mask's upper half, the command and its mask, then the descriptor, which must be
+         * a fanotify instance, before the path. A flush names no path. The flag bits and mark types each kernel knows
+         * are its own to refuse, after the handler's lookup (13 item 41). */
         unsigned cmd = (unsigned)a[1] & (FAN_MARK_ADD | FAN_MARK_REMOVE | FAN_MARK_FLUSH);
         if ((unsigned long)a[2] >> 32) return -EINVAL;
         if (cmd != FAN_MARK_ADD && cmd != FAN_MARK_REMOVE && cmd != FAN_MARK_FLUSH) return -EINVAL;
@@ -1707,7 +1742,7 @@ static long do_watch(struct scratch *S, int nr, long *a)
 static long do_fd_change(struct scratch *S, int nr, long *a)
 {
     long r;
-    /* fsetxattr, fremovexattr: the name, flags and size before the descriptor */
+    /* fsetxattr and fremovexattr check the name, flags and size before the descriptor */
     r = nr == NR_fsetxattr      ? setxattr_args(S, (const char *)a[1], (size_t)a[3], (int)a[4])
         : nr == NR_fremovexattr ? xattr_name(S, (const char *)a[1])
                                 : 0;
@@ -1717,8 +1752,8 @@ static long do_fd_change(struct scratch *S, int nr, long *a)
     /* an O_PATH descriptor cannot be used for these (open(2)) */
     if (r & O_PATH) return -EBADF;
     if (!fd_exclave(S, (int)a[0])) return RE5(nr, a[0], a[1], a[2], a[3], a[4]);
-    /* the exclave's file: the chattr ioctls read their argument before the mount's EROFS (ioctl_setflags,
-         * ioctl_fssetxattr) */
+    /* the exclave's file. The chattr ioctls read their argument before the mount's EROFS (ioctl_setflags,
+     * ioctl_fssetxattr). */
     if (nr == NR_ioctl) {
         r = copy_exact(S->pid, S->tmp, (const void *)a[2], (unsigned long)a[1] == FS_IOC_SETFLAGS ? sizeof(int) : 28);
         if (r) return r;
@@ -1726,15 +1761,17 @@ static long do_fd_change(struct scratch *S, int nr, long *a)
     return -EROFS;
 }
 
-/* Whether the directory's next record is the tree's .real, read alone into the scratch and so passed; another record
- * read is put back, the directory where it was. A listing's EINVAL, a buffer too small for the next record, and its
- * EFAULT, a buffer the kernel cannot write the next record to, may be .real's alone, which upstream's tree does not
- * have. ours is the cache of whether the directory is the tree's. The kernel takes one call at a time on a descriptor
- * and this is three: another thread listing the same descriptor between the read and the lseek back sees that record
- * again, on these refusals alone (8.3). */
+/* Whether the directory's next record is the tree's .real, read alone into the scratch and so passed. Another record
+ * read is put back, with the directory where it was. ours caches whether the directory is the tree's.
+ *
+ * A listing's EINVAL, a buffer too small for the next record, may be .real's alone. So may its EFAULT, a buffer the
+ * kernel cannot write the next record to. Upstream's tree has no .real.
+ *
+ * The kernel takes one call at a time on a descriptor, and this is three. Another thread listing the same descriptor
+ * between the read and the lseek back sees that record again, on these refusals alone (8.3). */
 static int next_is_real(struct scratch *S, int nr, int fd, int *ours, unsigned long name_at)
 {
-    /* .real's record: the name, its NUL and getdents' trailing d_type, in 8-byte units */
+    /* .real's record holds the name, its NUL and getdents' trailing d_type, in 8-byte units */
     unsigned long size = (name_at + 6 + (nr != NR_getdents64) + 7) & ~7UL;
     long pos = SC3(NR_lseek, fd, 0, SEEK_CUR);
     if (pos < 0) return 0;
@@ -1749,18 +1786,21 @@ static int next_is_real(struct scratch *S, int nr, int fd, int *ours, unsigned l
 }
 
 /* getdents64 and getdents: the directory's entries as the kernel lists them, but for a .real/ in a directory of the
- * tree, which upstream's tree does not have (8.3, 6.1). The kernel writes its batch into the program's buffer, so
- * every error and every short or faulting write is its own, but for one .real alone causes (next_is_real); the count
- * is an unsigned int, as it reads it, and at most the scratch's size, which a listing may return fewer than asked
- * for. The batch is read back and, only when it holds the tree's .real, written again without it, to the bytes the
- * kernel writes; whether the directory is the tree's is asked only of a batch that holds one. A batch of nothing but
- * .real is followed by the next, so that only the directory's end is an empty answer, and the room .real took in a
- * batch is filled. Both records hold d_reclen at 16; the name is at 19, or at 18 in getdents' older record, which
- * ends in d_type, where getdents64's ends in the padding after the name's NUL. A copy that fails on memory the
- * kernel has just written, which only another thread's unmapping or a pipe the fallback cannot make can cause,
- * answers the kernel's count. Each listing the kernel is asked for is the program's call, through the re-issue slot:
- * one a handler of the program's moved it away from is not made, and the directory is read from where it was
- * (7.5.7). */
+ * tree, which upstream's tree does not have (8.3, 6.1).
+ * - The kernel writes its batch into the program's buffer. Every error and every short or faulting write is its own,
+ *   but for one that .real alone causes (next_is_real).
+ * - The count is an unsigned int, as the kernel reads it, and at most the scratch's size. A listing may return fewer
+ *   than asked for.
+ * - The batch is read back. Only when it holds the tree's .real is it written again without it, to the bytes the
+ *   kernel writes. Whether the directory is the tree's is asked only of a batch that holds one.
+ * - A batch of nothing but .real is followed by the next, so only the directory's end is an empty answer. The room
+ *   .real took in a batch is filled.
+ * - Both records hold d_reclen at 16. The name is at 19, or at 18 in getdents' older record, which ends in d_type.
+ *   getdents64's ends in the padding after the name's NUL.
+ * - A copy that fails on memory the kernel has just written answers the kernel's count. Only another thread's
+ *   unmapping, or a pipe the fallback cannot make, can cause it.
+ * - Each listing the kernel is asked for is the program's call, through the re-issue slot. One that a handler of the
+ *   program's moved it away from is not made, and the directory is read from where it was (7.5.7). */
 static long do_getdents(struct scratch *S, int nr, long *a)
 {
     unsigned int count = (unsigned int)a[2];
@@ -1774,10 +1814,10 @@ static long do_getdents(struct scratch *S, int nr, long *a)
         if (copy_in(S->pid, S->extra, (const void *)a[1], (size_t)n) != n) return n;
         for (long o = 0; o + 18 <= n;) {
             unsigned short len = *(unsigned short *)(S->extra + o + 16);
-            if (len < name_at + 1 || o + len > n) return n; /* not the kernel's records any more: left as they are */
+            if (len < name_at + 1 || o + len > n) return n; /* no longer the kernel's records, so left as they are */
             const char *name = S->extra + o + name_at;
-            /* the name, read within its record: the program's memory, which another thread may have changed since the
-             * kernel wrote it, so a record without its NUL is left as the kernel's answer */
+            /* the name, read within its record. It is the program's memory, which another thread may have changed
+             * since the kernel wrote it, so a record without its NUL is left as the kernel's answer. */
             long nlen = 0;
             while (nlen < (long)(len - name_at) && name[nlen]) nlen++;
             if (nlen == (long)(len - name_at)) return n;
@@ -1795,21 +1835,25 @@ static long do_getdents(struct scratch *S, int nr, long *a)
             o += len;
         }
         if (!real_seen) return n;
-        if (kept == 0) continue; /* nothing but .real: the next batch */
+        if (kept == 0) continue; /* nothing but .real, so the next batch */
         if (copy_out(S->pid, (void *)a[1], S->extra, (size_t)end)) return n;
-        /* the room .real took, filled as the kernel fills a batch; a directory holds one .real, and an error after a
-         * record is the records' count */
+        /* the room .real took, filled as the kernel fills a batch. A directory holds one .real, and an error after a
+         * record answers the records' count. */
         long more = RE5(nr, fd, a[1] + kept, count - (unsigned long)kept, 0, 0);
         return more > 0 ? kept + more : kept;
     }
 }
 
-/* PTRACE_TRACEME, the one ptrace request the filter traps (7.4.2). A vfork child's is deferred to its exec (7.4.5):
- * made at once, it would have the child traced when its execve traps, and the kernel stops a traced task for its
- * tracer at the SIGSYS, before this handler runs, while the tracer, its parent, waits in vfork for that very exec.
- * Nothing but an exec or an exit can follow the request in a vfork child, natively too, so deferring it changes no
- * program that runs natively; a second request is the kernel's EPERM for a task already traced. In any other process
- * the request is made at once, since a fork child may stop for its tracer before it execs (13 item 54). */
+/* PTRACE_TRACEME, the one ptrace request the filter traps (7.4.2).
+ *
+ * A vfork child's is deferred to its exec (7.4.5). Made at once, it would have the child traced when its execve traps.
+ * The kernel stops a traced task for its tracer at the SIGSYS, before this handler runs, while the tracer, its parent,
+ * waits in vfork for that very exec. Nothing but an exec or an exit can follow the request in a vfork child, natively
+ * too, so deferring it changes no program that runs natively. A second request is the kernel's EPERM for a task
+ * already traced.
+ *
+ * In any other process the request is made at once, since a fork child may stop for its tracer before it execs
+ * (13 item 54). */
 static long do_ptrace(struct scratch *S, long *a)
 {
     pid_t ppid = (pid_t)sys_getppid();
@@ -1819,12 +1863,15 @@ static long do_ptrace(struct scratch *S, long *a)
     return 0;
 }
 
-/* A program's own filter (7.4.2): the kernel's answers for what it refuses, in its order (seccomp_set_mode_filter,
- * seccomp_prepare_filter, bpf_prog_create_from_user), ENOSYS for what the launcher refuses, and otherwise the filter
- * filter_wrap makes of it, installed through the page with the flags and in the form given. The body and the built
- * filter live in a transient mapping, not the scratch, which holds neither. The flag is set before the install, so
- * that a thread the install reaches by TSYNC is judged from its next trap on; an install that fails leaves it set,
- * which costs a judge call that answers MARK_NONE. A vfork child's install sets it in the parent too: stricter. */
+/* A program's own filter (7.4.2).
+ * - What the kernel refuses gets the kernel's answers, in its order (seccomp_set_mode_filter, seccomp_prepare_filter,
+ *   bpf_prog_create_from_user).
+ * - What the launcher refuses gets ENOSYS.
+ * - Otherwise filter_wrap builds a filter of it, installed through the page with the flags and in the form given.
+ * The body and the built filter live in a transient mapping, not the scratch, which holds neither. The flag is set
+ * before the install, so a thread the install reaches by TSYNC is judged from its next trap on. An install that fails
+ * leaves it set, which costs a judge call that answers MARK_NONE. A vfork child's install sets it in the parent too,
+ * which is stricter. */
 static __attribute__((noinline)) long do_seccomp(struct scratch *S, int nr, long *a)
 {
     const unsigned long honoured = SECCOMP_FILTER_FLAG_TSYNC | SECCOMP_FILTER_FLAG_LOG |
@@ -1832,20 +1879,21 @@ static __attribute__((noinline)) long do_seccomp(struct scratch *S, int nr, long
     unsigned long flags = 0;
     const void *uargs;
     if (nr == NR_prctl) {
-        if ((int)a[0] != PR_SET_SECCOMP) return -ENOSYS; /* the kernel's int; another is a newer filter's trap */
+        if ((int)a[0] != PR_SET_SECCOMP) return -ENOSYS; /* the kernel's int. Another is a newer filter's trap. */
         if (a[1] == SECCOMP_MODE_STRICT) return -ENOSYS;
         if (a[1] != SECCOMP_MODE_FILTER) return -EINVAL;
         uargs = (const void *)a[2];
     } else {
         unsigned op = (unsigned)a[0]; /* the kernel's unsigned int */
-        /* the flags an unsigned int, as the kernel takes them */
+        /* the flags are an unsigned int, as the kernel takes them */
         if (op == SECCOMP_SET_MODE_STRICT) return (unsigned)a[1] || a[2] ? -EINVAL : -ENOSYS;
         if (op == SECCOMP_GET_ACTION_AVAIL || op == SECCOMP_GET_NOTIF_SIZES)
             return RE5(NR_seccomp, op, a[1], a[2], 0, 0);
         if (op != SECCOMP_SET_MODE_FILTER) return -EINVAL;
         flags = (unsigned)a[1];
         uargs = (const void *)a[2];
-        /* the kernel's answer for the flags, which it checks before it reads the program: EFAULT for none */
+        /* the kernel's answer for the flags, which it checks before it reads the program. EFAULT means the flags
+         * pass, and the kernel found no program to read. */
         long r = SC5(NR_seccomp, SECCOMP_SET_MODE_FILTER, a[1], 0, 0, 0);
         if (r != -EFAULT) return r;
         if (flags & ~honoured) return -ENOSYS; /* a listener, or a flag newer than this */
@@ -1859,7 +1907,7 @@ static __attribute__((noinline)) long do_seccomp(struct scratch *S, int nr, long
     struct sock_filter *body = (struct sock_filter *)m, *out = body + BPF_MAXINSNS;
     long r = copy_exact(S->pid, body, fp.filter, fp.len * sizeof *body);
     if (r == 0) r = filter_wrap(body, fp.len, out);
-    /* LOG before 4.14 is an action the kernel kills on, which the judge would not: refused where the kernel lacks it */
+    /* before 4.14 the kernel kills on LOG, and the judge would not. LOG is refused where the kernel lacks it. */
     for (long i = 0; r > 0 && i < fp.len; i++)
         if (body[i].code == RET_K && (body[i].k & SECCOMP_RET_ACTION_FULL) == SECCOMP_RET_LOG) {
             unsigned action = SECCOMP_RET_LOG;
@@ -1878,13 +1926,15 @@ static __attribute__((noinline)) long do_seccomp(struct scratch *S, int nr, long
 }
 
 /* ---------- the dispatch ----------
- * A call from before the *at calls, which names a path with no directory beside it, is in the kernel its *at call
+ * A call from before the *at calls names a path with no directory beside it. In the kernel it is its *at call
  * relative to the working directory, with the flag its name stands for (fs/open.c, fs/stat.c, fs/namei.c, fs/exec.c,
- * fs/utimes.c). The handlers know the *at shape only: at() puts the arguments of such a call in it, at the call's own
- * case, which names the *at call it is handled as. a is the handler's copy of the arguments, never the frame's.
- * truncate, chdir, statfs and the extended attributes by path have no such twin on every kernel, and utime gives its
- * times in a structure of its own, so each of those is handled as itself. aarch64 has none of these calls but execve:
- * its ABSENT numbers match nothing. */
+ * fs/utimes.c). The handlers know the *at shape only. At the call's own case, at() puts the arguments of such a call
+ * in that shape, and the case names the *at call it is handled as. a is the handler's copy of the arguments, never
+ * the frame's.
+ *
+ * truncate, chdir, statfs and the extended attributes by path have no such twin on every kernel. utime gives its
+ * times in a structure of its own. Each of those is handled as itself. aarch64 has none of these calls but execve,
+ * and its ABSENT numbers match nothing. */
 static long *at(long *a, long a0, long a1, long a2, long a3, long a4)
 {
     a[0] = a0, a[1] = a1, a[2] = a2, a[3] = a3, a[4] = a4;
@@ -2078,10 +2128,10 @@ static const char *sysname(int nr)
     }
 }
 
-/* The program's PKRU, loaded from the frame the kernel saved: a handler starts with the kernel's own, which denies
- * keys a program may have allowed itself, and a syscall the handler issues into the program's memory is checked
- * against the thread's, so that it answers as the program's own would (7.5.6). Key 0, the launcher's memory, stays
- * open to the handler; the return through the frame restores the program's PKRU as it was. */
+/* Loads the program's PKRU from the frame the kernel saved. A handler starts with the kernel's own, which denies keys
+ * a program may have allowed itself. A syscall the handler issues into the program's memory is checked against the
+ * thread's PKRU, so with the program's loaded it answers as the program's own would (7.5.6). Key 0, the launcher's
+ * memory, stays open to the handler. The return through the frame restores the program's PKRU as it was. */
 static void program_keys(void *uc)
 {
 #if defined(__x86_64__)
@@ -2099,25 +2149,27 @@ static void program_keys(void *uc)
 
 volatile int program_filters;
 
-/* The program's own filters' answer for a trapped call (7.4.2): the call re-issued unchanged from the judge slot, which
- * the launcher's filter answers MARK_NONE and a program filter's prologue leaves to its body, so that the kernel takes
- * the answer of highest precedence as it did for the original, and among ERRNO answers the newest filter's, which a
- * program's are: MARK_NONE where none refuses the call, else the errno, or 0, of the refusal, returned without
- * translating. A KILL would have killed the original before the handler ran, unless an install by TSYNC came between,
- * which the kernel then applies. No call, and no cost, in a process where no program installed a filter. */
+/* The program's own filters' answer for a trapped call (7.4.2). The call is re-issued unchanged from the judge slot.
+ * The launcher's filter answers that slot MARK_NONE, and a program filter's prologue leaves it to its body. The kernel
+ * therefore takes the answer of highest precedence, as it did for the original, and among ERRNO answers the newest
+ * filter's, which a program's are.
+ * - MARK_NONE where no filter refuses the call.
+ * - Otherwise the errno, or 0, of the refusal, returned without translating.
+ * A KILL would have killed the original before the handler ran, unless an install by TSYNC came between, which the
+ * kernel then applies. A process where no program installed a filter makes no call and pays no cost. */
 static long judge(int nr, const long *a)
 {
     if (!program_filters) return -MARK_NONE;
     long r = __sc6_judge(nr, a[0], a[1], a[2], a[3], a[4], a[5]);
-    /* the launcher's filter answers every call from the slot that it traps; a foreign outer filter's TRAP, which no
-     * launcher filter answers, would end here, or in the nesting limit should the call trap again: loud either way */
+    /* The launcher's filter answers every call from the slot that it traps. A foreign outer filter's TRAP, which no
+     * launcher filter answers, would end here, or in the nesting limit should the call trap again. Loud either way. */
     if (r > 0) die_invariant("the judge call ran for syscall", nr);
     return r;
 }
 
-/* The handler's entry (7.5.7): the trap's record made on the stack before anything else, its address in the reserved
- * register, then the handler; on its return the answer goes into the trap's frame unless a program's handler
- * redirected the program, which a trampoline that lands between the test and the write sees by the labels. */
+/* The handler's entry (7.5.7). It makes the trap's record on the stack before anything else, puts its address in the
+ * reserved register, then calls the handler. On its return the answer goes into the trap's frame, unless a program's
+ * handler redirected the program. A trampoline that lands between the test and the write sees that by the labels. */
 /* the record's magic as the assembler's symbol, from its one definition */
 __asm__(".set exclave_trap_magic, " ASM_STR(TRAP_MAGIC));
 #if defined(__x86_64__)
@@ -2194,11 +2246,11 @@ _Static_assert(sizeof(struct trap) == 32, "the stubs' record: four words on the 
 
 void exclave_on_sigsys(int sig, void *info, void *uc, struct trap *rec)
 {
-    (void)sig; /* SIGSYS: the handler is installed for nothing else */
+    (void)sig; /* SIGSYS, since the handler is installed for nothing else */
     long *g = gregs(uc);
     if (*(int *)((char *)info + SI_CODE_OFF) != SYS_SECCOMP) {
-        /* a real SIGSYS (kill -SYS): the program's default disposition applies, so re-raise it under SIG_DFL; the
-         * frame's result register stays as it was */
+        /* a real SIGSYS (kill -SYS). The program's default disposition applies, so re-raise it under SIG_DFL. The
+         * frame's result register stays as it was. */
         rec->answer = g[REG_RESULT];
         struct ksigaction dfl = {0, 0, 0, 0};
         sys_rt_sigaction(SIGSYS, &dfl, 0, KSIGSET_SIZE);
@@ -2223,8 +2275,8 @@ void exclave_on_sigsys(int sig, void *info, void *uc, struct trap *rec)
     }
     long r = judge(nr, a);
     if (r == -MARK_NONE) r = S ? dispatch(S, nr, a, uc) : -ENOMEM;
-    /* the answer in the record before anything else, so that a program's handler landing from here on finds the call
-     * made; the entry stub writes it into the frame (7.5.7) */
+    /* the answer goes in the record before anything else, so a program's handler landing from here on finds the call
+     * made. The entry stub writes it into the frame (7.5.7). */
     rec->answer = r;
     if (C.logfd >= 0 && S && !(nr == NR_rt_sigaction && !a[1])) log_line(sysname(nr), r, S->v[0] ? S->v : 0);
     if (S) scratch_put(S);
@@ -2233,13 +2285,13 @@ void exclave_on_sigsys(int sig, void *info, void *uc, struct trap *rec)
 void handler_install(void)
 {
 #if defined(__x86_64__)
-    /* OSPKE, cpuid leaf 7's ecx bit 4: the kernel gives protection keys, and PKRU is component 9 of XSAVE */
+    /* OSPKE, cpuid leaf 7's ecx bit 4, says the kernel gives protection keys. PKRU is component 9 of XSAVE. */
     if (cpuid(0, 0).a >= 0xd && cpuid(7, 0).c >> 4 & 1) {
         C.pkru_off = cpuid(0xd, XFEATURE_PKRU).b;
-        C.init_pkru = rdpkru(); /* the launcher has set none: the kernel's initial PKRU */
+        C.init_pkru = rdpkru(); /* the launcher has set none, so this is the kernel's initial PKRU */
     }
 #endif
-    /* the restorer is the page's (sys.h), so that a program's own filter lets the return from every trap through */
+    /* the restorer is the page's (sys.h), so a program's own filter lets the return from every trap through */
     struct ksigaction sa = {(unsigned long)exclave_sigsys_entry, SA_SIGINFO | SA_ONSTACK | SA_RESTORER | SA_NODEFER,
                             SC_RESTORER, 0};
     if (sys_rt_sigaction(SIGSYS, &sa, 0, KSIGSET_SIZE) < 0) die("cannot install the SIGSYS handler", 0, 0);
