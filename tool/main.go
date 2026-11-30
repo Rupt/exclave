@@ -1,14 +1,14 @@
-// The exclave command (DESIGN.md 10): one static file per architecture that carries its launcher
-// and the README every exclave gets, and makes, checks, prunes and relinks exclaves; the step before
-// it, unpack, is its subcommand. It opens no network connection and holds no code that could:
-// fetching package files is exclave-fetch's (fetch/exclave-fetch).
+// The exclave command (DESIGN.md 10). It is one static file per architecture that carries its
+// launcher and the README every exclave gets. It makes, checks, prunes and relinks exclaves, and
+// the step before, unpack, is its subcommand. It opens no network connection and holds no code
+// that could. Fetching package files is exclave-fetch's (fetch/exclave-fetch).
 //
 // Its commands are the table commands below, which `exclave` alone lists: each one's arguments,
-// as its usage line spells them, and what it does in a line; DESIGN.md 10 says the rest.
+// as its usage line spells them, and what it does in a line. DESIGN.md 10 says the rest.
 //
 // Paths are bytes, as the kernel has them, and every list the command prints or hashes is sorted
-// by its bytes. A refusal prints one line, "exclave: " and the reason (unpack's its own prefix,
-// "unpack: "), and exits 1; a usage error exits 2.
+// by its bytes. A refusal prints one line, "exclave: " and the reason, and exits 1. unpack's
+// refusals carry its own prefix, "unpack: ". A usage error exits 2.
 package main
 
 import (
@@ -29,11 +29,12 @@ import (
 	"exclave/unpack"
 )
 
-// version is the build's (7, 10): the project's version, the file VERSION's, and the commit,
-// which scripts/build sets; what `version` prints and the hashes file's tool record says (6.4).
+// version is the build's (7, 10): the project's version, from the file VERSION, and the commit,
+// which scripts/build sets. `exclave version` prints it, and the hashes file's tool record says it
+// (6.4).
 var version = "unversioned" // a build outside scripts/build, as go test makes
 
-// readmeBlob is the README every exclave gets (6.1); the launcher this command carries is
+// readmeBlob is the README every exclave gets (6.1). The launcher this command carries is
 // launcherBlob, embedded by the file for its architecture.
 //
 //go:embed README.txt
@@ -41,20 +42,20 @@ var readmeBlob []byte
 
 // ---------------------------------------------------------------- failures
 
-// out is standard output, buffered as stdio buffers it on a pipe: what a command printed before a
-// refusal comes out after the refusal's line, and the end of main flushes it and reports a failure.
+// out is standard output, buffered as stdio buffers it on a pipe, so what a command printed before
+// a refusal comes out after the refusal's line. The end of main flushes it and reports a failure.
 var out = bufio.NewWriter(os.Stdout)
 
-// failing are what a refusal undoes before it exits, last registered first: a command's
-// temporary files.
+// failing is what a refusal undoes before it exits, such as a command's temporary files, last
+// registered first.
 var failing []func()
 
 // atFail registers f to run when the command refuses.
 func atFail(f func()) { failing = append(failing, f) }
 
-// exit1 runs what atFail registered, last first, each taken off the list before it runs, so that
-// one that refuses in turn reaches the rest and not itself again; then flushes the output and
-// exits 1.
+// exit1 runs what atFail registered, last first, then flushes the output and exits 1. Each function
+// is taken off the list before it runs, so one that refuses in turn reaches the rest and not itself
+// again.
 func exit1() {
 	for len(failing) > 0 {
 		f := failing[len(failing)-1]
@@ -89,7 +90,6 @@ func failGrammar(err error) {
 	exit1()
 }
 
-// usage prints the command's usage line and exits 2.
 // A command is one of exclave's: its name, its arguments as a usage line spells them, what it does
 // in a line, and what runs it.
 type command struct {
@@ -130,15 +130,15 @@ func printUsage(w io.Writer, name string) {
 	}
 }
 
-// usage ends the command that runs with its usage line, or, before one runs, with every
-// command's; either way the status is 2.
+// usage ends the command that runs with its usage line or, before one runs, with every command's.
+// Either way the status is 2.
 func usage() {
 	printUsage(os.Stderr, running)
 	out.Flush()
 	os.Exit(2)
 }
 
-// help is the usage a person asked for: on standard output, and a success.
+// help prints the usage a person asked for on standard output, and exits 0.
 func help(name string) {
 	printUsage(out, name)
 	for _, c := range commands() {
@@ -158,8 +158,8 @@ func isErrno(err error, want syscall.Errno) bool {
 
 // ---------------------------------------------------------------- files
 
-// pathJoin is a, then a slash unless a ends in one, then b: os.path.join's spelling, which the
-// messages use.
+// pathJoin is a, then a slash unless a is empty or ends in one, then b. It is os.path.join's
+// spelling, which the messages use.
 func pathJoin(a, b string) string {
 	if a != "" && !strings.HasSuffix(a, "/") {
 		return a + "/" + b
@@ -176,8 +176,8 @@ func readFile(path string) []byte {
 	return data
 }
 
-// writeFile writes data as the whole of path, created with mode, the kernel's bits, or truncated
-// with its own.
+// writeFile writes data as the whole of path. A new file is created with mode, the kernel's bits.
+// An existing one is truncated and keeps its own.
 func writeFile(path string, data []byte, mode uint32) {
 	fd, err := unix.Open(path, unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC|unix.O_CLOEXEC, mode)
 	if err != nil {
@@ -279,8 +279,8 @@ func cmdFormat(args []string) int {
 }
 
 func main() {
-	// Go runs on eight threads at most, BLAKE3's own goroutines too, since the machine may be in
-	// use beside the command (10.5)
+	// Go runs on eight threads at most, BLAKE3's goroutines included, since the machine may be in use
+	// beside the command (10.5)
 	runtime.GOMAXPROCS(threads())
 	if len(os.Args) < 2 {
 		usage()

@@ -33,8 +33,8 @@ type elfLoad struct {
 	vaddr, off, filesz uint64
 }
 
-// An elfFile is what the checks read of an ELF file. A string the file lacks is nil; one it has,
-// empty or not, is set. debugOnly marks a separate debug file, whose PT_INTERP is empty.
+// An elfFile is what the checks read of an ELF file. A string the file lacks is nil, and one it
+// has, empty or not, is set. debugOnly marks a separate debug file, whose PT_INTERP is empty.
 type elfFile struct {
 	typ, machine                   int
 	debugOnly                      bool
@@ -43,8 +43,8 @@ type elfFile struct {
 	needed                         []string
 }
 
-// elfRead's answers: elfOK; elfBad or elfForeign with the reason; elfOS with the error of
-// opening the file.
+// elfOK, elfBad, elfForeign and elfOS are elfRead's answers. elfBad and elfForeign come with the
+// reason, and elfOS with the error of opening the file.
 const (
 	elfOK = iota
 	elfBad
@@ -98,7 +98,7 @@ func elfRead(path string) (e *elfFile, rc int, why string, err error) {
 	return e, rc, why, nil
 }
 
-// elfParse is elfRead of the bytes f holds: any bytes, answered with a verdict.
+// elfParse is elfRead of the bytes f holds. It answers any bytes with a verdict.
 func elfParse(f io.ReaderAt) (e *elfFile, rc int, why string) {
 	h := readAt(f, 0, 64)
 	switch {
@@ -124,9 +124,9 @@ func elfParse(f io.ReaderAt) (e *elfFile, rc int, why string) {
 		case typ == ptLoad:
 			e.loads = append(e.loads, elfLoad{vaddr, off, filesz})
 		case typ == ptInterp && filesz < 2:
-			// a separate debug file (objcopy --only-keep-debug, /usr/lib/debug) keeps a program's headers but
-			// not the bytes they map; its PT_INTERP is empty in the file, which the kernel refuses (ENOEXEC),
-			// so it is no program
+			// A separate debug file (objcopy --only-keep-debug, /usr/lib/debug) keeps a program's headers
+			// but not the bytes they map. Its PT_INTERP is empty in the file, which the kernel refuses
+			// (ENOEXEC), so it is no program.
 			e.debugOnly = true
 		case typ == ptInterp:
 			e.interp = new(cString(bytes.TrimRight(readAt(f, off, filesz), "\x00")))
@@ -206,10 +206,10 @@ func cacheStr(data []byte, at uint64) (string, bool) {
 }
 
 // readCache reads the tree's /etc/ld.so.cache in the glibc-ld.so.cache1.1 format: each soname's
-// paths in the cache's order, entries for a hardware capability left out. Returns false when the
-// tree has no regular file there, true otherwise: a cache cut inside its header or its table has
-// no entries, and one whose entries cannot all be read under either base keeps those the second
-// base read before the first that failed.
+// paths in the cache's order, entries for a hardware capability left out. It returns false when
+// the tree has no regular file there, and true otherwise. A cache cut inside its header or its
+// table has no entries. One whose entries cannot all be read under either base keeps those the
+// second base read before the first that failed.
 func readCache(root string) ([]cacheEntry, bool) {
 	r := treeResolve(root, ldcache.Path, true, nil)
 	if r == "" {

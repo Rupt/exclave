@@ -8,10 +8,11 @@ import (
 	"testing"
 )
 
-// An elfOpts describes a 64-bit little-endian ET_DYN for this machine, as its arguments break it:
-// one PT_LOAD mapping the whole file from address 0, then PT_INTERP and PT_DYNAMIC. strtabAt and
-// strsz override DT_STRTAB and DT_STRSZ, neededAt every DT_NEEDED's offset; interpCut puts the
-// interpreter last in the file without its NUL, its PT_INTERP running past the end.
+// An elfOpts describes a 64-bit little-endian ET_DYN for this machine, as its fields break it. The
+// file has one PT_LOAD mapping the whole file from address 0, then PT_INTERP and PT_DYNAMIC.
+// strtabAt and strsz override DT_STRTAB and DT_STRSZ, and neededAt every DT_NEEDED's offset.
+// interpCut puts the interpreter last in the file without its NUL, its PT_INTERP running past the
+// end.
 type elfOpts struct {
 	interp           *string
 	needed           []string
@@ -171,7 +172,8 @@ func TestElfRead(t *testing.T) {
 			t.Errorf("%s: %d %q", c.name, rc, why)
 		}
 	}
-	// a DT_NEEDED past DT_STRSZ is the empty name; a PT_INTERP cut by the end of the file is the bytes there are
+	// A DT_NEEDED past DT_STRSZ is the empty name. A PT_INTERP cut by the end of the file is the bytes
+	// there are.
 	e, rc, _ = read("needed",
 		makeELF(elfOpts{needed: []string{"libfoo.so.1"}, strsz: new(uint64(4)), neededAt: new(uint64(100))}))
 	if rc != elfOK || len(e.needed) != 1 || e.needed[0] != "" {
@@ -191,8 +193,8 @@ func TestElfRead(t *testing.T) {
 	}
 }
 
-// makeCache is an ld.so.cache in glibc's glibc-ld.so.cache1.1 format, offsets from its header;
-// nlibs overrides the count of entries; past moves every key's offset a megabyte past the end.
+// makeCache is an ld.so.cache in glibc's glibc-ld.so.cache1.1 format, offsets from its header.
+// nlibs overrides the count of entries. past moves every key's offset a megabyte past the end.
 func makeCache(entries [][2]string, nlibs *uint32, past bool) []byte {
 	le := binary.LittleEndian
 	first := uint32(48 + 24*len(entries))
@@ -251,8 +253,8 @@ func TestReadCache(t *testing.T) {
 	}
 }
 
-// sectioned is a 64-bit ELF header alone whose section table starts at shoff with shnum entries,
-// as a loader read for its table of directories is.
+// sectioned is a 64-bit ELF header alone whose section table starts at shoff with shnum entries.
+// It stands for a loader read for its table of directories.
 func sectioned(shoff uint64, shnum uint16) []byte {
 	le := binary.LittleEndian
 	h := append([]byte("\x7fELF\x02\x01\x01"), make([]byte, 57)...)

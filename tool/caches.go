@@ -1,13 +1,22 @@
-// The caches only a tree's own programs can make, made by them inside the exclave (DESIGN.md
-// 10.1, 13 item 48): Python's bytecode, GLib's compiled GSettings schemas, the MIME database,
-// GIO's module cache, gdk-pixbuf's loader cache, icon caches, the desktop database,
-// fontconfig's caches, graphviz's plugin configuration and TeX Live's configuration, indexes and
-// formats, the last written in place (inPlace).
-// unpack and wrap run nothing of the tree, so that an exclave of either architecture is made on
-// either; this command runs the tree's generators under the exclave's launcher, on a machine of
-// the exclave's architecture, writing to a staging directory in the exclave's own directory,
-// which is the host's (8.1 rule 6). Only when every generator has succeeded does it copy what they
-// made into the tree, and then it records the tree hash, so a failure leaves the exclave as it was.
+// The caches only a tree's own programs can make, which they make inside the exclave
+// (DESIGN.md 10.1, 13 item 48):
+//
+//   - Python's bytecode;
+//   - GLib's compiled GSettings schemas;
+//   - the MIME database;
+//   - GIO's module cache;
+//   - gdk-pixbuf's loader cache;
+//   - icon caches;
+//   - the desktop database;
+//   - fontconfig's caches;
+//   - graphviz's plugin configuration;
+//   - TeX Live's configuration, indexes and formats, written in place (inPlace).
+//
+// unpack and wrap run nothing of the tree, so an exclave of either architecture is made on either.
+// This command runs the tree's generators under the exclave's launcher, on a machine of the
+// exclave's architecture. They write to a staging directory in the exclave's own directory, which
+// is the host's (8.1 rule 6). Only when every generator has succeeded does the command copy what
+// they made into the tree and record the tree hash, so a failure leaves the exclave as it was.
 
 package main
 
@@ -35,10 +44,11 @@ import (
 	"exclave/tool/format"
 )
 
-// cacheRun is a generator's run inside the exclave: sh, the exclave's shell by its real path, is
-// run by the name sh, since a multi-call shell such as busybox chooses its applet by the name,
-// and runs argv[0], a virtual path, so that the program is named in the exclave's terms, with env
-// alone, which is fixed so that what is made depends on the tree and not on the caller.
+// cacheRun runs generators inside the exclave. sh is the exclave's shell by its real path, run by
+// the name sh, since a multi-call shell such as busybox chooses its applet by that name. The shell
+// runs argv[0], a virtual path, so the program is named in the exclave's terms. Its environment is
+// PATH, HOME and TMPDIR, the last two the staging directory, and the generator's own variables.
+// The caller's is left out, so what is made depends on the tree and not on the caller.
 type cacheRun struct {
 	sh, staging string
 }
@@ -50,16 +60,16 @@ func (c *cacheRun) run(env []string, argv ...string) (int, string) {
 	return rc, buf.String()
 }
 
-// output runs argv as run does, with its standard output apart from what it says on its error
-// output: the cache a generator such as gdk-pixbuf-query-loaders writes there.
+// output runs argv as run does but keeps its standard output apart from its error output, since a
+// generator such as gdk-pixbuf-query-loaders writes its cache there.
 func (c *cacheRun) output(env []string, argv ...string) (int, []byte, string) {
 	var o, e bytes.Buffer
 	rc := c.exec(env, &o, &e, argv)
 	return rc, o.Bytes(), e.String()
 }
 
-// The signal that interrupted the command, once one has (inPlaceBegun), and the process group of
-// the generator running then, which the signal ends.
+// interrupted is the signal that interrupted the command, once one has (inPlaceBegun).
+// runningPgid is the process group of the generator running then, which the signal ends.
 var (
 	interruptMu sync.Mutex
 	interrupted os.Signal
@@ -82,7 +92,7 @@ func (c *cacheRun) exec(env []string, stdout, stderr io.Writer, argv []string) i
 	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=" + c.staging, "TMPDIR=" + c.staging}, env...)
 	cmd.Dir = c.staging
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	// a process group of its own, which a signal to the command ends (inPlaceBegun)
+	// a process group of its own, which a signal to the command kills (inPlaceBegun)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	interruptMu.Lock()
 	err := cmd.Start()
@@ -106,8 +116,8 @@ func (c *cacheRun) exec(env []string, stdout, stderr io.Writer, argv []string) i
 	return 0
 }
 
-// say prints what a generator said, each line after its name: a warning it gave on success too,
-// such as a schema file it passed over.
+// say prints what a generator said, each line after its name. A generator warns on success too,
+// for example of a schema file it passed over.
 func say(name, text string) {
 	for line := range strings.SplitSeq(strings.TrimSpace(text), "\n") {
 		if line != "" {
@@ -116,9 +126,11 @@ func say(name, text string) {
 	}
 }
 
-// cache is what one generator made: each file in the staging directory and the virtual path in
-// the tree it becomes; each link it made, by its text and the virtual path; with dirTimes, the
-// directory a file lands in is made no newer than it.
+// cache is what one generator made:
+//
+//   - files: each file in the staging directory and the virtual path it becomes in the tree;
+//   - links: each link it made, by its text and its virtual path;
+//   - dirTimes: the directory a file lands in is made no newer than the file.
 type cache struct {
 	what     string
 	files    [][2]string
@@ -126,9 +138,9 @@ type cache struct {
 	dirTimes bool
 }
 
-// treeDest is the real path at which the tree's virtual path v is written: its directory resolved
-// in the tree, so that a link in the tree, an absolute one included, leads inside it and never to
-// the host, and the directories it lacks made there.
+// treeDest is the real path at which the tree's virtual path v is written. Its directory is
+// resolved in the tree, so a link in the tree, an absolute one included, leads inside it and never
+// to the host. The directories it lacks are made there.
 func treeDest(root, v string) string {
 	dir, rest := dirnameOf(v), ""
 	for {
@@ -149,9 +161,9 @@ func treeDest(root, v string) string {
 	}
 }
 
-// placeFile writes data as the tree's file at real, unless a regular file there holds it already,
-// through a new file renamed over the old, since a tree's files may be hard links shared with a
-// copy (6.1). Reports whether the tree changed.
+// placeFile writes data as the tree's file at real, unless a regular file there holds it already.
+// It writes a new file and renames it over the old, since a tree's files may be hard links shared
+// with a copy (6.1). It reports whether the tree changed.
 func placeFile(real string, data []byte) bool {
 	if st, err := lstat(real); err == nil && isReg(&st) {
 		if old, err := os.ReadFile(real); err == nil && bytes.Equal(old, data) {
@@ -171,8 +183,8 @@ func placeFile(real string, data []byte) bool {
 	return true
 }
 
-// placeLink makes real a link with the text target, unless one stands there with it already,
-// through a new link renamed over the old. Reports whether the tree changed.
+// placeLink makes real a link with the text target, unless one stands there with it already. It
+// makes a new link and renames it over the old. It reports whether the tree changed.
 func placeLink(real, target string) bool {
 	if t, err := os.Readlink(real); err == nil && t == target {
 		return false
@@ -229,23 +241,23 @@ func pythonBytecode(c *cacheRun, root string) []cache {
 			}
 		}
 		prefix := pathJoin(c.staging, name)
-		// one process: compileall's workers need concurrent.futures, which a minimal Python lacks, and
-		// a forkserver's socket under the staging directory, whose path can pass the 108 bytes a
-		// socket's may have. The prefix and -B through the environment, which is the fixed one; -B,
-		// since the interpreter's own imports would write their bytecode by the source's time first,
-		// which compileall then takes as up to date; -s leaves out a user's site directory.
+		// One process (-j 1): compileall's workers need concurrent.futures, which a minimal Python
+		// lacks, and a forkserver's socket under the staging directory, whose path can pass the 108
+		// bytes a socket's path may have. The prefix and -B go through the fixed environment. -B,
+		// since the interpreter's own imports would first write their bytecode by the source's time,
+		// which compileall then takes as up to date. -s leaves out a user's site directory.
 		env := []string{"PYTHONPYCACHEPREFIX=" + prefix, "PYTHONDONTWRITEBYTECODE=1"}
 		argv := append([]string{"/usr/bin/" + name, "-s", "-m", "compileall", "-q", "-j", "1",
 			"--invalidation-mode", "checked-hash"}, dirs...)
 		rc, text := c.run(env, argv...)
-		// compileall answers 1 when a source does not compile, as test data with bad syntax does; a
-		// write it could not make is a failure
+		// compileall answers 1 when a source does not compile, as test data with bad syntax does. A
+		// write it could not make is a failure.
 		if rc != 0 && (rc != 1 || strings.Contains(text, "Traceback") || strings.Contains(text, "[Errno ")) {
 			fail("%s -m compileall exited %d: %s", name, rc, strings.TrimSpace(text))
 		}
 		say(name, text)
-		// the prefix mirrors the sources' directories without the __pycache__ level, which the tree
-		// gets back: the prefix's <dir>/x.pyc is the tree's <dir>/__pycache__/x.pyc
+		// The prefix mirrors the sources' directories without the __pycache__ level, which the tree
+		// gets back. The prefix's <dir>/x.pyc is the tree's <dir>/__pycache__/x.pyc.
 		m := cache{what: name + " bytecode"}
 		err := filepath.WalkDir(prefix, func(p string, d os.DirEntry, err error) error {
 			if err != nil {
@@ -266,9 +278,8 @@ func pythonBytecode(c *cacheRun, root string) []cache {
 }
 
 // generatorsHeld names the programs of the tree that exclave caches would run, one for each
-// generator below, for wrap's last line: a tree that holds one was packaged for what it makes.
-// What a generator needs besides its program, and whether its cache is there already, is the
-// generator's to say when it runs.
+// generator below but graphviz's, for wrap's last line. A tree that holds one was packaged for what it makes. What
+// else a generator needs, and whether its cache is there already, the generator settles as it runs.
 func generatorsHeld(root string) []string {
 	var held []string
 	for _, n := range []string{"/usr/bin/python3", "/usr/bin/glib-compile-schemas", "/usr/bin/update-mime-database",
@@ -323,9 +334,9 @@ func gsettingsSchemas(c *cacheRun, root string) []cache {
 	return []cache{{what: "GSettings schemas", files: [][2]string{made}}}
 }
 
-// mimeDatabase builds the shared MIME database from /usr/share/mime/packages: the generator runs
-// on a copy of the packages in the staging directory, since it writes beside them, and every file
-// it made there but the packages joins the tree's /usr/share/mime.
+// mimeDatabase builds the shared MIME database from /usr/share/mime/packages. The generator runs
+// on a copy of the packages in the staging directory, since it writes beside them. Every file it
+// made there but the packages joins the tree's /usr/share/mime.
 func mimeDatabase(c *cacheRun, root string) []cache {
 	dir := treeDir(root, "/usr/share/mime")
 	tool := findTool(root, "/usr/bin/update-mime-database")
@@ -346,7 +357,7 @@ func mimeDatabase(c *cacheRun, root string) []cache {
 		}
 		writeFile(pathJoin(db, "packages/"+n), readFile(treeReal(root, v)), 0o644)
 	}
-	// its data directories the staging one, which it would otherwise warn is not among them
+	// the staging directory as its data directory, or it warns that the directory is not among them
 	rc, text := c.run([]string{"PKGSYSTEM_ENABLE_FSYNC=0", "XDG_DATA_DIRS=" + c.staging}, tool, db)
 	if rc != 0 {
 		fail("%s exited %d: %s", tool, rc, strings.TrimSpace(text))
@@ -372,11 +383,11 @@ func mimeDatabase(c *cacheRun, root string) []cache {
 	return []cache{m}
 }
 
-// mirror makes dst the tree's directory v in links: a directory for each of its directories, and
-// for each other entry keep accepts a link to the entry's virtual path, which the launcher's walk
-// follows into the tree, a link of the tree's own included. A generator that writes its cache
-// beside what it reads runs on the mirror, so that it writes nothing to the tree and nothing of
-// the tree is copied. Reports how many entries were linked.
+// mirror makes dst the tree's directory v in links. It makes a directory for each of v's
+// directories, and for each other entry keep accepts a link to the entry's virtual path. The
+// launcher's walk follows that link into the tree, a link of the tree's own included. A generator
+// that writes its cache beside what it reads runs on the mirror, so it writes nothing to the tree
+// and nothing of the tree is copied. mirror reports how many entries it linked.
 func mirror(root, v, dst string, keep func(name string) bool) int {
 	makeDirs(dst)
 	names, err := dirNames(treeReal(root, v))
@@ -414,9 +425,9 @@ func ran(tool string, rc int, text string) {
 	say(basenameOf(tool), text)
 }
 
-// gioModules writes GIO's giomodule.cache for each directory of GIO modules, the extension points
-// each module implements, without which GIO loads every module in the directory to ask; the
-// generator runs on a mirror of the directory, since it writes beside the modules.
+// gioModules writes GIO's giomodule.cache for each directory of GIO modules. The cache lists the
+// extension points each module implements; without it GIO loads every module in the directory to
+// ask. The generator runs on a mirror of the directory, since it writes beside the modules.
 func gioModules(c *cacheRun, root string) []cache {
 	t := launcherMachine.triplet
 	tool := findTool(root, "/usr/bin/gio-querymodules", "/usr/bin/gio-querymodules-64",
@@ -449,9 +460,9 @@ func gioModules(c *cacheRun, root string) []cache {
 // loaderDir is the line of gdk-pixbuf-query-loaders' output that names the loaders' directory.
 var loaderDir = regexp.MustCompile(`(?m)^# LoaderDir = (/[^\n]*)$`)
 
-// pixbufLoaders writes gdk-pixbuf's loaders.cache, beside the loaders' directory the generator
-// names, which it writes on its standard output; without it gdk-pixbuf knows only the formats
-// built into it.
+// pixbufLoaders writes gdk-pixbuf's loaders.cache beside the loaders' directory the generator
+// names. The generator writes the cache on its standard output. Without it gdk-pixbuf knows only
+// the formats built into it.
 func pixbufLoaders(c *cacheRun, root string) []cache {
 	tool := findTool(root, "/usr/bin/gdk-pixbuf-query-loaders", "/usr/bin/gdk-pixbuf-query-loaders-64",
 		"/usr/lib/"+launcherMachine.triplet+"/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders")
@@ -483,14 +494,17 @@ func namesDirectories(index []byte) bool {
 	return false
 }
 
-// iconCaches writes icon-theme.cache for each theme under /usr/share/icons with an index.theme,
-// which an icon lookup reads in place of walking the theme's directories; the generator runs on
-// a mirror of the theme, since it writes into it. GTK takes a cache older than its theme's
-// directory for stale, so the directory gets the cache's time where its own is later, as the
-// generator gives it. A theme whose index names no directory of icons, an empty or absent
-// Directories= key, as the cursor theme /usr/share/icons/default's, is passed over: it has no
-// icons to index, the generator writes nothing for it, and the maintainer script makes nothing.
-// Any other theme the generator writes no cache for fails the run before the tree changes.
+// iconCaches writes icon-theme.cache for each theme under /usr/share/icons with an index.theme. An
+// icon lookup reads the cache in place of walking the theme's directories. The generator runs on a
+// mirror of the theme, since it writes into it.
+//
+// GTK takes a cache older than its theme's directory for stale. The directory therefore gets the
+// cache's time where its own is later, as the generator gives it.
+//
+// A theme whose index has an empty or absent Directories= key names no directory of icons. It is
+// passed over, as the cursor theme /usr/share/icons/default is. It has no icons to index, the
+// generator writes nothing for it, and the maintainer script makes nothing. Any other theme the
+// generator writes no cache for fails the run before the tree changes.
 func iconCaches(c *cacheRun, root string) []cache {
 	base := treeDir(root, "/usr/share/icons")
 	tool := findTool(root, "/usr/bin/gtk-update-icon-cache", "/usr/bin/gtk4-update-icon-cache")
@@ -523,7 +537,7 @@ func iconCaches(c *cacheRun, root string) []cache {
 }
 
 // desktopDatabase writes /usr/share/applications/mimeinfo.cache, the applications that open each
-// MIME type, from the desktop files; the generator runs on a mirror of the directory, since it
+// MIME type, from the desktop files. The generator runs on a mirror of the directory, since it
 // writes beside them.
 func desktopDatabase(c *cacheRun, root string) []cache {
 	dir := treeDir(root, "/usr/share/applications")
@@ -542,12 +556,14 @@ func desktopDatabase(c *cacheRun, root string) []cache {
 }
 
 // graphvizPlugins writes graphviz's plugin configuration, config6a or config6 as its version names
-// it, the plugins and the formats each provides, without which dot knows no output format at all.
-// dot -c writes it into the directory it finds its plugins in, which it takes from GVBINDIR, so
-// the generator runs on a mirror of the plugin directory; in place it could not, since the tree
-// is read-only and dot finds the directory from /proc/self/maps, which names the tree's host path
-// (13 item 10). The file names each plugin by its file name, relative to its directory, so it is
-// valid at the directory's virtual path.
+// it. The file lists the plugins and the formats each provides. Without it dot knows no output
+// format at all.
+//
+// dot -c writes the file into the directory it finds its plugins in, which it takes from
+// GVBINDIR, so the generator runs on a mirror of the plugin directory. It could not run in place:
+// the tree is read-only, and dot finds the directory from /proc/self/maps, which names the tree's
+// host path (13 item 10). The file names each plugin by its file name, relative to its directory,
+// so it is valid at the directory's virtual path.
 func graphvizPlugins(c *cacheRun, root string) []cache {
 	tool := findTool(root, "/usr/bin/dot")
 	dir := ""
@@ -567,7 +583,7 @@ func graphvizPlugins(c *cacheRun, root string) []cache {
 	}
 	rc, text := c.run([]string{"GVBINDIR=" + at}, tool, "-c")
 	ran(tool, rc, text)
-	// its name is the configuration format's: config6a for graphviz 2.43, config6 for later ones
+	// the file is named for the configuration's format: config6a for graphviz 2.43, config6 for later ones
 	m := cache{what: "graphviz plugin configuration"}
 	names, _ := dirNames(at)
 	for _, n := range names {
@@ -608,16 +624,20 @@ func systemCacheDir(conf []byte) string {
 	}
 }
 
-// fontCaches writes fontconfig's caches of the system's font directories into the cache
-// directory its configuration names, /var/cache/fontconfig, so that a program finds them valid
-// and writes none of its own under the user's home. A cache is named by its font directory's
-// path and records the directory's modification time, so fc-cache runs inside, where the
-// directories have their virtual paths, with a configuration that includes the tree's and names
-// the staging directory after its cache directories: theirs are read-only inside, so the staging
-// directory is the first writable one, where fc-cache writes, and the last, the one whose cache
-// answers fc-cache's check of what it wrote, which a stale cache of the tree's, left by a copy
-// that lost the times, would otherwise fail. -f, since the tree's caches from a run before are
-// valid and would be passed over; -s, the system's directories alone.
+// fontCaches writes fontconfig's caches of the system's font directories into the cache directory
+// its configuration names, /var/cache/fontconfig. A program then finds them valid and writes none
+// of its own under the user's home.
+//
+// A cache is named by its font directory's path and records the directory's modification time.
+// fc-cache therefore runs inside, where the directories have their virtual paths. Its
+// configuration includes the tree's and names the staging directory after the tree's cache
+// directories. Those are read-only inside, so the staging directory is the first writable one,
+// where fc-cache writes. It is also the last, the one whose cache answers fc-cache's check of what
+// it wrote. A stale cache of the tree's, left by a copy that lost the times, would otherwise fail
+// that check.
+//
+// -f, since the tree's caches from an earlier run are valid and would be passed over. -s, the
+// system's directories alone.
 func fontCaches(c *cacheRun, root string) []cache {
 	tool := findTool(root, "/usr/bin/fc-cache")
 	conf := treeResolve(root, "/etc/fonts/fonts.conf", true, nil)
@@ -653,23 +673,26 @@ func fontCaches(c *cacheRun, root string) []cache {
 	return []cache{m}
 }
 
-// inPlaceDirs are the tree's directories generators write in place, at fixed paths its packages'
-// links name, by virtual path; a directory moved aside waits as keep/N, N its index here, and
-// nothing else is ever moved, so that a keep/ an exclave arrives with can move nothing elsewhere.
-// No one of them lies inside another.
+// inPlaceDirs are the virtual paths of the tree's directories that generators write in place, at
+// fixed paths its packages' links name. A directory moved aside waits as keep/N, N its index here.
+// Nothing else is ever moved, so a keep/ an exclave arrives with can move nothing elsewhere. None
+// of them lies inside another.
 var inPlaceDirs = []string{"/var/lib/texmf", "/etc/texmf/web2c"}
 
-// inPlace is the run of generators that write their caches in place, so that neither a staging
-// directory nor a mirror stands in for the path: each directory they write is, for the run, moved
-// aside into keep and replaced in the tree by a link to a copy of it in the staging directory,
-// staging/inplace/N, which is the host's (8.1 rule 6), so that inside the exclave the path, and
-// every link into it, leads to the copy, where the generators write. The directories are put back
-// as the run ends: when it succeeds, on a refusal, on SIGINT, SIGTERM or SIGHUP, and on a panic
-// (exit1); a run killed otherwise leaves them aside, and the next run puts them back before
-// anything else (restoreInPlace), while check and wrap refuse the exclave meanwhile
-// (refuseSetAside). What the generators made is then placed in the tree with the other caches. A
-// generator that names a file by its real path sees the copy's host path, so a step that matches
-// paths against the tree's is followed by one that does not (texLive's last mktexlsr).
+// inPlace is the run of generators that write their caches in place, where neither a staging
+// directory nor a mirror can stand in for the path. For the run, each directory they write is
+// moved aside into keep. The tree gets in its place a link to a copy of it in the staging
+// directory, staging/inplace/N, which is the host's (8.1 rule 6). Inside the exclave the path, and
+// every link into it, then leads to the copy, where the generators write.
+//
+// The directories are put back as the run ends: when it succeeds, on a refusal, on SIGINT,
+// SIGTERM or SIGHUP, and on a panic (exit1). A run killed otherwise leaves them aside. The next
+// run puts them back before anything else (restoreInPlace), and check and wrap refuse the exclave
+// meanwhile (refuseSetAside). What the generators made is then placed in the tree with the other
+// caches.
+//
+// A generator that names a file by its real path sees the copy's host path. A step that matches
+// paths against the tree's is therefore followed by one that does not (texLive's last mktexlsr).
 type inPlace struct {
 	root, staging string
 	dirs          []int    // indices into inPlaceDirs
@@ -683,9 +706,9 @@ func keepDir(staging string) string { return pathJoin(staging, "keep") }
 // copyOf is the copy the tree's path of inPlaceDirs[n] is linked to during a run.
 func copyOf(staging string, n int) string { return pathJoin(staging, "inplace/"+strconv.Itoa(n)) }
 
-// copyDir copies the directory src to dst, which it makes: directories, regular files by their
-// bytes and links by their text, never a hard link, since a generator that rewrites a file in
-// place would edit the tree's through it (6.1).
+// copyDir copies the directory src to a new directory dst: directories, regular files by their
+// bytes and links by their text. It never makes a hard link, since a generator that rewrites a
+// file in place would edit the tree's through it (6.1).
 func copyDir(src, dst string) {
 	st, err := lstat(src)
 	if err != nil {
@@ -722,8 +745,8 @@ func copyDir(src, dst string) {
 }
 
 // open moves each directory aside and links its path to a copy, once putting them back is
-// registered: N.path is written before the directory moves, so that every point a run can be
-// killed at leaves what restoreInPlace undoes.
+// registered. N.path is written before the directory moves, so a run killed at any point leaves
+// what restoreInPlace undoes.
 func (p *inPlace) open() {
 	for i, a := range inPlaceDirs {
 		for _, b := range inPlaceDirs[:i] {
@@ -752,7 +775,7 @@ func (p *inPlace) open() {
 	}
 }
 
-// close puts every directory moved aside back; a second call does nothing.
+// close puts back every directory moved aside. A second call does nothing.
 func (p *inPlace) close() { restoreInPlace(p.root, p.staging) }
 
 // keepEntries are the names in keep/, none when there is no keep/.
@@ -761,12 +784,15 @@ func keepEntries(staging string) []string {
 	return names
 }
 
-// restoreInPlace puts back each directory a run moved aside into keep/, as a run killed before
-// it could leaves them, and reports how many. Only what open makes is accepted, since keep/
-// arrives with the exclave: N and N.path, N an index of inPlaceDirs and N.path its path exactly,
-// whose directories in the tree are no links, keep/N a directory by lstat, and the tree's path
-// absent or the link open made, to staging/inplace/N exactly. Anything else is refused by name,
-// and nothing is moved.
+// restoreInPlace puts back each directory that a run killed before its end left aside in keep/,
+// and reports how many. Since keep/ arrives with the exclave, it accepts only what open makes:
+//
+//   - entries N and N.path, N an index of inPlaceDirs;
+//   - N.path holding that index's path exactly, whose directories in the tree are no links;
+//   - keep/N a directory by lstat;
+//   - the tree's path absent or the link open made, to staging/inplace/N exactly.
+//
+// Anything else is refused by name, and nothing is moved.
 func restoreInPlace(root, staging string) int {
 	keep := keepDir(staging)
 	names := keepEntries(staging)
@@ -831,8 +857,8 @@ func restoreInPlace(root, staging string) int {
 	return restored
 }
 
-// removeStaging removes the staging directory, but never a keep/ that holds an entry, whose
-// directory belongs in the tree: the rest goes, and where it waits is said.
+// removeStaging removes the staging directory. A keep/ that holds an entry stays, since its
+// directory belongs in the tree. The rest goes, and a message says where keep/ waits.
 func removeStaging(staging string) {
 	if len(keepEntries(staging)) == 0 {
 		if err := os.RemoveAll(staging); err != nil {
@@ -851,7 +877,7 @@ func removeStaging(staging string) {
 }
 
 // refuseSetAside refuses a command on an exclave whose tree has directories set aside by a run of
-// exclave caches that did not end, so that nothing records the tree as it stands then.
+// exclave caches that did not end, so nothing records the tree as it stands then.
 func refuseSetAside(ex, cmd string) {
 	if keep := keepDir(pathJoin(ex, format.CachesDir)); len(keepEntries(pathJoin(ex, format.CachesDir))) > 0 {
 		fail("refusing to %s: a run of exclave caches that did not end set directories of the tree aside in %s; "+
@@ -860,8 +886,8 @@ func refuseSetAside(ex, cmd string) {
 }
 
 // made is every regular file and link under the copies, as the files and links the tree's
-// directories get; a link keeps its text, which updmap-sys writes relative. A link to the copy,
-// by either spelling of the staging directory, is refused: the tree cannot hold it.
+// directories get. A link keeps its text, which updmap-sys writes relative. A link to the copy, by
+// either spelling of the staging directory, is refused, since the tree cannot hold it.
 func (p *inPlace) made(what string) cache {
 	m := cache{what: what}
 	spellings := []string{p.staging + "/"}
@@ -900,19 +926,25 @@ func (p *inPlace) made(what string) cache {
 }
 
 // texLive makes TeX Live's configuration, file indexes, font maps and formats as tex-common's
-// postinst makes them on Debian, by its own steps in its order: update-texmf writes
-// /etc/texmf/web2c/texmf.cnf; update-updmap, update-fmtutil and update-language the
-// configuration and hyphenation files under /var/lib/texmf, which the packages' links name
-// (texmf-dist's web2c/fmtutil.cnf is /var/lib/texmf/fmtutil.cnf-TEXLIVEDIST); mktexlsr the ls-R
-// indexes, the distribution's trees' through their links into /var/lib/texmf; updmap-sys the font
-// maps, and mktexlsr of /var/lib/texmf after it; and fmtutil every format. ConTeXt's mtxrun
-// --generate, which the postinst runs when context is configured, is not run. Without them
-// pdflatex finds no format and kpathsea, which searches the distribution's trees only through
-// their ls-R, no file. Both directories are
-// written in place (inPlace). fmtutil adds each format to the ls-R of the tree it names the
-// format in, and names it by the copy's real path, in no tree, so a last mktexlsr indexes
-// /var/lib/texmf with the formats. What the steps say is printed only when one fails, since
-// fmtutil's runs are long.
+// postinst makes them on Debian, by its own steps in its order:
+//
+//   - update-texmf writes /etc/texmf/web2c/texmf.cnf;
+//   - update-updmap, update-fmtutil and update-language write the configuration and hyphenation
+//     files under /var/lib/texmf, which the packages' links name (texmf-dist's web2c/fmtutil.cnf
+//     is /var/lib/texmf/fmtutil.cnf-TEXLIVEDIST);
+//   - mktexlsr writes the ls-R indexes, the distribution's trees' through their links into
+//     /var/lib/texmf;
+//   - updmap-sys writes the font maps, and mktexlsr of /var/lib/texmf follows it;
+//   - fmtutil makes every format.
+//
+// ConTeXt's mtxrun --generate, which the postinst runs when context is configured, is not run.
+// Without these steps pdflatex finds no format, and kpathsea finds no file, since it searches the
+// distribution's trees only through their ls-R.
+//
+// Both directories are written in place (inPlace). fmtutil adds each format to the ls-R of the
+// tree it names the format in, and names it by the copy's real path, which is in no tree. A last
+// mktexlsr therefore indexes /var/lib/texmf with the formats. What the steps say is printed only
+// when one fails, since fmtutil's runs are long.
 func texLive(c *cacheRun, root string) []cache {
 	for _, t := range []string{"/usr/sbin/update-texmf", "/usr/sbin/update-updmap", "/usr/sbin/update-fmtutil",
 		"/usr/sbin/update-language", "/usr/bin/mktexlsr", "/usr/bin/updmap-sys", "/usr/bin/fmtutil"} {
@@ -954,7 +986,7 @@ func texLive(c *cacheRun, root string) []cache {
 }
 
 // lockExclave holds an exclusive lock on the exclave's .exclave/ for the rest of the process, so
-// that two runs of exclave caches never share a staging directory; a second is refused.
+// two runs of exclave caches never share a staging directory. A second run is refused.
 func lockExclave(ex string) {
 	d := pathJoin(ex, format.MetaDir)
 	fd, err := unix.Open(d, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
@@ -966,10 +998,10 @@ func lockExclave(ex string) {
 	}
 }
 
-// inPlaceBegun makes SIGINT, SIGTERM and SIGHUP end the command as a refusal does, from the
-// moment a generator first sets a directory of the tree aside, so that it is put back (exit1):
-// the signal ends the generator running, whose process group is its own, and the command fails
-// as its run returns, or at the next one, on its own goroutine, which alone runs exit1.
+// inPlaceBegun makes SIGINT, SIGTERM and SIGHUP end the command as a refusal does, from the moment
+// a generator first sets a directory of the tree aside, so the directory is put back (exit1). The
+// signal kills the running generator, whose process group is its own. The command then fails as
+// that run returns, or at the next one, on the command's own goroutine, which alone runs exit1.
 func inPlaceBegun() {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, unix.SIGINT, unix.SIGTERM, unix.SIGHUP)
@@ -990,8 +1022,8 @@ func lastLines(text string, n int) string {
 	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
-// notOlder gives the directory holding the file real the file's modification time where its own
-// is later.
+// notOlder gives the directory holding the file real the file's modification time, where the
+// directory's own is later.
 func notOlder(real string) {
 	f, err := stat(real)
 	if err != nil {
@@ -1018,11 +1050,10 @@ func plural(n int, noun string) string {
 	return strconv.Itoa(n) + " " + noun + "s"
 }
 
-// cmdCaches makes the caches only the tree's own programs can make (10.1): it runs each
-// generator the tree holds inside the exclave, and only when all have succeeded copies their
-// output into the tree, replacing what differs, and records the new tree hash. A tree that differs
-// from its recorded hash is refused, so that the hash it records vouches for no edit it has not
-// seen.
+// cmdCaches makes the caches only the tree's own programs can make (10.1). It runs each generator
+// the tree holds inside the exclave. Only when all have succeeded does it copy their output into
+// the tree, replacing what differs, and record the new tree hash. A tree that differs from its
+// recorded hash is refused, so the hash it records vouches for no edit it has not seen.
 func cmdCaches(args []string) int {
 	if len(args) != 1 {
 		usage()
@@ -1042,7 +1073,7 @@ func cmdCaches(args []string) int {
 	root := pathJoin(ex, format.TreeDir)
 	staging := pathJoin(ex, format.CachesDir)
 	lockExclave(ex)
-	// a run killed while generators wrote in place left their directories aside: put them back first
+	// a run killed while generators wrote in place left their directories aside, which go back first
 	if n := restoreInPlace(root, staging); n > 0 {
 		fmt.Fprintf(out, "%s: %s a killed run left aside put back\n", ex, plural(n, "directory"))
 	}

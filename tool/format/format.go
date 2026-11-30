@@ -1,11 +1,11 @@
-// Package format is the exclave format as the command and unpack both write it (DESIGN.md 6):
-// the strict grammar of the manifest and the hashes file (6.2, 6.4), a hash's text, and the
+// Package format is the exclave format as the command and unpack both write it (DESIGN.md 6). It
+// holds the strict grammar of the manifest and the hashes file (6.2, 6.4), a hash's text, and the
 // volatile directories no tree ships (8.1).
 //
 // Both files are lines of records: a lowercase key, then fields separated by single spaces, each
 // a bare token or a double-quoted string. Parse accepts exactly one spelling of each file and
 // Dump produces it, so a file that Parse accepts and Dump reproduces byte for byte is canonical.
-// The launcher's own parser (src/manifest.c) reads the manifest into its tables;
+// The launcher's own parser (src/manifest.c) reads the manifest into its tables.
 // test/grammar_test.py holds the two to the same answers.
 package format
 
@@ -23,9 +23,13 @@ import (
 // shipped. test/tables_test.py holds them to the launcher's.
 var VolatileDirs = []string{"/proc", "/dev", "/sys", "/tmp", "/var/tmp", "/run"}
 
-// The parts of an exclave, relative to its directory (6.1): its own directory, the launcher,
-// manifest and hashes file there and the staging exclave caches keeps there while it runs; the
-// tree; and the directory beside a wrapper that holds its original.
+// The parts of an exclave, relative to its directory (6.1):
+//
+//   - its own directory;
+//   - the launcher, manifest and hashes file there;
+//   - the staging directory exclave caches keeps there while it runs;
+//   - the tree;
+//   - the directory beside a wrapper that holds its original.
 const (
 	MetaDir      = ".exclave"
 	LauncherFile = MetaDir + "/launcher"
@@ -63,7 +67,7 @@ func (k Kind) name() string {
 	return "exclave"
 }
 
-// version is the version every file's first record names, by which a reader refuses another (6.7).
+// version is the version every file's first record names. A reader refuses a file of another (6.7).
 const version = "1"
 
 // Header is the record a file of kind k begins with: its kind and the version.
@@ -103,8 +107,8 @@ type Record struct {
 	Comments []string // the comment lines above it, without their #
 }
 
-// schema: each key, the file it belongs to, its place in that file's order, its fields (s a
-// string, t a token), and whether it may appear once only.
+// schema lists each key with the file it belongs to, its place in that file's order, its fields (s
+// a string, t a token), and whether it may appear only once.
 var schema = []struct {
 	Key    string
 	Kind   Kind
@@ -125,19 +129,20 @@ var schema = []struct {
 	{"tree", Hashes, 5, "s", true},
 }
 
-// limits: the launcher's tables (8.1), the most records of each key a manifest may carry.
+// limits is the most records of each key a manifest may carry, the sizes of the launcher's tables
+// (8.1).
 var limits = []struct {
 	Key  string
 	most int
 }{{"own", 256}, {"host", 32}, {"data", 32}}
 
-// fieldMax is the most bytes a field holds, a string's decoded: a path the launcher's buffers
-// hold, which a longer one would not fit in the kernel's either (6.2).
+// fieldMax is the most bytes a field holds, a string's counted as it decodes. It is the longest path the
+// launcher's buffers hold, and a longer one would not fit in the kernel's either (6.2).
 const fieldMax = 4095
 
 // keyMax and fieldsMax are the most characters of a key and the most fields of a record the
-// launcher's parser takes (MANIFEST_KEY_MAX, MANIFEST_FIELDS): past either, the error is named
-// by the character that takes the record past the bound, as the launcher names it.
+// launcher's parser takes (MANIFEST_KEY_MAX, MANIFEST_FIELDS). Past either, the error names the
+// character that takes the record past the bound, as the launcher's does.
 const (
 	keyMax    = 31
 	fieldsMax = 8
@@ -152,8 +157,9 @@ func schemaOf(key string, k Kind) int {
 	return -1
 }
 
-// utf8Len is the length of the well-formed UTF-8 sequence at b[i], or 0 if it is malformed: no
-// overlong forms, no surrogates, nothing above U+10FFFF (Unicode's table 3-7).
+// utf8Len is the length of the well-formed UTF-8 sequence at b[i], or 0 if it is malformed. A
+// well-formed sequence has no overlong form, no surrogate and nothing above U+10FFFF (Unicode's
+// table 3-7).
 func utf8Len(b []byte, i int) int {
 	c, left := b[i], len(b)-i
 	cont := func(x byte) bool { return x >= 0x80 && x <= 0xBF }
@@ -233,8 +239,8 @@ type Error struct {
 
 func (e *Error) Error() string { return fmt.Sprintf("line %d col %d: %s", e.Line, e.Col, e.Why) }
 
-// column is the column of raw[i], counted in characters from 1 as the launcher counts it (6.2);
-// the line is well-formed UTF-8, so every byte that is not a continuation byte starts a character.
+// column is the column of raw[i], counted in characters from 1 as the launcher counts it (6.2).
+// The line is well-formed UTF-8, so every byte that is not a continuation byte starts a character.
 func column(raw []byte, i int) int {
 	c := 1
 	for j := range i {
@@ -250,8 +256,8 @@ func isTokenChar(c byte) bool {
 		c == '+' || c == '-'
 }
 
-// parseString reads the quoted string at raw[col], its opening quote; returns its value and the
-// column past its closing quote.
+// parseString reads the quoted string whose opening quote is raw[col]. It returns the string's
+// value and the column past its closing quote.
 func parseString(raw []byte, col, line int) (string, int, error) {
 	var v []byte
 	c := col + 1
@@ -317,8 +323,8 @@ func parseString(raw []byte, col, line int) (string, int, error) {
 	return string(v), c + 1, nil
 }
 
-// normalisedAbs reports whether v is an absolute path with no empty, . or .. component and no
-// trailing slash, and no NUL.
+// normalisedAbs reports whether v is an absolute path with no empty, . or .. component, no
+// trailing slash and no NUL.
 func normalisedAbs(v string) bool {
 	if v == "" || v[0] != '/' || strings.IndexByte(v, 0) >= 0 {
 		return false
@@ -492,9 +498,11 @@ func Parse(data []byte, k Kind) ([]Record, error) {
 	return out, nil
 }
 
-// Quote is the canonical string literal for v: printable UTF-8 as itself; backslash,
-// double quote, newline and tab by their one-letter escapes; every other control character, C1
-// controls byte by byte, and every malformed byte as \xHH.
+// Quote is the canonical string literal for v:
+//
+//   - printable UTF-8 as itself;
+//   - backslash, double quote, newline and tab by their one-letter escapes;
+//   - every other control character, C1 controls byte by byte, and every malformed byte as \xHH.
 func Quote(v string) string {
 	b := []byte(v)
 	var out strings.Builder
@@ -543,8 +551,8 @@ func fieldOrder(a, b *Record) int {
 	return 0
 }
 
-// Dump writes the records in canonical form: by key in the file's order, then by their
-// fields' bytes, keeping file order between equals, a blank line between keys.
+// Dump writes the records in canonical form. They go by key in the file's order, then by their
+// fields' bytes, with equal records kept in file order. A blank line separates two keys.
 func Dump(rs []Record, k Kind) []byte {
 	o := make([]*Record, len(rs))
 	for i := range rs {

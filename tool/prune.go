@@ -53,10 +53,10 @@ func licenceFilesAt(dir, rel string, out *[]string) {
 	}
 }
 
-// findShares lists the virtual paths of the packages' licence texts, which prune keeps: under
-// every usr/share/ of the tree, a data directory's included, Debian's doc/PKG/copyright and every
-// file under common-licenses/ and licenses/, where RPM's %license files and the few of Alpine's
-// -doc packages that hold one put theirs.
+// findShares lists the virtual paths of the packages' licence texts, which prune keeps. Under every
+// usr/share/ of the tree, a data directory's included, they are Debian's doc/PKG/copyright and
+// every file under common-licenses/ and licenses/. RPM's %license files go in those, as do the
+// texts of the few of Alpine's -doc packages that hold one.
 func findShares(dir, rel string, out *[]string) {
 	e, err := listDir(dir)
 	if err != nil {
@@ -123,8 +123,8 @@ func (c *closure) visit(vpath string, e *elfFile, rpaths []string) {
 }
 
 // neededClosure lists every library the given ELF files reach through DT_NEEDED, each found by the
-// loader's search with RPATHs inherited down the chain, and each loader the files name, since the
-// launcher loads it and no logged call does (10.4).
+// loader's search with RPATHs inherited down the chain. It also lists each loader the files name,
+// since the launcher loads it and no logged call does (10.4).
 func neededClosure(root string, elfs []string) *uniq {
 	cache, hasCache := readCache(root)
 	var interp *string
@@ -149,10 +149,16 @@ func neededClosure(root string, elfs []string) *uniq {
 
 // ---------------------------------------------------------------- prune
 
-// cmdPrune prunes the tree to what the logged workloads touched: the files they touched, the
-// entries of directories they opened, the symlink chains that reach kept files, the libraries
-// kept ELF files need, the identity files and the licence texts. Directories are never removed,
-// so ownership and ls do not change. Then the static check runs on what is left.
+// cmdPrune prunes the tree to what the logged workloads touched. It keeps:
+//
+//   - the files they touched;
+//   - the entries of directories they opened;
+//   - the symlink chains that reach kept files;
+//   - the libraries kept ELF files need;
+//   - the identity files and the licence texts.
+//
+// Directories are never removed, so ownership and ls do not change. Then the static check runs on
+// what is left.
 func cmdPrune(args []string) int {
 	if len(args) < 2 {
 		usage()
@@ -196,8 +202,8 @@ func cmdPrune(args []string) int {
 			keep.add(f)
 		}
 	}
-	// what the tree ships in the identity directories, with what its links there lead to in the tree:
-	// it answers on a host that lacks them, whatever this host traced (8.1 rule 5, 10.4)
+	// What the tree ships in the identity directories, and what its links there lead to in the tree,
+	// answers on a host that lacks them, whatever this host traced (8.1 rule 5, 10.4).
 	for _, d := range identityDirs {
 		var links []string
 		r := treeResolve(root, d, true, &links)
@@ -281,8 +287,8 @@ func cmdPrune(args []string) int {
 			keep.add(final)
 		}
 	}
-	// the log names canonical paths, so every alias a program used is a symlink to keep: every
-	// symlink that reaches a kept file, or a directory, stays with its chain
+	// The log names canonical paths, so every alias a program used is a symlink to keep. Every
+	// symlink that reaches a kept file, or a directory, stays with its chain.
 	walkFiles(root, func(_, v string, st *unix.Stat_t) {
 		if !isLnk(st) || keep.has(v) {
 			return

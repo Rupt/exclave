@@ -1,6 +1,6 @@
-// The EXCLAVE_LOG file as the command reads it (DESIGN.md 6.2): one line per trapped call, CALL
-// RESULT PATH, the path's escapes undone, and the launcher's own lines, which carry the format's
-// version. The dynamic check and prune read logs through it.
+// The EXCLAVE_LOG file as the command reads it (DESIGN.md 6.2). It holds one line per trapped
+// call, CALL RESULT PATH, read with the path's escapes undone, and the launcher's own lines, which
+// carry the format's version. The dynamic check and prune read logs through it.
 
 package main
 
@@ -17,10 +17,10 @@ type logLine struct {
 	result     int64
 }
 
-// logVersion is the log format's version, which every launcher line carries where other lines carry
-// a result (6.2): a log another format wrote is refused by name rather than misread. Format 1, whose
-// escapes are format 2's but for \x, is read as well, since an older exclave's launcher may share a
-// run's log with a newer one.
+// logVersion is the log format's version, which every launcher line carries where other lines
+// carry a result (6.2). A log another format wrote is refused by name rather than misread. Format
+// 1, whose escapes are format 2's but for \x, is read as well, since an older exclave's launcher
+// may share a run's log with a newer one.
 const logVersion = 2
 
 // The log's line kinds the commands read (6.2): a launcher's own line, and an open.
@@ -29,8 +29,8 @@ const (
 	logOpen     = "open"
 )
 
-// readLogs reads the log at p, refusing it when a launcher line names a format this command does
-// not read.
+// readLogs reads the log at p. It refuses the log when a launcher line names a format this command
+// does not read.
 func readLogs(p string) []logLine {
 	lines := parseLog(readFile(p))
 	for _, x := range lines {
@@ -70,9 +70,9 @@ func parseLog(data []byte) []logLine {
 	return out
 }
 
-// unescape undoes the path's escapes in one pass from left to right (6.2): \n, \\ and, from log
-// format 2, \x and two lowercase hex digits for any other control byte. A format 1 log escapes every
-// backslash, so \x never begins an escape there and both formats read alike.
+// unescape undoes the path's escapes in one pass from left to right (6.2). They are \n, \\ and,
+// from log format 2, \x and two lowercase hex digits for any other control byte. A format 1 log
+// escapes every backslash, so \x never begins an escape there and both formats read alike.
 func unescape(p string) string {
 	var o strings.Builder
 	for i := 0; i < len(p); i++ {

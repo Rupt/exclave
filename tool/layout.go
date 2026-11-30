@@ -43,11 +43,14 @@ func hasTreeRecord(ex string) bool {
 	return lexists(p) && find(loadHashes(p), "tree") != nil
 }
 
-// The hashes file has three states, each written by the command that makes it. An unwrapped
-// exclave records its packages alone (recordUnwrapped); a wrapped one its launcher, its manifest
-// and its tree too (recordWrapped); and a wrapped one whose launcher or tree a command changed
-// records them anew and keeps its manifest record as it stands (recordAgain), which says nothing
-// of an exclave that was not wrapped.
+// The hashes file has three states, each written by the command that makes it:
+//
+//   - an unwrapped exclave records its packages alone (recordUnwrapped);
+//   - a wrapped one records its launcher, its manifest and its tree too (recordWrapped);
+//   - a wrapped one whose launcher or tree a command changed records them anew and keeps its
+//     manifest record as it stands (recordAgain).
+//
+// recordAgain writes nothing for an exclave that was not wrapped.
 
 func recordUnwrapped(ex string) { writeHashes(ex, nil, false) }
 
@@ -69,9 +72,13 @@ func recordAgain(ex string) {
 	writeHashes(ex, manifestHash, true)
 }
 
-// writeHashes writes the hashes file: the hashes and tool records, the launcher's hash when the
-// exclave is wrapped, the pkg records the file holds already, then the manifest's hash, if there
-// is one to record, and the tree hash when tree is set.
+// writeHashes writes the hashes file:
+//
+//   - the hashes and tool records;
+//   - the launcher's hash when the exclave is wrapped;
+//   - the pkg records the file holds already;
+//   - the manifest's hash, if there is one to record;
+//   - the tree hash when tree is set.
 func writeHashes(ex string, manifestHash *string, tree bool) {
 	p, ld := pathJoin(ex, format.HashesFile), pathJoin(ex, format.LauncherFile)
 	var old []format.Record
@@ -110,9 +117,9 @@ func refuseStrays(ex string) {
 	fail("%s", strings.Join(msg, "; "))
 }
 
-// cmdUnwrap moves every original back over its wrapper, after refusing an original without one,
-// which is not this exclave's; the hashes file keeps its inputs and loses the hashes of a wrapped
-// exclave.
+// cmdUnwrap moves every original back over its wrapper. It first refuses an original without a
+// wrapper, which is not this exclave's. The hashes file keeps its inputs and loses the hashes of a
+// wrapped exclave.
 func cmdUnwrap(args []string) int {
 	if len(args) != 1 {
 		usage()
@@ -173,9 +180,9 @@ func linkOrCopy(src, dst string) {
 	}
 }
 
-// cmdRelink replaces the launcher and every wrapper with it, each wrapper in one rename, so an
-// interruption leaves no program missing; with no LAUNCHER, the one this command carries. A
-// wrapped exclave's hashes file records the new launcher and tree hashes.
+// cmdRelink replaces the launcher and every wrapper with LAUNCHER, or with the one this command
+// carries when none is given. Each wrapper is replaced in one rename, so an interruption leaves no
+// program missing. A wrapped exclave's hashes file records the new launcher and tree hashes.
 func cmdRelink(args []string) int {
 	if len(args) != 1 && len(args) != 2 {
 		usage()
@@ -235,8 +242,8 @@ func cmdRelink(args []string) int {
 
 // ---------------------------------------------------------------- wrap
 
-// The host identity files (8.4): shipped empty, the host's at run time. The trust bundles and Java's
-// keystores come in pairs, Debian's path and Red Hat's.
+// identityFiles are the host identity files (8.4), shipped empty and the host's at run time. The
+// trust bundles and Java's keystores come in pairs, Debian's path and Red Hat's.
 var identityFiles = []string{
 	"/etc/passwd",
 	"/etc/group",
@@ -251,7 +258,7 @@ var identityFiles = []string{
 	"/etc/pki/java/cacerts",
 }
 
-// makeDirs makes path a directory, its missing parents with it; one that stands there already is
+// makeDirs makes p a directory, with its missing parents. A directory that stands there already is
 // enough.
 func makeDirs(p string) {
 	for c := 1; c <= len(p); c++ {
@@ -283,7 +290,7 @@ func placeholders(root string) {
 		}
 	}
 	for _, f := range identityFiles {
-		// the directory as the tree resolves it, as the launcher maps the copy (8.4): Fedora's
+		// the directory as the tree resolves it, as the launcher maps the copy (8.4), since Fedora's
 		// /etc/ssl/certs is a link into /etc/pki
 		rd, why := treeRealDir(root, dirnameOf(f))
 		dir := treeReal(root, rd)
@@ -302,7 +309,7 @@ func placeholders(root string) {
 	}
 }
 
-// wrapFiles wraps every executable in tree/ outside data directories: each original moves to
+// wrapFiles wraps every executable in tree/ outside data directories. Each original moves to
 // .real/ beside it, and a hard link to the launcher takes its place (6.1).
 func wrapFiles(ex string, data []string) int {
 	root, ld := pathJoin(ex, format.TreeDir), pathJoin(ex, format.LauncherFile)
@@ -341,10 +348,13 @@ func wrapFiles(ex string, data []string) int {
 	return len(todo)
 }
 
-// cmdWrap wraps an exclave: the launcher, the placeholders and a manifest where missing; then the
-// wrappers and the static check, any problem refusing the exclave before anything is wrapped;
-// then every executable wrapped, and the hashes file given the launcher, manifest and tree hashes
-// (10.1).
+// cmdWrap wraps an exclave (10.1), in order:
+//
+//   - it adds the launcher, the placeholders and a manifest where they are missing;
+//   - it checks the wrappers and runs the static check, and any problem refuses the exclave before
+//     anything is wrapped;
+//   - it wraps every executable and records the launcher, manifest and tree hashes in the hashes
+//     file.
 func cmdWrap(args []string) int {
 	if len(args) != 1 && len(args) != 2 {
 		usage()

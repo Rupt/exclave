@@ -48,8 +48,8 @@ func TestPositions(t *testing.T) {
 	}
 }
 
-// TestCanonical: a value spelt in canonical form is canonical, a value spelt with every byte
-// escaped is rewritten to that form, and the launcher's limits are the grammar's.
+// TestCanonical checks that a value spelt in canonical form is canonical and that a value spelt
+// with every byte escaped is rewritten to that form. The launcher's limits are the grammar's.
 func TestCanonical(t *testing.T) {
 	for _, v := range []string{"/x", "/a b", "/é", "/\xff\xfe", "/\"\\\n\t\x01\x7f", "/\xc2\x80",
 		"/" + strings.Repeat("z", 4094)} {
@@ -91,8 +91,8 @@ func TestCanonical(t *testing.T) {
 	}
 }
 
-// FuzzGrammar: every input is refused or parsed, and what parses dumps to a canonical form that
-// parses again to the same bytes.
+// FuzzGrammar checks that every input is refused or parsed, and that what parses dumps to a
+// canonical form that parses again to the same bytes.
 func FuzzGrammar(f *testing.F) {
 	f.Add([]byte("exclave 1\n\ncpu \"x86-64-v3\"\n\ndata \"/opt/d\"\n\nhost \"/etc/x\"\n\n# why\nown \"/usr\"\n"))
 	f.Add([]byte("hashes 1\n\ntool \"0.1.0\"\n\nlauncher \"b3:00\"\n\npkg \"a\" \"1\" \"all\" \"b3:01\"\n\n" +

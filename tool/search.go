@@ -1,7 +1,7 @@
-// The loader's search for a library, as the tree's own loader makes it (DESIGN.md 10.3): the
-// machine's default directories, DT_RPATH and DT_RUNPATH with their tokens expanded, ld.so.cache,
-// and the directories the loader names for itself; and the glibc a tree carries, by its banner.
-// The static check and prune ask it.
+// The loader's search for a library, as the tree's own loader makes it (DESIGN.md 10.3). It takes
+// the machine's default directories, DT_RPATH and DT_RUNPATH with their tokens expanded,
+// ld.so.cache, and the directories the loader names for itself. The file also finds the glibc a
+// tree carries, by its banner. The static check and prune ask it.
 
 package main
 
@@ -38,7 +38,7 @@ var machines = []machine{
 		[]string{"aarch64", "armv8-a", "armv8.1-a", "armv8.2-a"}},
 }
 
-// launcherMachine is the exclave's launcher's machine; the command's own build until one is read.
+// launcherMachine is the exclave's launcher's machine, the command's own until a launcher is read.
 var launcherMachine = ownMachine()
 
 func ownMachine() *machine {
@@ -48,9 +48,9 @@ func ownMachine() *machine {
 	return &machines[0]
 }
 
-// machineOfLauncher reads the exclave's machine from its launcher (10.1): the checks read the
-// tree as that machine's loader would, so an exclave of another architecture is wrapped and
-// checked here. A launcher for a machine the table lacks is refused.
+// machineOfLauncher reads the exclave's machine from its launcher (10.1). The checks read the tree
+// as that machine's loader would, so an exclave of another architecture is wrapped and checked
+// here. A launcher for a machine the table lacks is refused.
 func machineOfLauncher(ex string) {
 	ld := pathJoin(ex, format.LauncherFile)
 	e, rc, _, _ := elfRead(ld)
@@ -127,9 +127,13 @@ type search struct {
 }
 
 // findLibrary is the virtual path the loader would load for a DT_NEEDED entry, or "". The loader
-// satisfies its own soname without a search; a name with a slash is loaded as a path; otherwise
-// glibc's search: RPATH (with those inherited) unless there is a RUNPATH, then RUNPATH, the cache
-// and the default directories.
+// satisfies its own soname without a search, and loads a name with a slash as a path. Any other
+// name goes through glibc's search, in order:
+//
+//   - RPATH, with those inherited, unless there is a RUNPATH;
+//   - RUNPATH;
+//   - the cache;
+//   - the default directories.
 func findLibrary(s *search, name string, e *elfFile, vpath string, rpaths []string) string {
 	if s.interp != nil && name == basenameOf(*s.interp) {
 		if r := treeResolve(s.root, *s.interp, true, nil); r != "" {
@@ -188,14 +192,15 @@ func findLibrary(s *search, name string, e *elfFile, vpath string, rpaths []stri
 
 // ---------------------------------------------------------------- the loader's own directories
 
-// loaderDirs reads the default search directories of the tree's loader from the loader file:
-// glibc's build writes them into the loader as a table of consecutive strings, each `/.../`, the
-// same table `--list-diagnostics` prints as path.system_dirs, read as unpack reads it for the
-// tree's ld.so.cache (ldcache.TrustedDirs); musl's are fixed. Nothing of the
-// tree runs, so a loader of another machine is read like this one's (10.3). The loader read is
-// the file PT_INTERP names in the tree, never a host file an absolute link names. Returns the
-// reason when the directories were assumed instead: Debian's and Fedora's defaults, for a loader
-// without the table.
+// loaderDirs reads the default search directories of the tree's loader from the loader file.
+// glibc's build writes them into the loader as a table of consecutive strings, each `/.../`. It is
+// the table `--list-diagnostics` prints as path.system_dirs, read as unpack reads it for the
+// tree's ld.so.cache (ldcache.TrustedDirs). musl's directories are fixed.
+//
+// Nothing of the tree runs, so a loader of another machine is read like this one's (10.3). The
+// loader read is the file PT_INTERP names in the tree, never a host file an absolute link names.
+// For a loader without the table, loaderDirs assumes Debian's and Fedora's defaults and returns
+// the reason.
 func loaderDirs(root string, interp *string) ([]string, string) {
 	if interp == nil {
 		return defaultDirs(), ""
@@ -232,8 +237,8 @@ func isAlnum(c byte) bool {
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
-// digits parses the decimal number at data[t:], one past an int32's range read as its largest,
-// and says where it ends.
+// digits parses the decimal number at data[t:] and says where it ends. A number past an int32's
+// range is read as its largest.
 func digits(data []byte, t int) (int, int) {
 	var v int64
 	end := t
@@ -248,8 +253,8 @@ func digits(data []byte, t int) (int, int) {
 	return int(min(v, math.MaxInt32)), end
 }
 
-// glibcVersion is the major and minor version libc.so.6's banner names, found in the default
-// directories: GNU C Library (...) [WORD ]release version M.N, the first such banner.
+// glibcVersion is the major and minor version that libc.so.6 in the default directories names in
+// its first banner of the form GNU C Library (...) [WORD ]release version M.N.
 func glibcVersion(root string) (int, int, bool) {
 	for _, d := range defaultDirs() {
 		r := treeResolve(root, pathJoin(d, "libc.so.6"), true, nil)

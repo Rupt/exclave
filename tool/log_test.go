@@ -2,8 +2,9 @@ package main
 
 import "testing"
 
-// TestParseLog: a log's lines as the command reads them, a NUL's rest dropped, a result past the
-// range saturated, an unreadable line passed over, and each escape undone once.
+// TestParseLog reads a log's lines as the command reads them. A line's rest after a NUL is dropped,
+// a result past the range saturates, an unreadable line is passed over, and each escape is undone
+// once.
 func TestParseLog(t *testing.T) {
 	lines := parseLog([]byte("launcher 1 cwd /\nopen 3 /srv/liba.so\x00junk\nopen 3 /srv/libb\\\\c.so\n" +
 		"open 99999999999999999999 /srv/libbig.so\nopen -2 /srv/libgone.so\nbad line\nopen x /y\n" +

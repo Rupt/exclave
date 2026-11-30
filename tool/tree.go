@@ -1,4 +1,4 @@
-// An exclave's tree on disk: the refusal of a directory that is none, the tree hash, and the
+// An exclave's tree on disk: the refusal of a directory that is not one, the tree hash, and the
 // walks over its entries (DESIGN.md 6.1, 6.4).
 
 package main
@@ -22,8 +22,8 @@ import (
 	"exclave/unpack/ldcache"
 )
 
-// requireExclave refuses ex before anything is read or written unless it holds tree/, and
-// .exclave/ too for every command but wrap; a wrapped exclave's launcher names its machine.
+// requireExclave refuses ex, before anything is read or written, unless it holds tree/ and, for
+// every command but wrap, .exclave/. A wrapped exclave's launcher names its machine.
 func requireExclave(ex, cmd string) {
 	hasExclave := isDir(pathJoin(ex, format.MetaDir))
 	if !isDir(pathJoin(ex, format.TreeDir)) {
@@ -57,8 +57,8 @@ func stat(p string) (unix.Stat_t, error) {
 
 // ---------------------------------------------------------------- the tree hash (6.4)
 
-// a file's contents to hash, for the entry at index e: its size orders the work, and whether it
-// begins with the ELF magic spares the static check an open of every file that does not
+// hashJob is a file's contents to hash, for the entry at index e. Its size orders the work. Whether
+// it begins with the ELF magic spares the static check an open of every file that does not.
 type hashJob struct {
 	path string
 	e    int
@@ -86,8 +86,9 @@ func unreadable(p string, err error) {
 	failErrno(p, err)
 }
 
-// hashFile hashes a job's file with buf, the worker's own: the BLAKE3-256 of its contents as
-// lowercase hex, whether its first four bytes are the ELF magic, or the error of a failed read.
+// hashFile hashes a job's file with buf, the worker's own. It records the BLAKE3-256 of the
+// contents as lowercase hex and whether the first four bytes are the ELF magic, or the error of a
+// failed read.
 func hashFile(j *hashJob, buf []byte) {
 	fd, err := retryEINTR(func() (int, error) { return unix.Open(j.path, unix.O_RDONLY|unix.O_CLOEXEC, 0) })
 	if err != nil {
@@ -125,15 +126,15 @@ func retryEINTR(call func() (int, error)) (int, error) {
 }
 
 // threads is how many goroutines a walk or the hashing uses, and how many threads run Go at once
-// (main): the machine's threads, at most eight, since the machine may be in use beside the
+// (main). It is the machine's threads, at most eight, since the machine may be in use beside the
 // command.
 func threads() int { return min(max(runtime.NumCPU(), 1), 8) }
 
 // hashAll hashes the files' contents on several goroutines after the walk has listed them in
-// order, the largest first so that no large file starts last and holds up the end; each job is
+// order. The largest go first, so no large file starts last and holds up the end. Each job is
 // written only by the goroutine that took it, so the listing, and the hash of it, are the walk's
 // alone. The first file the walk listed that could not be read is named, as a serial hash would
-// name it; the walk is in the order of the names' bytes, so the file named is the same on every
+// name it. The walk is in the order of the names' bytes, so the file named is the same on every
 // filesystem.
 func (h *hashing) hashAll() {
 	order := make([]int, len(h.jobs))
@@ -192,9 +193,9 @@ func (h *hashing) addEntry(rel, real string, st *unix.Stat_t) {
 	}
 }
 
-// walk lists every entry under real, a directory, from the listing; .real/ directories are not
-// listed, but a .real/ file without a wrapper beside it is, under its own path, so that no file
-// goes unhashed. The first entry that cannot be read, in this order, is named.
+// walk lists every entry under the directory real from the listing. .real/ directories are not
+// listed, but a .real/ file without a wrapper beside it is, under its own path, so no file goes
+// unhashed. The first entry that cannot be read, in this order, is named.
 func (h *hashing) walk(real, rel string) {
 	e, err := h.l.list(real)
 	if err != nil {
@@ -241,8 +242,8 @@ func (h *hashing) walk(real, rel string) {
 // treeHash is 6.4's hash of the tree at root, "b3:" and hex.
 func treeHash(root string) string { return listTree(root).treeHash(root) }
 
-// treeHash is 6.4's hash of the tree at root from the listing; it notes for the static check
-// which files begin with the ELF magic.
+// treeHash is 6.4's hash of the tree at root from the listing. It notes for the static check which
+// files begin with the ELF magic.
 func (l *listing) treeHash(root string) string {
 	h := hashing{l: l}
 	h.walk(root, "")
@@ -267,10 +268,10 @@ func (l *listing) treeHash(root string) string {
 
 // ---------------------------------------------------------------- the listing
 
-// A listing is every directory of a tree listed once, on several goroutines, for the commands
-// that read the tree several times over without changing it: check, and wrap before it wraps.
-// Each pass then walks it in the order a walk of the disk would take, and gives the same answers;
-// a directory the listing does not hold is listed from the disk. A nil listing is the disk's.
+// A listing is every directory of a tree listed once, on several goroutines. It serves the
+// commands that read the tree several times over without changing it: check, and wrap before it
+// wraps. Each pass walks it in the order a walk of the disk would take and gives the same answers.
+// A directory the listing does not hold is listed from the disk. A nil listing is the disk's.
 type listing struct {
 	dirs map[string]listed
 	elf  map[string]bool // by virtual path, the files the tree hash read: whether each is ELF
@@ -325,8 +326,8 @@ func (l *listing) list(dir string) ([]entryInfo, error) {
 	return listDir(dir)
 }
 
-// payload is payloadPath's answer: where the directory holds no .real, there is no original to
-// look for.
+// payload answers as payloadPath does. Where the listing shows the directory holds no .real, there
+// is no original to look for.
 func (l *listing) payload(real string) string {
 	if l != nil {
 		slash := strings.LastIndexByte(real, '/')
@@ -337,8 +338,8 @@ func (l *listing) payload(real string) string {
 	return payloadPath(real)
 }
 
-// isELF reports, for a file the tree hash read, whether it begins with the ELF magic; ok is false
-// for any other.
+// isELF reports, for a file the tree hash read, whether it begins with the ELF magic. ok is false
+// for any other file.
 func (l *listing) isELF(vpath string) (elf, ok bool) {
 	if l == nil {
 		return false, false
@@ -372,8 +373,9 @@ func dirNames(p string) ([]string, error) {
 	return names, nil
 }
 
-// An entryInfo is a directory's entry: its name, its lstat (zero when it cannot be read, err
-// saying why), and whether it is a directory as a walk counts one, a link to a directory included.
+// An entryInfo is a directory's entry: its name, its lstat, and whether it is a directory as a
+// walk counts one, a link to a directory included. st is zero when it cannot be read, and err says
+// why.
 type entryInfo struct {
 	name  string
 	st    unix.Stat_t
@@ -440,9 +442,9 @@ func (l *listing) walkDirsAt(dir, rel string, bottomUp bool, fn walkFn) {
 }
 
 // walkDirs calls fn for every directory under root with its own entries sorted, top-down or
-// bottom-up: a link to a directory is listed and not descended, and a directory that cannot be
-// read is passed over with everything beneath it. rel is the directory's path from root, "" for
-// root itself.
+// bottom-up. A link to a directory is listed and not descended. A directory that cannot be read is
+// passed over with everything beneath it. rel is the directory's path from root, "" for root
+// itself.
 func walkDirs(root string, bottomUp bool, fn walkFn) {
 	(*listing)(nil).walkDirsAt(root, "", bottomUp, fn)
 }
@@ -458,8 +460,8 @@ func realParent(dir string) (string, bool) {
 // strays lists every file in a .real/ directory with no wrapper beside it, as /PATH from root (6.1).
 func strays(root string) []string { return (*listing)(nil).strays(root) }
 
-// strays is strays from the listing; a bottom-up walk lists the disk again, so only a top-down
-// one reads a listing.
+// strays is strays from the listing. Its walk is top-down, since a bottom-up walk lists the disk
+// again.
 func (l *listing) strays(root string) []string {
 	var out []string
 	l.walkDirsAt(root, "", false, func(dir, rel string, e []entryInfo) {
@@ -501,9 +503,9 @@ func (l *listing) walkFilesAt(dir, rel string, fn fileFn) {
 	}
 }
 
-// walkFiles calls fn for every entry under root but a directory, a link to one included, as
-// (real path, virtual path, lstat): each directory's entries in the order of their bytes, before
-// the directories below it, .real/ directories aside.
+// walkFiles calls fn with the real path, virtual path and lstat of every entry under root but a
+// directory, a link to a directory included. Each directory's entries come in the order of their
+// bytes, before the directories below it. .real/ directories are passed over.
 func walkFiles(root string, fn fileFn) { (*listing)(nil).walkFiles(root, fn) }
 
 // walkFiles is walkFiles from the listing.

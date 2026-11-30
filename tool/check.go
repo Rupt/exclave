@@ -1,10 +1,14 @@
 // The static and dynamic checks of an exclave's ELF files, and the check command (DESIGN.md 10.3).
 //
 // The static check reads every ELF file under tree/ outside data directories, taking originals in
-// place of wrappers. All of them must name one interpreter, resolved through the tree's symlinks;
-// every DT_NEEDED must resolve inside the tree by the loader's own search; and every library
-// reached must depend on that loader's libc and no other. A library that would load from the
-// host, or a mix of libcs, is an error that refuses the exclave. Static executables are counted.
+// place of wrappers. It requires that:
+//
+//   - all of them name one interpreter, resolved through the tree's symlinks;
+//   - every DT_NEEDED resolves inside the tree by the loader's own search;
+//   - every library reached depends on that loader's libc and no other.
+//
+// A library that would load from the host, or a mix of libcs, is an error that refuses the
+// exclave. Static executables are counted.
 //
 // The dynamic check reads the EXCLAVE_LOG files a workload wrote. Every library opened must lie on
 // a path the exclave owns, and NSS modules that this host's nsswitch.conf names but the exclave
@@ -36,8 +40,8 @@ func objectKey(vpath string, rpaths []string) string {
 	return k.String()
 }
 
-// A report is a check's findings: the objects the static check followed, and the log lines the
-// dynamic check read.
+// A report is a check's findings, with how many objects the static check followed (seen) and how
+// many log lines the dynamic check read (lines).
 type report struct {
 	errors, warnings, statics []string
 	seen, lines               int
@@ -68,11 +72,11 @@ type scan struct {
 	dangling                     []string // each link that leads nowhere in the tree, and its text
 }
 
-// reportDangling warns of the links the scan found dangling: each by name while they are few,
-// else the first of them and how many there are in all.
+// reportDangling warns of the links the scan found dangling. It names each while they are few, and
+// otherwise the first few and how many more there are.
 func (s *scan) reportDangling() {
-	// packages ship dangling links by the dozen, to files of packages a tree leaves out, and beyond
-	// a few the count says as much
+	// packages ship dangling links by the dozen, to files of packages a tree leaves out, and beyond a
+	// few the count says as much
 	const danglingShown = 5
 	shown := s.dangling
 	if len(shown) > danglingShown {
@@ -161,8 +165,8 @@ func (s *scan) file(vpath string, st *unix.Stat_t, real string) {
 	}
 }
 
-// dir scans every entry under dir outside data directories, .real/ directories aside, each
-// directory's entries in the order of their bytes; a directory that cannot be read is passed over.
+// dir scans every entry under dir outside data directories and .real/ directories, each
+// directory's entries in the order of their bytes. A directory that cannot be read is passed over.
 func (s *scan) dir(dir, rel string) {
 	if underAny(rel, s.data) {
 		return
@@ -197,8 +201,8 @@ type walkCtx struct {
 	candidate     bool     // walking from a library nothing reaches, which only a dlopen loads
 }
 
-// bySoname is a library of the tree whose DT_SONAME is name, outside the data directories, or "";
-// a name with a slash is a path, which the loader opens and never matches by soname.
+// bySoname is a library of the tree outside the data directories whose DT_SONAME is name, or "".
+// A name with a slash is a path, which the loader opens and never matches by soname.
 func (w *walkCtx) bySoname(name string) string {
 	if strings.Contains(name, "/") {
 		return ""
@@ -242,15 +246,15 @@ func (w *walkCtx) object(vpath string, e *elfFile, rpaths, chain []string) {
 		}
 		if found == "" {
 			path := strings.Join(next, " > ")
-			// no search finds it, so no host library can stand in for it either: an error when the tree lacks it,
-			// a package missing; a warning when the tree has it elsewhere, which loads only when a program has
-			// opened it first by its path, as the JVM opens its libjvm.so (10.3)
+			// No search finds it, so no host library can stand in for it either. When the tree lacks it, a
+			// package is missing, which is an error. When the tree has it elsewhere, it is a warning: the
+			// library loads only once a program has opened it by its path, as the JVM opens libjvm.so (10.3).
 			if elsewhere := w.bySoname(n); elsewhere != "" {
 				w.rep.warnf("%s needs %s, which no search finds; the tree has it at %s, loaded only once a "+
 					"program has opened it by its path (chain %s)", vpath, n, elsewhere, path)
 			} else if w.candidate {
 				// a plugin whose package only recommends what it needs, as iproute2's tc modules and
-				// libcaca's GL driver: on a host without that package its dlopen fails as it does here
+				// libcaca's GL driver do; on a host without that package its dlopen fails as it does here
 				w.rep.warnf("%s needs %s, which the tree lacks: a dlopen of it fails (chain %s)", vpath, n, path)
 			} else {
 				w.rep.errorf("%s needs %s, which does not resolve in the tree (chain %s)", vpath, n, path)
@@ -278,9 +282,9 @@ func (w *walkCtx) object(vpath string, e *elfFile, rpaths, chain []string) {
 }
 
 // trustWarnings names each file the tree ships in a trust directory, as the tree resolves it,
-// other than the identity files there: the host's directory hides it wherever the host has one,
-// and an own record keeps it (10.3). The links a trust tool made there are the host's to replace,
-// and a name an own record already keeps draws nothing.
+// other than the identity files there. The host's directory hides the file wherever the host has
+// one, and an own record keeps it (10.3). The links a trust tool made there are the host's to
+// replace, and a name an own record already keeps draws no warning.
 func trustWarnings(root string, owns []string, rep *report) {
 	var seen []string
 	for _, d := range identityDirs[:2] { // the two trust directories, which identityDirs lists first
@@ -387,8 +391,9 @@ func staticCheck(ex string, own *ownership, data []string, l *listing) *report {
 	if assumed != "" {
 		rep.warnings = append(rep.warnings, assumed)
 	}
-	// 6.2: the locale inside an exclave is C.UTF-8, built into glibc 2.35 and later and into musl; an older glibc
-	// needs the C.utf8 directory or every program runs in the plain C locale, and bash and perl say so
+	// The locale inside an exclave is C.UTF-8 (6.2), built into glibc 2.35 and later and into musl. An
+	// older glibc needs the C.utf8 directory, or every program runs in the plain C locale and bash and
+	// perl say so.
 	if interp != nil && !musl {
 		if major, minor, ok := glibcVersion(root); ok && (major < 2 || (major == 2 && minor < 35)) {
 			has := false
@@ -461,8 +466,8 @@ func dynamicCheck(ex string, logs []string, own *ownership) *report {
 				}
 			} else if x.what == logLauncher && strings.HasPrefix(x.path, "cwd ") &&
 				!strings.HasPrefix(x.path, "cwd given") && volatilePath(x.path[4:]) {
-				// a working directory under a volatile prefix is the host's already (8.1 rule 3), so the launcher
-				// logs no given line for it; it is the workload's own all the same
+				// A working directory under a volatile prefix is the host's already (8.1 rule 3), so the
+				// launcher logs no given line for it. It is the workload's own all the same.
 				cwds = append(cwds, x.path[4:])
 			}
 			if x.what == logOpen && x.result >= 0 && libraryName(x.path) && !slices.Contains(libs, x.path) {
@@ -557,9 +562,9 @@ func dynamicCheck(ex string, logs []string, own *ownership) *report {
 	return rep
 }
 
-// nssPackages names, for the NSS modules a host's nsswitch.conf commonly names, the packages that
-// ship them; each module's client finds its daemon under /run, or SSSD's under /var/lib/sss,
-// which are the host's (8.1).
+// nssPackages names the packages that ship the NSS modules a host's nsswitch.conf commonly names.
+// Each module's client finds its daemon under /run, or SSSD's under /var/lib/sss, which are the
+// host's (8.1).
 var nssPackages = map[string]string{
 	"sss":           "libnss-sss on Debian and Ubuntu, sssd-client on Fedora",
 	"systemd":       "libnss-systemd on Debian and Ubuntu, systemd-libs on Fedora",
@@ -589,8 +594,8 @@ func launcherOf(ex string) launcherID {
 	return l
 }
 
-// isWrapper reports a wrapper of this launcher: a hard link to it, or, where a copy split the
-// links, a file with its contents that has an original in .real/.
+// isWrapper reports whether real is a wrapper of this launcher: a hard link to it or, where a copy
+// split the links, a file with its contents that has an original in .real/.
 func isWrapper(real string, st *unix.Stat_t, l *launcherID) bool {
 	if !isReg(st) {
 		return false
@@ -604,10 +609,14 @@ func isWrapper(real string, st *unix.Stat_t, l *launcherID) bool {
 	return payloadPath(real) != real && string(readFile(real)) == string(readFile(l.path))
 }
 
-// wrapperProblems lists the problems with the tree's wrappers and originals as it stands: a
-// stale wrapper (one of another launcher), a wrapper without an original, an executable its user
-// cannot run, and an original without a wrapper, a stray under the reserved name. Executables not
-// yet wrapped are not problems here.
+// wrapperProblems lists the problems with the tree's wrappers and originals as it stands:
+//
+//   - a stale wrapper, one of another launcher;
+//   - a wrapper without an original;
+//   - an executable its user cannot run;
+//   - an original without a wrapper, a stray under the reserved name.
+//
+// Executables not yet wrapped are not problems here.
 func wrapperProblems(ex string, data []string, ls *listing) []string {
 	l := launcherOf(ex)
 	root := pathJoin(ex, format.TreeDir)
@@ -635,8 +644,8 @@ func wrapperProblems(ex string, data []string, ls *listing) []string {
 }
 
 // locatedLinks lists the tree's symlinks whose text names the exclave's own location (6.1).
-// Packages never make one; one added by hand would break when the exclave is moved or copied,
-// so wrap and check refuse it, naming the fix.
+// Packages never make one. One added by hand would break when the exclave is moved or copied, so
+// wrap and check refuse it, naming the fix.
 func locatedLinks(ex string, l *listing) []string {
 	cwd, err := unix.Getwd() // the physical directory, as getcwd gives it, never $PWD's spelling
 	if err != nil {
@@ -678,11 +687,11 @@ func locatedLinks(ex string, l *listing) []string {
 	return out
 }
 
-// shortcutProblems lists the exclave's shortcuts that do not stay in it (6.1). The kernel follows a shortcut by the
-// host's resolution, a link inside the tree with an absolute target included, and nothing hashes the shortcuts, so
-// each symlink at the top of the exclave must name a path of its tree relatively, and resolve on the host to a file
-// of that tree.
-// The exclave is made absolute first, so that the verdict is the same however its path is spelled.
+// shortcutProblems lists the exclave's shortcuts that do not stay in it (6.1). The kernel resolves
+// a shortcut as the host does, a link inside the tree with an absolute target included, and
+// nothing hashes the shortcuts. Each symlink at the top of the exclave must therefore name a path
+// of its tree relatively and resolve on the host to a file of that tree. The exclave is made
+// absolute first, so the verdict is the same however its path is spelled.
 func shortcutProblems(ex string) []string {
 	names, err := dirNames(ex)
 	if err != nil {
@@ -732,8 +741,8 @@ func printReport(rep *report) {
 	}
 }
 
-// staticReport runs the static check and prints its report; returns the number of errors. l is
-// the tree's listing, or nil for one made here.
+// staticReport runs the static check, prints its report and returns the number of errors. l is the
+// tree's listing, or nil for one made here.
 func staticReport(ex string, l *listing) int {
 	data := dataPrefixes(ex)
 	if l == nil {
@@ -746,9 +755,9 @@ func staticReport(ex string, l *listing) int {
 	return len(rep.errors)
 }
 
-// cmdCheck checks a wrapped exclave: every executable outside data directories wrapped by this
-// exclave's launcher, no stray original, the tree as its recorded hash says; then the static
-// check, and with EXCLAVE_LOG files the dynamic check.
+// cmdCheck checks a wrapped exclave. Every executable outside data directories must be wrapped by
+// this exclave's launcher, no original may be stray, and the tree must be as its recorded hash
+// says. The static check follows, and the dynamic check when EXCLAVE_LOG files are given.
 func cmdCheck(args []string) int {
 	if len(args) < 1 {
 		usage()

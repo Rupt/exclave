@@ -12,8 +12,9 @@ import (
 	"lukechampine.com/blake3"
 )
 
-// TestTreeHash states 6.4 and holds treeHash to it: one entry per file, directory and link,
-// kind and content or target, a wrapper standing for its original, sorted by bytes and hashed.
+// TestTreeHash states 6.4 and holds treeHash to it. There is one entry per file, directory and
+// link, with its kind and its content or target, and a wrapper stands for its original. The
+// entries are sorted by bytes and hashed.
 func TestTreeHash(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "tree")
 	write(t, filepath.Join(root, "a"), []byte("A"))
@@ -113,10 +114,10 @@ func TestPathSpelling(t *testing.T) {
 	}
 }
 
-// TestListing holds the listing to the disk's answers: every walk the same, in the same order,
-// every original found where payloadPath finds it, and the ELF magic the tree hash notes as the
-// files' own first bytes; on a tree with originals, a stray, a .real/ that is a link and a
-// directory that cannot be read.
+// TestListing holds the listing to the disk's answers on a tree with originals, a stray, a .real/
+// that is a link and a directory that cannot be read. Every walk is the same, in the same order.
+// Every original is found where payloadPath finds it. The ELF magic the tree hash notes matches the
+// files' own first bytes.
 func TestListing(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "tree")
 	write(t, filepath.Join(root, "usr", "bin", "w"), []byte("launcher"))
@@ -170,9 +171,10 @@ func TestListing(t *testing.T) {
 	}
 }
 
-// TestHashFile holds a file hashed through the worker's buffer, a write at a time and each write
-// on several goroutines, to the BLAKE3-256 of its contents at once: sizes about a chunk, a buffer
-// and the 16 KB pieces a write is split into, and one of several buffers with a ragged end.
+// TestHashFile holds a file hashed through the worker's buffer, a write at a time and each write on
+// several goroutines, to the BLAKE3-256 of its contents at once. The sizes lie about a chunk, a
+// buffer and the 16 KB pieces a write is split into, and one spans several buffers with a ragged
+// end.
 func TestHashFile(t *testing.T) {
 	dir := t.TempDir()
 	buf := make([]byte, 1<<20)

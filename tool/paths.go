@@ -1,5 +1,5 @@
 // Virtual paths in an exclave's tree, resolved as a chroot would, and the prefixes the visibility
-// rule compares them with (DESIGN.md 6.1, 8.1); path spelling as Python's posixpath.
+// rule compares them with (DESIGN.md 6.1, 8.1). Paths are spelled as Python's posixpath spells them.
 
 package main
 
@@ -11,8 +11,9 @@ import (
 	"exclave/tool/format"
 )
 
-// The launcher's PATH_MAX, which its buffers for a path hold (src/common.h; test/tables_test.py
-// holds the two equal), and the links a walk follows before ELOOP, the kernel's MAXSYMLINKS.
+// pathMax is the launcher's PATH_MAX, which its buffers for a path hold (src/common.h).
+// test/tables_test.py holds the two equal. maxLinks is the kernel's MAXSYMLINKS, the links a walk
+// follows before ELOOP.
 const (
 	pathMax  = 4096
 	maxLinks = 40
@@ -45,14 +46,14 @@ func longest(v string, prefixes []string) int {
 	return best
 }
 
-// The own prefixes, the manifest's own records and rule 1's top-level names; and its hosts.
+// ownership is the prefixes the visibility rule compares a path with (8.1).
 type ownership struct {
 	own, host []string
 }
 
-// hostOwned reports whether the launcher resolves v on the host (8.1): under a volatile prefix, or
-// when the longest host record covering it is at least as long as the longest own prefix covering
-// it. A path covered by neither is the host's.
+// hostOwned reports whether the launcher resolves v on the host (8.1). It does under a volatile
+// prefix, and where the longest host record covering v is at least as long as the longest own
+// prefix covering it. A path covered by neither is the host's.
 func hostOwned(v string, o *ownership) bool {
 	return volatilePath(v) || longest(v, o.host) >= longest(v, o.own)
 }
@@ -73,9 +74,10 @@ func payloadPath(real string) string {
 
 func treePayload(root, vpath string) string { return payloadPath(treeReal(root, vpath)) }
 
-// treeResolve resolves every component of vpath inside the tree, its symlinks too; with
-// followLast, the last one's. Returns the canonical virtual path, or "" when a component is
-// missing or the links loop (the kernel's 40). links, when given, gains every link met on the way.
+// treeResolve resolves every component of vpath inside the tree, following its symlinks, the last
+// component's only with followLast. It returns the canonical virtual path, or "" when a component
+// is missing or the links loop (the kernel's 40). links, when given, gains every link met on the
+// way.
 func treeResolve(root, vpath string, followLast bool, links *[]string) string {
 	cur, rest, pos, hops := "", vpath, 0, 0
 	for {
@@ -132,11 +134,16 @@ func treeResolve(root, vpath string, followLast bool, links *[]string) string {
 	}
 }
 
-// treeRealDir is the directory d as the tree resolves it, as a chroot would, a component the tree
-// lacks taken as a directory to be made: where an identity file's copy goes, and where the
-// launcher looks for it (src/vis.c tree_real_of). A component that is a file, a loop, a link that
-// cannot be read, a path too long or a directory under a volatile one, which is the host's
-// whatever the tree holds there (8.1), has no place, and the second result says why.
+// treeRealDir is the directory d as the tree resolves it, as a chroot would. A component the tree
+// lacks is taken as a directory to be made. The result is where an identity file's copy goes and
+// where the launcher looks for it (src/vis.c tree_real_of). The directory has no place, and the
+// second result says why, when:
+//
+//   - a component on the way is a file;
+//   - the links on the way loop or cannot be read;
+//   - the path is too long;
+//   - it resolves under a volatile directory, which is the host's whatever the tree holds there
+//     (8.1).
 func treeRealDir(root, d string) (string, string) {
 	cur, rest, hops := "", d, 0
 	for {
@@ -215,9 +222,9 @@ func valuesOf(rs []format.Record, key string) []string {
 
 func dataPrefixes(ex string) []string { return valuesOf(manifestOf(ex), "data") }
 
-// ownedTop lists the tree's top-level entries the exclave owns by 8.1 rule 1: all but the empty
-// directories, and none that is a volatile directory, which is the host's whatever the tree ships
-// there (rule 3), as the launcher reads it.
+// ownedTop lists the tree's top-level entries the exclave owns by 8.1 rule 1, as the launcher reads
+// them: all but the empty directories. A volatile directory is never one, since it is the host's
+// whatever the tree ships there (rule 3).
 func ownedTop(ex string) []string {
 	root := pathJoin(ex, format.TreeDir)
 	e, err := listDir(root)
@@ -241,12 +248,16 @@ func ownedTop(ex string) []string {
 	return out
 }
 
-// The identity directories (8.1.5, 8.4), the host's by default as the identity files are: the two
-// trust directories and SSSD's state, where its lookup module finds the daemon (13 item 17). An own
-// record naming one exactly removes it, and the launcher drops one this host lacks, as the model
-// of it here does; an identity file this host lacks inside one it has is the exclave's.
+// identityDirs are the identity directories (8.1.5, 8.4), the host's by default as the identity
+// files are. They are the two trust directories and SSSD's state, where its lookup module finds
+// the daemon (13 item 17). An own record naming one exactly removes it. The launcher drops one this
+// host lacks, as the model of it here does. An identity file this host lacks inside one it has is
+// the exclave's.
 var identityDirs = []string{"/etc/ssl/certs", "/etc/pki/tls/certs", "/var/lib/sss"}
 
+// ownershipOf fills own with the manifest's own records, rule 1's top-level names and the identity
+// files this host lacks inside an identity directory it has. It fills host with the manifest's
+// host records and the identity directories this host has.
 func ownershipOf(ex string) *ownership {
 	m := manifestOf(ex)
 	o := &ownership{own: valuesOf(m, "own"), host: valuesOf(m, "host")}
