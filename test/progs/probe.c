@@ -56,13 +56,13 @@
 #include <stdint.h>
 
 #ifndef SYS_open
-#define SYS_open -1
+#define SYS_open (-1)
 #endif
 #ifndef SYS_creat
-#define SYS_creat -1
+#define SYS_creat (-1)
 #endif
 #ifndef SYS_memfd_create
-#define SYS_memfd_create -1
+#define SYS_memfd_create (-1)
 #endif
 
 struct arg {

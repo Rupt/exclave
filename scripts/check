@@ -176,12 +176,12 @@ if $c; then
     for f in test/*_test.c test/sanitize.c test/fuzz.c test/*_fuzz.c; do
         run recorded "$f" quiet .venv/bin/clang-tidy --quiet "$f" -- -std=gnu11 -DHOST_TEST
     done
-    # but for execstack.c, whose nested function clang does not compile; another architecture's code where its libc's
-    # headers are installed
+    # but for execstack.c, whose nested function clang does not compile; for each architecture whose libc's headers are
+    # installed, since the headers' numbers and types differ by architecture
     for target in x86_64 aarch64; do
         [ "$target" = "$(uname -m)" ] || [ -d "/usr/$target-linux-gnu/include" ] || continue
         for f in test/progs/*.c; do
-            if [ "$f" != test/progs/execstack.c ] && own "$f" "$target"; then
+            if [ "$f" != test/progs/execstack.c ]; then
                 run recorded "$f" quiet .venv/bin/clang-tidy --quiet "$f" -- --target="$target"-linux-gnu -std=gnu11 -pthread
             fi
         done
