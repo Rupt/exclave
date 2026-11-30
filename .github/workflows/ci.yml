@@ -1,22 +1,32 @@
-# The commit gate and the kernel matrix on GitHub's hosted runners (docs/DESIGN.md 17), run by
-# hand (workflow_dispatch: the Actions tab, or gh workflow run ci.yml -f matrix=true, false for
-# the gate alone; gh run watch ID --exit-status waits) and never at a push. The workflow only calls the
-# repository's scripts: scripts/install-uv for the pinned Python, scripts/install-go for the
-# pinned Go and scripts/inputs for the development inputs a job uses through cached package files,
-# the three in the one setup both jobs share (.github/actions/setup); then scripts/gate --full
-# and scripts/matrix. The suite's pruned fixture (docs/DESIGN.md 17) is kept in the cache by the
-# gate, which makes or refreshes it, and restored by the matrix, which carries it into its VMs; a
-# fixture made with other sources serves too, as it does on the reference machine. What
-# it adds is what the runner lacks and the reference machine has: packages, the KVM device
-# opened to the runner, the AppArmor sysctl that denies user namespaces on Ubuntu 24.04, and a
-# first compile by the runner's rustc, made before the gate, where no test's budget runs.
+# The commit gate and the kernel matrix on GitHub's hosted runners (docs/DESIGN.md 17). They run
+# by hand (workflow_dispatch), never at a push: from the Actions tab, or with
+# gh workflow run ci.yml -f matrix=true (false for the gate alone). gh run watch ID --exit-status
+# waits for a run.
 #
-# The gate runs on x86-64 and, natively, on aarch64, whose runner's kernel has 4 KB pages, as
+# The workflow only calls the repository's scripts:
+# - scripts/install-uv for the pinned Python, scripts/install-go for the pinned Go, and
+#   scripts/inputs for the development inputs a job uses, through cached package files, the three
+#   in the one setup both jobs share (.github/actions/setup);
+# - then scripts/gate --full and scripts/matrix.
+# The gate keeps the suite's pruned fixture (docs/DESIGN.md 17) in the cache, making or refreshing
+# it. The matrix restores it and carries it into its VMs. A fixture made with other sources serves
+# too, as it does on the reference machine.
+#
+# What the workflow adds is what the runner lacks and the reference machine has:
+# - packages;
+# - the KVM device, opened to the runner;
+# - the AppArmor sysctl that denies user namespaces on Ubuntu 24.04;
+# - a first compile by the runner's rustc, made before the gate, where no test's budget runs.
+#
+# The gate runs on x86-64 and, natively, on aarch64. The aarch64 runner's kernel has 4 KB pages, as
 # the emulated noble-arm64 row's has, so that row has no job here. The matrix's x86-64 rows run
-# under KVM, two VMs at a time. The 64 KB-page arm64 row has no job either: no hosted runner
-# boots such a kernel or offers KVM on aarch64, and under TCG the row took two hours, so it runs
-# from the reference machine when asked (scripts/matrix --only noble-arm64-64k). Each action is
-# pinned by commit, as uv is by checksum.
+# under KVM, two VMs at a time.
+#
+# The 64 KB-page arm64 row has no job either. No hosted runner boots such a kernel or offers KVM
+# on aarch64, and under TCG the row took two hours. It runs from the reference machine when asked
+# (scripts/matrix --only noble-arm64-64k).
+#
+# Each action is pinned by commit, as uv is by checksum.
 name: gate and matrix
 on:
   workflow_dispatch:
@@ -64,8 +74,9 @@ jobs:
           path: build/check
           key: check-${{ runner.arch }}-${{ hashFiles('src/**', 'test/*.c', 'test/*.h', 'test/progs/**', 'scripts/check', 'scripts/lib.sh', '.clang-tidy', 'uv.lock') }}
           restore-keys: check-${{ runner.arch }}-
-      # the Rust test's compile on a runner has outlasted the test's budget while its rustc
-      # --version answered at once; a compile here leaves the toolchain read, its time in the log
+      # The Rust test's compile on a runner has outlasted the test's budget while its
+      # rustc --version answered at once. A compile here leaves the toolchain read, its time in
+      # the log.
       - name: the runner's rustc, compiling once before a test's budget runs
         run: |
           rustc=$(command -v rustc || echo "$HOME/.cargo/bin/rustc")
@@ -90,7 +101,7 @@ jobs:
           if-no-files-found: ignore
   matrix:
     # scripts/matrix-due and scripts/release-publish find this job by its name's start, and the rows' step
-    # below by its name (scripts/lib.sh's CI_MATRIX_JOB and CI_MATRIX_STEP)
+    # below by its name (scripts/lib.sh's CI_MATRIX_JOB and CI_MATRIX_STEP).
     name: kernel matrix, the x86-64 rows
     needs: gate
     if: ${{ inputs.matrix }}
@@ -103,8 +114,8 @@ jobs:
           fetch-depth: 0
       - name: the pinned uv, for test/affected.py
         uses: ./.github/actions/uv
-      # the rows run only when the changes since the matrix last passed reach the VMs; the job passes
-      # either way, saying which
+      # The rows run only when the changes since the matrix last passed reach the VMs. The job
+      # passes either way, saying which.
       - name: whether the matrix is due
         id: due
         env:
@@ -144,8 +155,8 @@ jobs:
         with:
           save: "false"
       # Rocky's and CentOS 7's VMs spend most of a boot installing packages through their slow
-      # mirrors: each is kept once it passes, packages installed (scripts/matrix --prepare), and
-      # cached for the week, so that the row still meets its distribution's updates
+      # mirrors. Each is kept once it passes, packages installed (scripts/matrix --prepare), and
+      # cached for the week, so that the row still meets its distribution's updates.
       - name: the week, which names the prepared images in the cache
         if: steps.due.outputs.due == 'true'
         id: week

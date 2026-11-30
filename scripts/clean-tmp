@@ -1,7 +1,7 @@
 #!/bin/sh
 # scripts/clean-tmp: empty build/tmp, the TMPDIR every script sets (scripts/lib.sh). Unlike /tmp it outlives a
-# reboot, so what a killed run left there stays until this removes it. A run in progress keeps its files there too:
-# run it when none is.
+# reboot, so what a killed run left there stays until this removes it. A run in progress keeps its files there too,
+# so run this when none is.
 set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 tmp=$root/build/tmp

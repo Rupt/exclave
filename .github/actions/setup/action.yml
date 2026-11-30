@@ -1,5 +1,5 @@
 # What both jobs of the workflow set up (docs/DESIGN.md 17): the pinned uv with its Python and
-# tools, the pinned Go, and the development inputs, each by the repository's own script and
+# tools, the pinned Go, and the development inputs. Each comes by the repository's own script,
 # through a cache of what that script downloads. $INPUTS is the workflow's.
 name: setup
 description: the pinned uv and Go and the development inputs, through their caches
@@ -26,7 +26,7 @@ runs:
         path: |
           build/inputs/packages
           build/inputs/src
-        # the fetchers keep files by digest; a cache of the earlier layout, by URL, is not restored
+        # The fetchers keep files by digest. A cache of the earlier layout, by URL, is not restored.
         key: packages-by-digest-${{ hashFiles('scripts/inputs', 'fetch/**') }}
         restore-keys: packages-by-digest-
     - name: the development inputs

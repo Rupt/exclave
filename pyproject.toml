@@ -2,13 +2,14 @@
 name = "exclave-tests"
 version = "0"
 description = "The tests and checks of exclave, run on the pinned Python."
-# This file is the tests', not exclave's: the launcher is C (src/) and the
+# This file is the tests', not exclave's. The launcher is C (src/) and the
 # exclave command Go (tool/, unpack/, fetch/), both built by scripts/build,
-# and exclave's version is the file VERSION's. The Python here is the tests,
-# on the pinned Python .python-version names, which uv installs and every
-# script runs through (scripts/lib.sh). They use the standard library only, so
-# there is nothing to depend on and nothing to build; the dev tools below are
-# the checks'.
+# and exclave's version is the file VERSION's.
+#
+# The Python here is the tests, on the pinned Python .python-version names,
+# which uv installs and every script runs through (scripts/lib.sh). The tests
+# use the standard library only, so there is nothing to depend on and nothing
+# to build. The dev tools below are the checks'.
 requires-python = ">=3.15"
 dependencies = []
 
@@ -23,12 +24,12 @@ package = false
 dev = [
     "ruff>=0.17.2",
     "ty>=0.0.92",
-    # The shell scripts, the C and this file are code too. Each of these ships its
-    # binary in a wheel, so uv installs it like any other dependency rather
-    # than the machine having to provide it. shellcheck-py and taplo have no
-    # Linux aarch64 wheel in any version, so an aarch64 machine goes without
-    # them, and scripts/check says so: what they check is text, the same on
-    # every machine, and checked on x86-64.
+    # The shell scripts, the C and this file are code too. Each of these tools
+    # ships its binary in a wheel, so uv installs it like any other dependency
+    # and the machine need not provide it.
+    # shellcheck-py and taplo have no Linux aarch64 wheel in any version, so an
+    # aarch64 machine goes without them, and scripts/check says so. What they
+    # check is text, the same on every machine, and checked on x86-64.
     "shellcheck-py>=0.11.0; platform_machine == 'x86_64'",
     "shfmt-py>=3.12.0",
     "taplo>=0.9.3; platform_machine == 'x86_64'",
@@ -58,7 +59,7 @@ select = ["ALL"]
 preview = true
 ignore = [
     # Docstrings are checked when present, and required only of modules and
-    # packages: a short function whose name says what it does is worse for a
+    # packages. A short function whose name says what it does is worse for a
     # sentence repeating it.
     "undocumented-public-method",
     "undocumented-public-function",
@@ -66,11 +67,11 @@ ignore = [
     # Conflicts with the formatter, which owns string layout.
     "missing-trailing-comma",
     "single-line-implicit-string-concatenation",
-    # The licence is in LICENSE and in the launcher; a notice per file adds nothing.
+    # The licence is in LICENSE and in the launcher. A notice per file adds nothing.
     "missing-copyright-notice",
     # Many keyword-only arguments are allowed, and preferred to a flag object.
     "too-many-arguments",
-    # Kernel numbers, offsets and errnos are the subject here; a name for each
+    # Kernel numbers, offsets and errnos are the subject here. A name for each
     # would hide the number a reader checks against the kernel's headers.
     "magic-value-comparison",
     # Asserts narrow types and state invariants; none validates input, so
@@ -79,11 +80,11 @@ ignore = [
     # Command-line tools and test drivers: print is their output.
     "T20",
     # Paths here are strings in two namespaces, the exclave's virtual paths and
-    # the host's real ones, joined and compared as the kernel would; a Path would
+    # the host's real ones, joined and compared as the kernel would. A Path would
     # invite treating a virtual path as a file on this machine.
     "PTH",
-    # The tool's commands and the suite's tests are long, linear sequences of
-    # checks in the order of the design's rules; splitting one to satisfy a
+    # The test drivers and the suite's tests are long, linear sequences of
+    # checks in the order of the design's rules. Splitting one to satisfy a
     # count would scatter the rule it follows.
     "complex-structure",
     "too-many-branches",
@@ -96,9 +97,9 @@ ignore = [
     # As PTH above: a file read or written whole is a path string's, not a Path's.
     "read-whole-file",
     "write-whole-file",
-    # Importing subprocess is not a finding; each call is held where it matters.
+    # Importing subprocess is not a finding. Each call is held where it matters.
     "suspicious-subprocess-import",
-    # A suppression is `# noqa: CODE -- reason`, which scripts/check holds to its reason; the newer
+    # A suppression is `# noqa: CODE -- reason`, which scripts/check holds to its reason. The newer
     # spelling would change every one and none of what it suppresses.
     "noqa-comments",
 ]
@@ -113,7 +114,7 @@ ignore = [
     "start-process-with-partial-path",
 ]
 # The oracles and these tests ask the kernel about the host's /tmp, /var/tmp and /dev/shm,
-# which are the host's by rule (8.1): those paths are what they check.
+# which are the host's by rule (8.1). Those paths are what they check.
 "test/{oracle_syscalls,oracle_ns,regress_paths,regress_ownership}.py" = [
     "hardcoded-temp-file",
 ]
@@ -142,7 +143,7 @@ root = ["test"]
 include = ["test"]
 
 [tool.ty.analysis]
-# A `type: ignore` suppresses nothing: only `ty: ignore[<rule>]` does, so every
+# A `type: ignore` suppresses nothing. Only `ty: ignore[<rule>]` does, so every
 # suppression names what it hides.
 respect-type-ignore-comments = false
 
@@ -151,7 +152,7 @@ error-on-warning = true
 output-format = "concise"
 
 [tool.ty.rules]
-# The rules ty leaves off by default; every rule that warns is an error already
+# The rules ty leaves off by default. Every rule that warns is an error already
 # (error-on-warning).
 possibly-unresolved-reference = "error"
 division-by-zero = "error"
@@ -161,11 +162,16 @@ possibly-missing-import = "error"
 redundant-condition-strict = "error"
 # Every suppression names the rule it hides.
 blanket-ignore-comment = "error"
-# And the rest ty leaves off: a cast between unrelated types, a decorator that loses the function's
-# type, the old positional-parameter spelling, a sentinel misnamed, a generic without its argument,
-# a class built on a dynamic base, an assignment, return or yield the types do not prove, an
-# override without @override, and a truth test of a value that may be None, whose falsy values
-# the test then confuses with None.
+# And the rest ty leaves off:
+# - a cast between unrelated types;
+# - a decorator that loses the function's type;
+# - the old positional-parameter spelling;
+# - a sentinel misnamed;
+# - a generic without its argument;
+# - a class built on a dynamic base;
+# - an assignment, return or yield the types do not prove;
+# - an override without @override;
+# - a truth test of a value that may be None, whose falsy values the test then confuses with None.
 disjoint-cast = "error"
 dynamic-function-decorator-return = "error"
 invalid-legacy-positional-parameter = "error"

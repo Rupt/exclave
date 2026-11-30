@@ -1,6 +1,6 @@
 # The suite's pruned fixture (docs/DESIGN.md 17), kept in the cache under the sources it is made
-# from (test/suite.py's fixture_keys) and restored from the last run with the same sources or
-# another: the gate makes or refreshes it and saves it, the matrix restores it for its VMs.
+# from (test/suite.py's fixture_keys). It is restored from the last run with the same sources or
+# another. The gate makes or refreshes it and saves it. The matrix restores it for its VMs.
 name: fixtures
 description: the suite's pruned fixture, from the cache
 inputs:

@@ -1,29 +1,44 @@
 #!/bin/sh
-# scripts/inputs DIR [examples | NAME...] — the development inputs, remade from the network (DESIGN.md 17): the
-# exclaves the gate runs on and Docker's seccomp profile, from the distributions' package archives and GitHub alone,
-# and with the word examples the files the examples take too, some from their authors' own sites, which a
-# continuous-integration run has no business fetching. Given NAMEs, only those of the gate's inputs are made, each
-# named as its file is without .exclave or .json (gcc13, alpine, f42, clang, gcc13-arm64, sss, gdb, caches,
-# alpine-caches, docker-seccomp), so that a job makes no more than it uses. Nothing is kept anywhere but DIR, the fetchers'
-# caches included (DIR/packages), and DIR may be empty at any time: whatever is missing is fetched again, and an item
-# DIR already has is skipped, so a rerun costs nothing. Afterwards:
+# scripts/inputs DIR [examples | NAME...] — the development inputs, remade from the network (DESIGN.md 17).
+#
+# - By default: the exclaves the gate runs on and Docker's seccomp profile, from the distributions' package
+#   archives and GitHub alone.
+# - With the word examples: the files the examples take too, some from their authors' own sites, which a
+#   continuous-integration run has no business fetching.
+# - Given NAMEs: only those of the gate's inputs, so that a job makes no more than it uses. Each is named as its file
+#   is, without .exclave or .json: gcc13, alpine, f42, clang, gcc13-arm64, sss, gdb, caches, alpine-caches,
+#   docker-seccomp.
+#
+# Nothing is kept anywhere but DIR, the fetchers' caches included (DIR/packages). DIR may be emptied at any time:
+# whatever is missing is fetched again. An item DIR already has is skipped, so a rerun costs nothing. Afterwards:
 #   EXCLAVE_TEST_INPUTS=DIR scripts/gate DIR/gcc13.exclave
 #   EXCLAVE_TEST_INPUTS=DIR scripts/extra DIR/gcc13.exclave DIR/alpine.exclave DIR/f42.exclave DIR/clang.exclave
 #   EXCLAVE_TEST_INPUTS=DIR EXCLAVE_TEST_SRC=DIR/src EXCLAVE_TEST_SQLITE=DIR/src/sqlite3.c EXCLAVE_TEST_RPMS=DIR/el7 EXCLAVE_TEST_ARM64=DIR/gcc13-arm64.exclave scripts/examples DIR/realsoft.exclave
-# The package sets are the ones DESIGN.md measures (10.1, 12, 16.8): the noble gcc-13 and clang-18 closures,
-# the noble Essential set with libnss-sss for test/nss_test.py and with python3-minimal, GLib's tools, the MIME
-# database's generator, GNOME's schemas and the generators of the GIO module, gdk-pixbuf loader, icon, desktop
-# and font caches and graphviz, each with something to index, for test/caches_test.py, and Alpine 3.21's
-# likewise for it too,
-# Alpine 3.21's gcc, Fedora 42's gcc, the noble gcc, g++, make and python3 that test/realsoft.py builds with,
-# CentOS 7's glibc for the sysroot of 9, the noble arm64 gcc-13 closure, made into an exclave with the aarch64
-# launcher built here (10.1) for the emulated rows and for the gate on an aarch64 machine, the exclaves of
-# test/workloads.py (valgrind, poppler's pdftotext and a PDF for it, Rust with cargo, CMake with ninja, a Java
-# JDK, and the judging image of a Hutter Prize entry, clang-18 and lld-18 at the Ubuntu snapshot the entry's
-# install.sh pins, with the entry's source package), and the four projects of test/realsoft.py with the SQLite amalgamation of test/bench.py, and Docker's default seccomp profile
-# (moby/profiles, Apache-2.0), the version DESIGN.md 15.7 checked, for test/docker_profile.py; and the archives'
-# signing keys the fetchers check every index and package against (10), pinned here by hash. The tests themselves
-# touch no network.
+#
+# The package sets are the ones DESIGN.md measures (10.1, 12, 16.8):
+# - the noble gcc-13 and clang-18 closures;
+# - the noble gcc-13 closure with gdb, for the suite's gdb tests (13 item 1);
+# - the noble Essential set with libnss-sss, for test/nss_test.py;
+# - the noble Essential set with python3-minimal, GLib's tools, the MIME database's generator, GNOME's schemas and
+#   the generators of the GIO module, gdk-pixbuf loader, icon, desktop and font caches and graphviz, each with
+#   something to index, for test/caches_test.py, and Alpine 3.21's likewise;
+# - Alpine 3.21's gcc and Fedora 42's gcc;
+# - the noble gcc, g++, make and python3 that test/realsoft.py builds with;
+# - CentOS 7's glibc, for the sysroot of 9;
+# - the noble arm64 gcc-13 closure, made into an exclave with the aarch64 launcher built here (10.1), for the
+#   emulated rows and for the gate on an aarch64 machine;
+# - the exclaves of test/workloads.py: valgrind, poppler's pdftotext and a PDF for it, Rust with cargo, CMake with
+#   ninja, a Java JDK, and the judging image of a Hutter Prize entry (clang-18 and lld-18 at the Ubuntu snapshot the
+#   entry's install.sh pins, with the entry's source package);
+# - TeX Live's LaTeX base, with its recommended packages and fonts, its indexes and formats made by exclave caches
+#   (13 item 56);
+# - the four projects of test/realsoft.py, and the SQLite amalgamation of test/bench.py;
+# - Docker's default seccomp profile (moby/profiles, Apache-2.0), the version DESIGN.md 15.7 checked, for
+#   test/docker_profile.py;
+# - the rpm repositories' signing keys, which the fetchers check every index and package against (10), pinned by
+#   hash, Fedora's here and CentOS 7's in lib.sh (CENTOS7_KEY_B3). Ubuntu's and Alpine's keys are the fetchers' own
+#   (fetch/keys).
+# The tests themselves touch no network.
 # shellcheck disable=SC2329  # the items' functions run through item, which shellcheck does not follow
 set -u
 . "$(dirname -- "$0")/lib.sh"
@@ -56,10 +71,10 @@ wanted() {
 dir=$(mkdir -p "$dir" && cd "$dir" && pwd) || exit 2
 mkdir -p "$dir/log" "$dir/src" || exit 2
 fails=0
-# The items, a fetch and the exclave made from it or a file, run three at a time, each in the background with its
-# lines printed as it ends: a fetch, an unpack and a wrap are each mostly one core and a few hundred MB, so three at
-# once stay light beside the machine's other work. A failure leaves a file under DIR/log, counted when all are done,
-# since a background item's variables end with it. The signing keys come first, since the fetches read them.
+# The items, each a fetch and the exclave made from it or a file, run three at a time in the background, each
+# printing its lines as it ends. A fetch, an unpack and a wrap each take mostly one core and a few hundred MB, so
+# three at once stay light beside the machine's other work. A failure leaves a file under DIR/log, counted when all
+# are done, since a background item's variables end with it. The signing keys come first, since the fetches read them.
 rm -f "$dir"/log/.failed.*
 slots=$dir/log/.slots.$$
 { mkfifo "$slots" && exec 3<>"$slots" && rm -f "$slots"; } || exit 2
@@ -146,12 +161,12 @@ file() { # file URL NAME HASH: one file into DIR/src, verified by its BLAKE3-256
     fi
 }
 
-# Ubuntu's and Alpine's archive keys the fetchers carry (fetch/keys). An rpm repository's signing key, which
+# The fetchers carry Ubuntu's and Alpine's archive keys (fetch/keys). An rpm repository's signing key, which
 # they check every package against (10), is pinned here by its BLAKE3-256, so that the key is this file's and
-# not the network's
+# not the network's.
 file https://src.fedoraproject.org/rpms/fedora-repos/raw/f42/f/RPM-GPG-KEY-fedora-42-primary RPM-GPG-KEY-fedora-42-primary 70651cbc2e636a74c6c70a010b7b33f1fafb58922ee3756f29549e7e3195bc43
-# any Ubuntu mirror serves, every index being checked against the archive's key; archive.ubuntu.com has served the
-# reference machine at 13 kB/s
+# Any Ubuntu mirror serves, since every index is checked against the archive's key. archive.ubuntu.com has served
+# the reference machine at 13 kB/s.
 mirror=http://gb.archive.ubuntu.com/ubuntu
 # the gate's: its four exclaves, the arm64 gcc exclave, and Docker's default seccomp profile
 ! wanted gcc13 || item both gcc13 debs-gcc13 debs gcc-13 libc6-dev
@@ -159,7 +174,8 @@ mirror=http://gb.archive.ubuntu.com/ubuntu
 ! wanted f42 || item both f42 rpms-f42 rpms --keyring "$dir/src/RPM-GPG-KEY-fedora-42-primary" --repo https://archives.fedoraproject.org/pub/archive/fedora/linux/releases/42/Everything/x86_64/os --choose glibc-langpack=glibc-minimal-langpack gcc glibc-devel binutils make
 ! wanted clang || item both clang debs-clang debs clang-18 libc6-dev libgcc-13-dev libstdc++-13-dev binutils
 arm64() {
-    # the aarch64 launcher this machine builds: its own on aarch64, the cross-built one on x86-64 with the cross compiler
+    # the aarch64 launcher this machine builds: its own on aarch64, or the cross-built one on x86-64 with the cross
+    # compiler
     case $(uname -m) in
     aarch64) aarch64_launcher=$ROOT/build/launcher ;;
     *) aarch64_launcher=$ROOT/build/launcher-aarch64 ;;
@@ -172,9 +188,9 @@ arm64() {
         fi
 }
 ! wanted gcc13-arm64 || item arm64
-# the exclaves of the gate's tests of a host's directory service and of a tree's caches (13 items 17 and 48), whose
-# programs run on this machine, so made for its architecture: Ubuntu's Essential set with SSSD's lookup module, and
-# with Python and the generators exclave caches runs
+# The exclaves of the gate's tests of a host's directory service and of a tree's caches (13 items 17 and 48): Ubuntu's
+# Essential set with SSSD's lookup module, and with Python and the generators exclave caches runs. Their programs run
+# on this machine, so they are made for its architecture.
 case $(uname -m) in
 aarch64) here_debs="--arch arm64 --mirror http://ports.ubuntu.com/ubuntu-ports" ;;
 *) here_debs="" ;;

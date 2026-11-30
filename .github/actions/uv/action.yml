@@ -1,6 +1,6 @@
 # The pinned uv with its Python and tools (docs/DESIGN.md 17), by the repository's own script and
-# through a cache of what it downloads: the setup both jobs share takes it, and the matrix job
-# takes it alone first, to ask test/affected.py whether its rows are due.
+# through a cache of what it downloads. The setup both jobs share takes it. The matrix job takes it
+# alone first, to ask test/affected.py whether its rows are due.
 name: uv
 description: the pinned uv, its Python and the locked tools, through their cache
 runs:

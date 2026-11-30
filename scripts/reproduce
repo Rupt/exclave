@@ -1,13 +1,19 @@
 #!/bin/sh
 # scripts/reproduce EXCLAVE DIR — the launcher built inside EXCLAVE, a gcc exclave, from a copy of the sources under
-# DIR (docs/DESIGN.md 10.5): its compiler, its binutils and its shell, and nothing of the machine's, so that
-# DIR/build/launcher is the same bytes on any machine the exclave runs on; then, where this checkout has the pinned
-# Go (scripts/install-go), the command built here from that launcher, DIR/build/exclave, and DIR/build/exclave-fetch,
-# which the toolchain builds the same bytes anywhere from the same sources (lib.sh), and DIR/build/NOTICES, their
-# modules' licence texts. Prints the
-# BLAKE3-256 of each as b3sum does, by the command (exclave hash FILE): the one built here, or the checkout's where
-# there is no Go, as in the matrix's VMs, where the launcher's is printed alone. The commit is the checkout's, or the file COMMIT's in
-# a copy of the sources without one, as the matrix carries into its VMs. It runs no Python.
+# DIR (docs/DESIGN.md 10.5).
+#
+# The build uses the exclave's compiler, binutils and shell, and nothing of the machine's, so DIR/build/launcher is
+# the same bytes on any machine the exclave runs on. Where this checkout has the pinned Go (scripts/install-go), the
+# command is then built here from that launcher, as DIR/build/exclave, with DIR/build/exclave-fetch and
+# DIR/build/NOTICES, the licence texts of Go and of their modules. The toolchain builds the commands as the same
+# bytes anywhere from the same sources (lib.sh).
+#
+# It prints the BLAKE3-256 of the launcher and of each command as b3sum does, by the command (exclave hash FILE): the
+# one built here, or the checkout's where there is no Go. In the matrix's VMs, which have no Go, it prints the
+# launcher's alone.
+#
+# The commit is the checkout's, or the file COMMIT's in a copy of the sources without one, as the matrix carries into
+# its VMs. It runs no Python.
 set -eu
 . "$(dirname -- "$0")/lib.sh"
 [ $# -eq 2 ] || {
@@ -26,8 +32,8 @@ done
 commit=$(build_commit)
 rm -rf "$dir"
 mkdir -p "$dir/scripts"
-# the sources a build is made of; a copy without the command's packages and module, as the matrix carries into its
-# VMs, builds the launcher alone
+# The sources a build is made of. A copy without the command's packages and module, as the matrix carries into its
+# VMs, builds the launcher alone.
 for p in $REPRODUCED; do
     [ -e "$ROOT/$p" ] && cp -R "$ROOT/$p" "$dir/$p"
 done

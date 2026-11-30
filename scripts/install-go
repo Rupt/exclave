@@ -1,15 +1,15 @@
 #!/bin/sh
 # Install the pinned Go toolchain into .go/, verified against a checksum
-# committed here, and the modules go.sum pins into its cache. It builds the
-# exclave command (scripts/build), which is Go, as uv provides the Python the
-# tests run on: nothing the machine has installed decides how they
+# committed here, and the modules go.sum pins into its cache. The toolchain
+# builds the exclave command (scripts/build), which is Go, as uv provides the
+# Python the tests run on. Nothing the machine has installed decides how they
 # are built, and nothing after this script fetches a module.
 #
 # Portable across Linux: the official builds are statically linked, one per
 # architecture. Needs only curl or wget, tar, and sha256sum or shasum.
 #
-# Idempotent: does nothing when the pinned version is in place. --force
-# reinstalls.
+# Idempotent: with the pinned version in place it only fetches any module the
+# cache lacks. --force reinstalls.
 set -eu
 
 # The pinned release. To upgrade, change the version and both checksums, which
@@ -33,8 +33,8 @@ aarch64 | arm64) arch=arm64 sum=$GO_SHA256_AARCH64 ;;
     ;;
 esac
 
-# modules: the ones go.sum pins, into the module cache under .go/, the one time anything
-# fetches them (lib.sh turns the proxy off for every other run)
+# modules: the ones go.sum pins, into the module cache under .go/. This is the one place
+# anything fetches them: lib.sh turns the proxy off for every other run.
 modules() {
     GOPROXY=https://proxy.golang.org,direct "$GO" -C "$ROOT" mod download || {
         echo "the modules go.sum pins could not be fetched" >&2
@@ -62,8 +62,8 @@ trap "rm -rf '$work'" EXIT INT TERM
 echo "fetching $url"
 verified_download "$url" "$work/go.tar.gz" "$sum" || exit 1
 
-# The archive holds go/; into place through a temporary name, so a running go
-# is never half replaced. The caches beside it (lib.sh) are kept.
+# The archive holds go/. It goes into place through a temporary name, so a
+# running go is never half replaced. The caches beside it (lib.sh) are kept.
 tar -xzf "$work/go.tar.gz" -C "$work"
 mkdir -p "$GO_HOME"
 rm -rf "$GO_HOME/.go.new"

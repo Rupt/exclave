@@ -1,8 +1,8 @@
 #!/bin/sh
 # Install the pinned uv into .uv/, verified against a checksum committed here,
 # and have it install the pinned Python (.python-version) and the development
-# tools (uv.lock), all under .uv/ and .venv/, so nothing the machine has
-# installed decides how the project's Python runs.
+# tools (uv.lock), all under .uv/ and .venv/. Nothing the machine has
+# installed then decides how the project's Python runs.
 #
 # Portable across Linux: the uv builds pinned are astral's musl ones, which
 # are statically linked, so one build per architecture runs on every

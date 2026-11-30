@@ -1,15 +1,16 @@
 #!/bin/sh
 # scripts/example DIR — from a clean checkout to a program that runs on any glibc since 2.17, in one script
-# (README; DESIGN.md 9, 10). Everything it makes goes under DIR, and nothing anywhere else; a second run
+# (README; DESIGN.md 9, 10). Everything it makes goes under DIR, and nothing anywhere else. A second run
 # keeps the fetched files and fetches nothing. The steps, each a command you can run by hand:
 #   1. scripts/build builds the launcher.
-#   2. exclave-fetch debs downloads Ubuntu 24.04's gcc-13 closure; exclave unpack makes an unwrapped exclave from the files.
-#   3. exclave-fetch rpms downloads CentOS 7's glibc; unpacked into an exclave of its own, its tree is copied into the
-#      gcc exclave at /opt/sysroot-el7, and the manifest says `data "/opt/sysroot-el7"`: nothing there is wrapped,
-#      checked or executed. exclave wrap wraps the exclave, and a shortcut names its gcc.
-#   4. hello.c is compiled inside the exclave twice, plainly and against the sysroot, with EXCLAVE_LOG on; objdump shows
-#      which glibc symbol versions each output binds; the sysroot one runs on this host and inside the exclave.
-#   5. exclave prune keeps, in a copy of the exclave, what the compile touched; that copy compiles the program
+#   2. exclave-fetch debs downloads Ubuntu 24.04's gcc-13 closure, and exclave unpack makes an unwrapped exclave
+#      from the files.
+#   3. exclave-fetch rpms downloads CentOS 7's glibc, which is unpacked into an exclave of its own. Its tree is
+#      copied into the gcc exclave at /opt/sysroot-el7, and the manifest says `data "/opt/sysroot-el7"`, so nothing
+#      there is wrapped, checked or executed. exclave wrap wraps the exclave, and a shortcut names its gcc.
+#   4. hello.c is compiled inside the exclave twice, plainly and against the sysroot, with EXCLAVE_LOG on. objdump
+#      shows which glibc symbol versions each output binds. The sysroot one runs on this host and inside the exclave.
+#   5. exclave prune keeps, in a copy of the exclave, what the compile touched. That copy compiles the program
 #      again, and exclave check reads the new log: the exclave you would ship, and the check you would run on it.
 set -eu
 . "$(dirname -- "$0")/lib.sh"
@@ -41,8 +42,8 @@ sysroot=--sysroot=/opt/sysroot-el7 sysroot_b=-B/opt/sysroot-el7/usr/lib64/ # hea
 echo "== 1. the launcher"
 run "$here/scripts/build"
 
-# the archives' signing keys, which every index and package is checked against (10.1): Ubuntu's the fetcher
-# carries, CentOS 7's is fetched once and checked against the hash scripts/inputs pins
+# The archives' signing keys, which every index and package is checked against (10.1). The fetcher carries
+# Ubuntu's. CentOS 7's is fetched once and checked against the hash lib.sh pins.
 centos=$dir/$CENTOS7_KEY
 [ -e "$centos" ] || {
     download "$CENTOS7_REPO/$CENTOS7_KEY" "$centos" || exit 1

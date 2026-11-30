@@ -2,27 +2,38 @@
 # scripts/gate [--full] [--since REV] [--jobs N] EXCLAVE — the commit gate (DESIGN.md 17), run on the change at hand.
 #
 # It is the one gate, and it is fast: every step is a test that fails on a case with the answer expected, in
-# seconds. It builds the launchers and the command first (scripts/build), which takes no time when they are up to date. Then by
-# default it runs the steps the changed paths can affect: the uncommitted changes, or, in a clean tree, the last
-# commit; --since REV takes the commits after REV too, so that a series is gated once. test/affected.py derives
-# the steps from what each step runs, through the drivers' imports and the paths they name: a launcher source or
-# its build runs everything; the tool, a test or a helper runs the steps that use it; documents, scripts and
-# settings run the code checks alone; a path nothing names runs everything. --full runs every step, whatever
-# changed.
+# seconds.
 #
-# The steps: the code checks (scripts/check), the unit tests under ASan and UBSan, the stack budget, the
-# command's Go unit tests and fuzz seeds (go test), unpack's tests on hostile package files (test/unpack_test.py), the
-# fetchers' signature checks (test/fetch_test.py), and on the exclave given the suite, the resolution oracle, the
-# namespace oracle, the syscall probe and, when EXCLAVE_TEST_INPUTS names the directory scripts/inputs filled, the
-# Docker profile run on its src/docker-seccomp.json, a user from SSSD looked up in its sss.exclave
-# (test/nss_test.py), exclave caches on its caches.exclave and alpine-caches.exclave (test/caches_test.py) and the
-# suite's gdb tests on its gdb.exclave.
+# It builds the launchers and the command first (scripts/build), which takes no time when they are up to date. By
+# default it then runs the steps the changed paths can affect: those of the uncommitted changes or, in a clean tree,
+# of the last commit. --since REV takes the commits after REV too, so that a series is gated once. --full runs every
+# step, whatever changed.
+#
+# test/affected.py derives the steps from what each step runs, through the drivers' imports and the paths they name:
+# - a launcher source or its build runs everything;
+# - the tool, a test or a helper runs the steps that use it;
+# - documents, scripts and settings run the code checks alone;
+# - a path nothing names runs everything.
+#
+# The steps:
+# - the code checks (scripts/check);
+# - the unit tests under ASan and UBSan;
+# - the stack budget;
+# - the command's Go unit tests and fuzz seeds (go test);
+# - unpack's tests on hostile package files (test/unpack_test.py);
+# - the fetchers' signature checks (test/fetch_test.py);
+# - on the exclave given, the suite, the resolution oracle, the namespace oracle and the syscall probe;
+# - when EXCLAVE_TEST_INPUTS names the directory scripts/inputs filled, the Docker profile run on its
+#   src/docker-seccomp.json, a user from SSSD looked up in its sss.exclave (test/nss_test.py), exclave caches on its
+#   caches.exclave and alpine-caches.exclave (test/caches_test.py), and the suite's gdb tests on its gdb.exclave.
 # No step touches the network. Everything slower or broader is scripts/extra's and scripts/matrix's, run when the
-# user asks. The steps run two at a time, or N with --jobs, so that the machine
-# stays usable meanwhile; every driver runs build/launcher on a copy of its own (the suite wraps one from the
-# exclave's tree, the oracles keep test/tree.py's kept_worlds, the others take its fresh_exclave), so the exclave
-# given is never run as it is nor written. One line per step with its time, SKIP for a step that could not run
-# here; logs under build/gate/.
+# user asks.
+#
+# The steps run two at a time, or N with --jobs, so that the machine stays usable meanwhile. Every driver runs
+# build/launcher on a copy of its own: the suite wraps one from the exclave's tree, the oracles keep test/tree.py's
+# kept_worlds, and the others take its fresh_exclave. The exclave given is never run as it is nor written.
+#
+# One line per step with its time, SKIP for a step that could not run here; logs under build/gate/.
 # Exit status: the number of failed steps.
 set -u
 . "$(dirname -- "$0")/lib.sh"
@@ -56,10 +67,11 @@ rm -rf "$out" && mkdir -p "$out" || exit 2
 start=$(date +%s)
 
 # shellcheck disable=SC2329  # run through step, by name
-# the launcher's unit tests (lib.sh's unit_tests: the parser, the filter, the scratch pool, the cache's lock, the
-# CPU check and the #! rules), just built for the host under the sanitisers, one after the other (a build never
-# loads the machine with more than one compiler), then run; the command's grammar and readers on hostile files,
-# through build/exclave; the tables the parts share and the gate's own choice of steps
+# The launcher's unit tests (lib.sh's unit_tests: the parser, the filter, the scratch pool, the cache's lock, the
+# CPU check and the #! rules), built for the host under the sanitisers, then run. They build one after the other,
+# since a build never loads the machine with more than one compiler. Then the command's grammar and readers on
+# hostile files, through build/exclave, and the checks of the tables the parts share and of the gate's own choice
+# of steps.
 unit() {
     # shellcheck disable=SC2086  # the sources, one word each
     unit_tests | while read -r name sources; do
@@ -149,7 +161,8 @@ if has caches; then # the caches only a tree's own programs make, made inside by
             ${alpine_caches:+--exclave "$alpine_caches"} --work "$out/caches"
     else step caches cannot_run "EXCLAVE_TEST_INPUTS is not set; the caches test cannot run here"; fi
 fi
-if has gdb; then # gdb inside an exclave (13 item 1), on the inputs' gdb.exclave, since the gate's gcc exclave carries no gdb
+# gdb inside an exclave (13 item 1), on the inputs' gdb.exclave, since the gate's gcc exclave has no gdb
+if has gdb; then
     if [ -n "${EXCLAVE_TEST_INPUTS:-}" ] && [ -d "$EXCLAVE_TEST_INPUTS/gdb.exclave" ]; then
         step gdb py "$here/run.py" --exclave "$EXCLAVE_TEST_INPUTS/gdb.exclave" --work "$out/w-gdb" -k gdb
     else step gdb cannot_run "EXCLAVE_TEST_INPUTS is not set or holds no gdb.exclave; the gdb tests cannot run here"; fi

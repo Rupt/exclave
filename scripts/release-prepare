@@ -1,12 +1,16 @@
 #!/bin/sh
-# scripts/release-prepare N — the first half of release N (docs/RELEASE.md), everything on this machine: the commit
-# that sets VERSION to N, on top of main as origin has it and not pushed; the gate, every step of it, with nothing
-# failed and nothing skipped; and the release's files, made by scripts/release in build/release-vN and checked.
+# scripts/release-prepare N — the first half of release N (docs/RELEASE.md), everything on this machine:
+# - the commit that sets VERSION to N, on top of main as origin has it, not pushed;
+# - the gate, every step of it, with nothing failed and nothing skipped;
+# - the release's files, made by scripts/release in build/release-vN and checked.
 # scripts/extra is not run: what it finds becomes a test in the gate, and a release waits on nothing the gate would
-# not. Where VERSION is N already, from a run before, it is kept, so a failure is met by a fix in a commit of its own
-# and this run again, pushed or not. The inputs are EXCLAVE_TEST_INPUTS's, build/inputs when it is not set, as
-# scripts/inputs makes them; logs go under build/release-prepare/. scripts/release-publish N then publishes what this
-# made.
+# not.
+#
+# Where VERSION is N already, from a run before, it is kept. A failure is then met by a fix in a commit of its own
+# and this run again, pushed or not.
+#
+# The inputs are EXCLAVE_TEST_INPUTS's, or build/inputs when it is not set, as scripts/inputs makes them. Logs go
+# under build/release-prepare/. scripts/release-publish N then publishes what this made.
 set -eu
 . "$(dirname -- "$0")/lib.sh"
 [ $# -eq 1 ] || {
@@ -41,8 +45,8 @@ else
 fi
 logs=$ROOT/build/release-prepare
 rm -rf "$logs" && mkdir -p "$logs"
-# the gate passes when the counts its summary records (scripts/steps.sh) are nothing failed and nothing skipped, since a
-# skipped step is a check that did not run
+# The gate passes when the counts its summary records (scripts/steps.sh) are nothing failed and nothing skipped,
+# since a skipped step is a check that did not run.
 echo "release-prepare: the gate"
 EXCLAVE_TEST_INPUTS=$inputs "$ROOT/scripts/gate" --full "$inputs/gcc13.exclave" >"$logs/gate.log" 2>&1 || :
 [ "$(cat "$ROOT/build/gate/summary" 2>/dev/null)" = "0 0" ] || {

@@ -1,7 +1,8 @@
-# clang-tidy for the test programs, run by scripts/check on the host's architecture.
+# clang-tidy for the test programs, run by scripts/check for each architecture whose libc's headers
+# are installed.
 #
-# The programs do on purpose what a program should not, vfork, chroot without a chdir, memory both
-# writable and executable, system(): each is excepted where it is done, NOLINT(check) with its
+# The programs do on purpose what a program should not: vfork, chroot without a chdir, memory both
+# writable and executable, system(). Each is excepted where it is done, by NOLINT(check) with its
 # reason. A check is off here only where the programs' design is what it flags, with the reason.
 InheritParentConfig: false
 Checks:
@@ -17,7 +18,7 @@ Checks:
   - -bugprone-reserved-identifier
   # C11's _s functions are not glibc's.
   - -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
-  # `!strcmp(a, b)` is how the programs compare strings, and memcpy takes a vector of pointers as C
+  # `!strcmp(a, b)` is how the programs compare strings. memcpy takes a vector of pointers as C
   # takes any pointer, as void *.
   - -bugprone-suspicious-string-compare
   - -bugprone-multi-level-implicit-pointer-conversion
@@ -25,7 +26,7 @@ Checks:
   # what the program is run to open.
   - -bugprone-unchecked-string-to-number-conversion
   - -clang-analyzer-optin.taint.*
-  # A call's failure is part of the answer a program prints: a descriptor that failed to open makes
+  # A call's failure is part of the answer a program prints. A descriptor that failed to open makes
   # the next call fail as it would under the kernel, and the line shows it.
   - -clang-analyzer-unix.StdCLibraryFunctions
 WarningsAsErrors: "*"

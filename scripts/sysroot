@@ -1,5 +1,6 @@
 #!/bin/sh
-# scripts/sysroot: a glibc sysroot as a data directory, its output run inside and out (docs/DESIGN.md 9), run by the pinned Python (scripts/lib.sh).
+# scripts/sysroot: a glibc sysroot as a data directory, its output run inside and out (docs/DESIGN.md 9), run by the
+# pinned Python (scripts/lib.sh).
 set -eu
 . "$(dirname -- "$0")/lib.sh"
 py_exec "$ROOT/test/sysroot.py" "$@"

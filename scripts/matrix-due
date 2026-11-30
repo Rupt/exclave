@@ -1,10 +1,12 @@
 #!/bin/sh
-# scripts/matrix-due [COMMIT] — whether the kernel matrix is due for COMMIT (HEAD by default): it is not when the
+# scripts/matrix-due [COMMIT] — whether the kernel matrix is due for COMMIT (HEAD by default). It is not due when the
 # newest commit on which the workflow's matrix ran and passed is COMMIT or an ancestor of it, and the changes since
-# reach no VM, as test/affected.py tells them; it is otherwise. Prints one line, "due: WHY" or "not due: WHY", and
-# exits 0 when due, 1 when not, 2 when it cannot tell. The workflow's matrix job asks it first and runs the rows only
-# when due, so that a change no kernel answers differently boots no VM (docs/DESIGN.md 17); it needs gh, with a
-# token that reads the repository's workflow runs, and the history back to that commit.
+# reach no VM, as test/affected.py tells them. Otherwise it is due.
+#
+# Prints one line, "due: WHY" or "not due: WHY", and exits 0 when due, 1 when not, 2 when it cannot tell. The
+# workflow's matrix job asks it first and runs the rows only when due, so that a change no kernel answers differently
+# boots no VM (docs/DESIGN.md 17). It needs gh, with a token that reads the repository's workflow runs, and the
+# history back to that commit.
 set -u
 . "$(dirname -- "$0")/lib.sh"
 commit=$(git -C "$ROOT" rev-parse "${1:-HEAD}") || exit 2
@@ -12,7 +14,7 @@ command -v gh >/dev/null || {
     echo "matrix-due: no gh here, which reads the workflow's runs" >&2
     exit 2
 }
-# the runs that passed, told by their conclusion here: GitHub's own --status filter has left passed runs out
+# the runs that passed, told by their conclusion here, since GitHub's own --status filter has left passed runs out
 runs=$(gh run list --workflow "$CI_WORKFLOW" --branch main --limit 50 --json databaseId,headSha,conclusion \
     --jq '.[] | select(.conclusion == "success") | "\(.databaseId) \(.headSha)"') || exit 2
 base=''

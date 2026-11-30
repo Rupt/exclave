@@ -1,4 +1,4 @@
-# clang-format for the launcher, the unit tests and the test programs; scripts/check holds the C to it.
+# clang-format for the launcher, the unit tests and the test programs. scripts/check holds the C to it.
 #
 # One statement to a line, with a short if, loop or function body kept on its line. Comments are
 # left as written: a trailing comment where its author put it, a long one unwrapped.

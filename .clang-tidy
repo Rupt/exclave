@@ -1,6 +1,6 @@
 # clang-tidy for the launcher and the unit tests, run by scripts/check on both architectures.
 #
-# The families are on whole; a check is off below only where the launcher's design is what it
+# The families are on whole. A check is off below only where the launcher's design is what it
 # flags, each with the reason. A finding that is right in principle but wrong at one site takes
 # NOLINT(check) there, with its reason on the line.
 Checks:
@@ -12,9 +12,12 @@ Checks:
   - performance-*
   - portability-*
   - readability-*
-  # the checks of other families that apply to C: a descriptor opened without O_CLOEXEC, a goto, a
-  # do-while, a global initialised from another file's, a function-like macro a function would do,
-  # and a TODO without its owner
+  # The checks of other families that apply to C:
+  # - a descriptor opened without O_CLOEXEC;
+  # - a goto, and a do-while;
+  # - a global initialised from another file's;
+  # - a function-like macro a function would do;
+  # - a TODO without its owner.
   - android-cloexec-*
   - cppcoreguidelines-avoid-goto
   - cppcoreguidelines-avoid-do-while
@@ -32,16 +35,16 @@ Checks:
   - -readability-use-concise-preprocessor-directives
   # memmove and friends are the launcher's own (str.c); C11's _s functions do not exist here.
   - -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
-  # Names: __sc6 and the kernel's own spellings are reserved identifiers by design; the kernel's
-  # register and syscall names are short.
+  # Names: __sc6 and the kernel's own spellings are reserved identifiers by design, and the
+  # kernel's register and syscall names are short.
   - -bugprone-reserved-identifier
   - -cert-dcl37-c
   - -cert-dcl51-cpp
   - -readability-identifier-length
   # Flags are ints or'd together, as the kernel's headers define them.
   - -bugprone-signed-bitwise
-  # Most of the launcher's numbers are the kernel's ABI (offsets, limits, page sizes), named where they recur;
-  # a check that asked for a name for each would name what is read once beside its citation.
+  # Most of the launcher's numbers are the kernel's ABI (offsets, limits, page sizes), named where they
+  # recur. A check that asked for a name for each would name what is read once beside its citation.
   - -readability-magic-numbers
   # Style the code holds to on purpose: `if ((r = f()) < 0) return r;`, braces where they help,
   # several declarations on a line, parameters in the kernel's order.
@@ -50,20 +53,24 @@ Checks:
   - -readability-isolate-declaration
   - -bugprone-easily-swappable-parameters
   - -readability-math-missing-parentheses
-  # Conditions chained in the order the kernel checks them read as a table; a short body stays on its
-  # line beside a braced one; and clang-format lays a list out by whether it ends in a comma.
+  # Conditions chained in the order the kernel checks them read as a table. A short body stays on its
+  # line beside a braced one. clang-format lays a list out by whether it ends in a comma.
   - -readability-avoid-nested-conditional-operator
   - -readability-inconsistent-ifelse-braces
   - -readability-trailing-comma
-  # The handler is one dispatch over the syscalls it traps; its size is the syscall table's.
+  # The handler is one dispatch over the syscalls it traps. Its size is the syscall table's.
   - -readability-function-cognitive-complexity
   - -readability-function-size
-  # Recursion is test/stackcheck.py's to judge: it allows exec_target's alone, bounded, and counts its frames.
+  # Recursion is test/stackcheck.py's to judge. It allows exec_target's alone, bounded, and counts its
+  # frames.
   - -misc-no-recursion
 WarningsAsErrors: "*"
 HeaderFilterRegex: "src/.*"
-# clang's warnings that gcc's flags (scripts/lib.sh) miss or have no counterpart for: a function that cannot
-# return unmarked, a sign changed in an arithmetic result, alloca, and a variable read on a path that leaves it unset
+# clang's warnings that gcc's flags (scripts/lib.sh) miss or have no counterpart for:
+# - a function that cannot return, left unmarked;
+# - a sign changed in an arithmetic result;
+# - alloca;
+# - a variable read on a path that leaves it unset.
 ExtraArgs:
   - -Wmissing-noreturn
   - -Wsign-conversion

@@ -2,40 +2,45 @@
 # scripts/build — the launchers, from src/ (DESIGN.md 7.1), and the exclave
 # command, from tool/ (10).
 #
-# The launcher is a freestanding ET_DYN object with no PT_INTERP: it runs as a
+# The launcher is a freestanding ET_DYN object with no PT_INTERP. It runs as a
 # program (a wrapper, 6.1) and loads programs itself (7.3). For the machine's
-# own architecture it makes, under build/:
+# own architecture the script makes, under build/:
 #
-#   launcher        what every wrapper is a link to, stripped; launcher.debug
+#   launcher        what every wrapper is a link to, stripped. launcher.debug
 #                   keeps the symbols, and launcher.debug-*.ci the call graph
-#                   and frames test/stackcheck.py reads
+#                   and frames test/stackcheck.py reads.
 #   launcher-old    the same sources under another filter version, 1, for
 #                   the regression of 17 item 4: launchers of different
-#                   versions refuse to nest, either way round
+#                   versions refuse to nest, either way round.
 #   launcher-debug  with gcc's undefined-behaviour checks, each a trap
 #                   instruction, since the launcher links no runtime to report
-#                   one: a failed check kills the program with SIGILL, which
-#                   gdb places from launcher-debug.debug. The gate runs the
-#                   suite on it.
-#   exclave         the exclave command (10.5): Go, built by the pinned
-#                   toolchain in .go/ (scripts/install-go, lib.sh's go_build),
-#                   one static stripped file that carries this architecture's
-#                   launcher, copied to tool/launcher-ARCH for the build to
-#                   embed, and the README every exclave gets, with unpack and
-#                   the fetchers as its subcommands (10.1); so it is built after
-#                   the launcher. Where there is no toolchain, as inside an
-#                   exclave under scripts/reproduce, a line says so and the
-#                   launchers alone are built.
-#   NOTICES         the licence texts of the Go modules the command links
-#                   (lib.sh's go_notices), which a release ships beside it.
+#                   one. A failed check kills the program with SIGILL, which
+#                   gdb places from launcher-debug.debug. scripts/extra runs
+#                   the suite on it.
+#   exclave         the exclave command (10.5), in Go, built by the pinned
+#                   toolchain in .go/ (scripts/install-go, lib.sh's go_build).
+#                   It is one static stripped file, with unpack and the
+#                   fetchers as its subcommands (10.1). It carries the README
+#                   every exclave gets and this architecture's launcher,
+#                   copied to tool/launcher-ARCH for the build to embed, so it
+#                   is built after the launcher.
+#   exclave-fetch   the fetchers as a program of their own, built the same way.
+#   NOTICES         the licence texts of Go and of the Go modules the commands
+#                   link (lib.sh's go_notices), which a release ships beside
+#                   them.
 #
-# and, on x86-64 with the cross compiler, launcher-aarch64,
-# launcher-old-aarch64 and exclave-aarch64, which the matrix carries into its
-# arm64 VM. Nothing is built when every output is there and no source, LICENSE,
-# this script or lib.sh is newer than the last build; a line for each one
-# built. The builds run one after the other, as every build here does, so that
-# building never loads the machine with more than one compiler (the laptop is
-# in use beside it).
+# Where there is no Go toolchain, as inside an exclave under
+# scripts/reproduce, a line says so and the launchers alone are built.
+#
+# On x86-64 with the cross compiler, it also makes launcher-aarch64,
+# launcher-old-aarch64, exclave-aarch64 and exclave-fetch-aarch64, which the
+# matrix carries into its arm64 VM.
+#
+# Nothing is built when every output is there, the version is the last
+# build's, and no source, LICENSE, this script or lib.sh is newer than the last
+# build. A line names each output built. The builds run one after the other,
+# as every build here does, so that building never loads the machine with more
+# than one compiler (the laptop is in use beside it).
 set -u
 . "$(dirname -- "$0")/lib.sh"
 cd "$ROOT" || exit 2
@@ -65,17 +70,20 @@ if $fresh && [ -z "$(find src $gosources LICENSE scripts/build scripts/lib.sh -n
     exit 0
 fi
 
-# launcher ARCH OUT ARGS...: OUT.debug from every source, then OUT stripped
-# for shipping. The strip keeps .debug_gdb_scripts, the script gdb auto-loads
-# (7.6), .dynsym, the six names it reads, and .exclave.license, the licence's
-# text, which goes with every copy of the launcher.
+# launcher ARCH OUT ARGS...: builds OUT.debug from every source, then OUT
+# stripped for shipping. The strip keeps:
+# - .debug_gdb_scripts, the script gdb auto-loads (7.6);
+# - .dynsym, the six names that script reads;
+# - .exclave.license, the licence's text, which goes with every copy of the
+#   launcher;
+# - .exclave.version, the version the build names itself by.
 launcher() {
     arch=$1 out=$2
     shift 2
     tools=
     [ "$arch" = "$native" ] || tools=$arch-linux-gnu-
-    # plain RELA relocations, the only kind reloc_self reads; aarch64's linker
-    # does not know the option and warns that it ignores it
+    # Plain RELA relocations, the only kind reloc_self reads. aarch64's linker
+    # does not know the option and warns that it ignores it.
     [ "$arch" = aarch64 ] || set -- "$@" -Wl,-z,nopack-relative-relocs
     launcher_cc "$arch" "$@" "-DEXCLAVE_VERSION=\"$version\"" -shared -Wl,-e,_start -Wl,--no-relax -Wl,-z,noexecstack -Wl,-z,norelro \
         -Wl,-Bsymbolic -Wl,--build-id=none -o "$out.debug" src/*.c || return 1
@@ -96,9 +104,9 @@ launcher() {
         echo "build: $out lost its note: the launcher carries exclave (7.4.5)" >&2
         return 1
     fi
-    # the syscall page's block (7.4.2): text, as large and as aligned as the
+    # The syscall page's block (7.4.2) is text, as large and as aligned as the
     # architecture's largest page, so that the kernel's page the launcher
-    # moves holds nothing else
+    # moves holds nothing else.
     page=$("${tools}readelf" -S -W "$out" | sed -n 's/^ *\[ *[0-9]*\] *\.exclave\.page  *//p' | tr -s ' ')
     case $arch in
     aarch64) block='PROGBITS [0-9a-f]*0000 [0-9a-f]* 010000 00 AX 0 0 65536' ;;

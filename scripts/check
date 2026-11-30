@@ -1,17 +1,20 @@
 #!/bin/sh
 # The code checks: format, lint and type checks for the Python, the Go, the C,
-# the shell scripts and the TOML, every tool from uv.lock (pyproject.toml's dev
-# group) or go.mod's tool directives but gcc, the machine's, which builds the
-# launcher and is asked for its warnings. scripts/gate runs this as a step.
+# the shell scripts and the TOML. Every tool comes from uv.lock
+# (pyproject.toml's dev group) or go.mod's tool directives, but gcc. gcc, the
+# machine's own, builds the launcher and is asked for its warnings.
+# scripts/gate runs this as a step.
 #
 #   scripts/check [PATH...]        report; exit non-zero on any finding
 #   scripts/check --fix [PATH...]  let ruff and the formatters write their corrections
 #
 # Every check runs, whatever an earlier one found. A pass says nothing: each
-# tool is asked for its quietest form. Given the changed PATHs, as the gate
-# gives them, the C's and the Go's checks run only where a path reaches them
-# (a source, a header, the flags or a tool's settings); the Python's, the
-# shell's and the TOML's, which take seconds, and the figures always run.
+# tool is asked for its quietest form.
+#
+# Given the changed PATHs, as the gate gives them, the C's and the Go's checks
+# run only where a path reaches them (a source, a header, the flags or a tool's
+# settings). The Python's, the shell's and the TOML's checks, which take
+# seconds, and the figures always run.
 set -u
 
 . "$(dirname -- "$0")/lib.sh"
@@ -19,7 +22,7 @@ cd "$ROOT" || exit 2
 
 fix=false
 [ "${1-}" = --fix ] && fix=true && shift
-# reaches PATTERN...: no PATH was given, or one matches a PATTERN (a case pattern)
+# reaches PATTERN...: true if no PATH was given, or if one matches a PATTERN (a case pattern)
 reaches() {
     [ -z "$paths" ] && return 0
     for p in $paths; do
@@ -74,7 +77,7 @@ else
     ! $c || run "$UV" run --quiet clang-format --dry-run --Werror src/*.[ch] test/*.c test/progs/*.c
     if [ -x .venv/bin/taplo ]; then run env RUST_LOG=warn "$UV" run --quiet taplo fmt --check --diff pyproject.toml; fi
 fi
-# on an aarch64 machine neither is installed (pyproject.toml): the shell and the TOML are checked on x86-64
+# On an aarch64 machine neither is installed (pyproject.toml). The shell and the TOML are checked on x86-64.
 [ -x .venv/bin/taplo ] || echo "check: no taplo for $(uname -m); pyproject.toml's format unchecked here"
 if [ -x .venv/bin/shellcheck ]; then
     run "$UV" run --quiet shellcheck --severity=style --shell=sh --enable=add-default-case,avoid-nullary-conditions,deprecate-which,quote-safe-variables,useless-use-of-cat \
@@ -84,22 +87,25 @@ else
 fi
 run "$UV" run --quiet ty check --quiet
 
-# The C, formatted above (.clang-format), checked a process to a file. First
-# gcc's warnings as errors and its analyser, nothing kept: the launcher's
-# sources for each architecture there is a compiler for, and the unit tests'
-# for the host (lib.sh's flags). Then
-# clang-tidy (.clang-tidy) on the launcher and on the unit tests, and on the test programs
-# (test/progs/.clang-tidy). The
-# warnings are asked for every source on every architecture, since the
-# headers' types and numbers differ by architecture; the analyser's and
-# clang-tidy's paths on aarch64 only for a source that holds aarch64's own
-# code, since elsewhere they are x86-64's paths again. A file's output is
-# shown only for a finding, since clang counts aloud the warnings it suppressed.
+# The C, formatted above (.clang-format), each file checked in a process of
+# its own:
+# - first gcc's warnings as errors and its analyser, nothing kept, on the
+#   launcher's sources for each architecture there is a compiler for and on
+#   the unit tests' for the host (lib.sh's flags);
+# - then clang-tidy (.clang-tidy) on the launcher and the unit tests, and on
+#   the test programs (test/progs/.clang-tidy).
+# The warnings are asked for every source on every architecture, since the
+# headers' types and numbers differ by architecture. The analyser and
+# clang-tidy run on aarch64 only for a source that holds aarch64's own code,
+# since elsewhere they would follow x86-64's paths again. A file's output
+# shows only for a finding, since clang counts aloud the warnings it
+# suppressed.
+#
 # Each check that passes is recorded under build/check/ by a key of all it
 # reads: the file, every header, the flags lib.sh gives, this script, the
 # tools' settings and versions, and the check's own command. A check whose key
-# is recorded has passed on these very inputs and is not run again, so a
-# change reanalyses the files it touches, every one for a header.
+# is recorded has passed on these very inputs and does not run again. A change
+# then reanalyses the files it touches, or every file for a header.
 # shellcheck disable=SC2329  # run through run, by name
 quiet() { # quiet CMD...: CMD's output only when it fails
     out=$("$@" 2>&1) || {
@@ -107,12 +113,6 @@ quiet() { # quiet CMD...: CMD's output only when it fails
         return 1
     }
 }
-# compiled FILE CC ARGS...: FILE compiled with CC's flags and ARGS as a check, twice, one after the other, as
-# every compile and clang-tidy run below is, so that the check never loads the machine with more than one
-# process (the laptop is in use beside it): once as built, for the warnings, and once at -O0 under gcc's analyser, which follows the paths of the code as written
-# (null and uninitialised uses, memory and descriptors freed twice or never, writes past a bound), since
-# optimisation folds some of them away first. gcc 14 defines __ANALYZER__ under the analyser; gcc 13 is given
-# it, and sys.h makes the syscalls opaque calls under it, as the analyser cannot see what the kernel writes.
 # what every C check reads besides its own file
 inputs=$(
     {
@@ -122,7 +122,7 @@ inputs=$(
         .venv/bin/clang-tidy --version
     } 2>&1 | sha256sum | cut -c1-64
 )
-# recorded FILE CMD...: CMD, a check of FILE, unless it passed before on the same inputs; a pass is recorded
+# recorded FILE CMD...: runs CMD, a check of FILE, unless it passed before on the same inputs, and records a pass
 # shellcheck disable=SC2329  # run through run, by name
 recorded() {
     key=$({
@@ -133,7 +133,14 @@ recorded() {
     [ -e "$ROOT/build/check/$key" ] && return 0
     "$@" && mkdir -p "$ROOT/build/check" && : >"$ROOT/build/check/$key"
 }
-# warned FILE CC ARGS...: FILE compiled with CC's flags and ARGS for the warnings; analysed, under the analyser
+# compiled FILE CC ARGS...: FILE compiled with CC's flags and ARGS as a check, twice, one after the other:
+# - warned: as built, for the warnings;
+# - analysed: at -O0 under gcc's analyser, which follows the paths of the code as written (null and uninitialised
+#   uses, memory and descriptors freed twice or never, writes past a bound), since optimisation folds some away first.
+# Every compile and clang-tidy run below runs one after another, so the check never loads the machine with more than
+# one process (the laptop is in use beside it).
+# gcc 14 defines __ANALYZER__ under the analyser, and gcc 13 is given it. sys.h makes the syscalls opaque calls under
+# it, as the analyser cannot see what the kernel writes.
 warned() {
     f=$1
     shift
@@ -157,12 +164,12 @@ if $c; then
             if own "$f" "$arch"; then analysed "$f" launcher_cc "$arch"; fi
         done
     done
-    # the unit tests' and the fuzz target's own files, and the launcher's sources they are built with (lib.sh's unit_tests)
+    # the unit tests' and the fuzz target's files, and the launcher's sources they are built with (lib.sh's unit_tests)
     for f in test/*_test.c test/sanitize.c test/fuzz.c test/*_fuzz.c $(unit_tests | cut -d' ' -f2- | tr ' ' '\n' | sort -u); do
         compiled "$f" host_cc -DHOST_TEST
     done
-    # the test programs too, but for string literals in an exec's argv, its natural spelling; what one does on purpose
-    # beyond that is excepted at the site
+    # The test programs too, but for string literals in an exec's argv, its natural spelling. What a program does on
+    # purpose beyond that is excepted at the site.
     for f in test/progs/*.c; do
         run recorded "$f" quiet host_cc -pthread -Wno-discarded-qualifiers "$f" -Werror -c -o /dev/null
     done
@@ -176,8 +183,9 @@ if $c; then
     for f in test/*_test.c test/sanitize.c test/fuzz.c test/*_fuzz.c; do
         run recorded "$f" quiet .venv/bin/clang-tidy --quiet "$f" -- -std=gnu11 -DHOST_TEST
     done
-    # but for execstack.c, whose nested function clang does not compile; for each architecture whose libc's headers are
-    # installed, since the headers' numbers and types differ by architecture
+    # The test programs under clang-tidy too, but for execstack.c, whose nested function clang does not compile. They
+    # are checked for each architecture whose libc's headers are installed, since the headers' numbers and types
+    # differ by architecture.
     for target in x86_64 aarch64; do
         [ "$target" = "$(uname -m)" ] || [ -d "/usr/$target-linux-gnu/include" ] || continue
         for f in test/progs/*.c; do
@@ -186,8 +194,8 @@ if $c; then
             fi
         done
     done
-    # no C line over 120 columns, a table between clang-format off and on aside:
-    # clang-format leaves comments as written, so it does not hold them to it
+    # No C line over 120 columns, a table between clang-format off and on aside.
+    # clang-format leaves comments as written, so it does not hold them to it.
     if awk '/clang-format off/ { off = 1 } /clang-format on/ { off = 0 }
         !off && length > 120 { print FILENAME ":" FNR ": over 120 columns"; bad = 1 } END { exit bad }' \
         src/*.[ch] test/*.c test/progs/*.c; then :; else status=1; fi
@@ -195,11 +203,12 @@ if $c; then
     run "$UV" run --quiet python test/c_unused.py
 fi
 
-# The Go, the command's packages (go.mod; copies under build/ are left out): gofmt's layout
-# simplified, go fix's modernisations, then go vet, staticcheck with every check, deadcode and x/tools'
-# nilness and shadow analysers, the last four the versions go.mod's tool directives pin, run through the
-# pinned toolchain. Each runs one after the other. A line over 120 columns, a tab counted as four, is held to the C's rule. The
-# command embeds the launcher scripts/build copies to tool/, so the Go is checked after a build.
+# The Go, the command's packages (go.mod's, not the copies under build/), one check after the other:
+# - gofmt's layout, simplified, and go fix's modernisations;
+# - go vet, staticcheck with every check, deadcode, and x/tools' nilness and shadow analysers, the last four at the
+#   versions go.mod's tool directives pin, run through the pinned toolchain;
+# - the C's rule of no line over 120 columns, a tab counted as four.
+# The command embeds the launcher scripts/build copies to tool/, so the Go is checked after a build.
 gopkgs=$GO_PKGS
 GOFMT=$GO_HOME/go/bin/gofmt
 if ! $go; then
