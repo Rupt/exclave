@@ -21,6 +21,7 @@ import os
 import re
 import sys
 
+import syscalls
 import tree
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -115,7 +116,7 @@ def main() -> int:
     )
     # singled out by their arguments (7.4.2, 7.4.3): chattr's requests, an install of a filter
     trapped: set[str] = {"ioctl", "seccomp", "prctl"}
-    for array in ("path_syscalls", "fd_syscalls", "mask_syscalls", "arg_traps", "zero_traps"):
+    for array in syscalls.TRAP_TABLES:
         trapped |= c_syscalls("src/filter.c", array)
     same(
         "syscalls handled",

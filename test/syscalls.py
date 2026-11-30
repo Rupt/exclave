@@ -473,6 +473,11 @@ HEADERS = (
 )
 
 
+# src/filter.c's tables: those whose calls the filter traps, and those it answers with an errno
+TRAP_TABLES = ("path_syscalls", "fd_syscalls", "mask_syscalls", "arg_traps", "zero_traps")
+DENY_TABLES = ("enosys_syscalls", "eperm_syscalls")
+
+
 def selected_lines(text: str) -> str:
     """The header's lines as a 64-bit, non-compat build sees them.
 
@@ -643,15 +648,7 @@ def trap_digest() -> tuple[int, str]:
     if hcall:
         lines.append(f"handler-call return {hcall.group(1)}")
     lines += [f"ioctl {r}" for r in set(re.findall(r"\(uint32_t\)(FS_IOC_\w+)", src))]
-    for table in (
-        "path_syscalls",
-        "fd_syscalls",
-        "mask_syscalls",
-        "enosys_syscalls",
-        "eperm_syscalls",
-        "arg_traps",
-        "zero_traps",
-    ):
+    for table in TRAP_TABLES + DENY_TABLES:
         body = re.search(table + r"\[\](?:\[2\])? = \{(.*?)\};", src, re.DOTALL)
         assert body, f"no {table} in src/filter.c"
         text = re.sub(r"^#.*$", "", body.group(1), flags=re.MULTILINE)  # every build's entries

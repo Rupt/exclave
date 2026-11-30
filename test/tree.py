@@ -32,6 +32,9 @@ from b3 import blake3
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD_LAUNCHER = os.path.join(REPO, "build", "launcher")
+BUILD_LAUNCHER_OLD = os.path.join(
+    REPO, "build", "launcher-old"
+)  # another filter version's (scripts/build)
 # the exclave command, as scripts/build built it
 TOOL = (os.path.join(REPO, "build", "exclave"),)
 # the step before it (10.1), the command's unpack subcommand
@@ -97,7 +100,7 @@ def tree_real_dir(root: str, d: str) -> str | None:
         if text.startswith("/"):
             cur = ""
     cur = cur or "/"
-    if any(cur == v or cur.startswith(v + "/") for v in VOLATILE):
+    if under_volatile(cur):
         return None
     return cur
 
@@ -175,6 +178,24 @@ def dir_link(root: str) -> str:
         if os.path.islink(p) and os.path.isdir(p):
             return "/" + name
     return "-"
+
+
+def check_lines(out: str) -> tuple[list[str], list[str]]:
+    """The error and the warning lines of exclave check's output, each without its prefix."""
+    lines = out.splitlines()
+    errors = [x.removeprefix("error: ") for x in lines if x.startswith("error: ")]
+    warnings = [x.removeprefix("warning: ") for x in lines if x.startswith("warning: ")]
+    return errors, warnings
+
+
+def gcc(root: str, machine: str) -> str:
+    """The tree's C compiler, or else the name Debian's gcc-13 has for machine."""
+    return compiler(root, machine) or f"{machine}-linux-gnu-gcc-13"
+
+
+def under_volatile(path: str) -> bool:
+    """Whether path is one of the host's volatile directories or under one (8.1)."""
+    return any(path == v or path.startswith(v + "/") for v in VOLATILE)
 
 
 def compiler(root: str, machine: str) -> str | None:
@@ -284,7 +305,7 @@ class Spellings:
         sh, true = vbin(root, "sh"), vbin(root, "true")
         real_sh = os.path.join(root, sh.lstrip("/"))
         return cls(
-            gcc=compiler(root, machine) or f"{machine}-linux-gnu-gcc-13",
+            gcc=gcc(root, machine),
             sh=sh,
             sh_exe=resolve(root, sh),
             sh_link=os.readlink(real_sh) if os.path.islink(real_sh) else "",

@@ -18,8 +18,6 @@ lazy from collections.abc import Callable
 import tree
 from tree import REPO
 
-GCC = "x86_64-linux-gnu-gcc-13"
-
 STAT_C = r"""
 #include <sys/stat.h>
 #include <stdio.h>
@@ -133,7 +131,7 @@ def main() -> None:
         launcher=os.path.abspath(args.launcher),
     )
     cgcc, hgcc = (
-        os.path.join(ex, "tree", "usr", "bin", GCC),
+        os.path.join(ex, "tree", "usr", "bin", tree.gcc(os.path.join(ex, "tree"), "x86_64")),
         shutil.which("gcc-13") or shutil.which("gcc"),
     )
     launcher = os.path.join(ex, ".exclave", "launcher")

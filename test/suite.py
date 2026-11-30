@@ -35,7 +35,6 @@ TOOL = tree.TOOL
 
 # Debian's name; make_exclave takes the tree's gcc when that one is absent (an Alpine exclave, an
 # arm64 one)
-GCC = "x86_64-linux-gnu-gcc-13"
 
 
 VOLATILE = tree.VOLATILE
@@ -330,14 +329,12 @@ def check(ex: str, *logs: str) -> tuple[list[str], list[str], str]:
     is never an empty list of errors.
     """
     rc, out, err = run([*TOOL, "check", ex, *logs])
-    lines = out.splitlines()
     if rc not in (0, 1) or not any(
-        x.startswith("static check: ") and x.endswith(" errors") for x in lines
+        x.startswith("static check: ") and x.endswith(" errors") for x in out.splitlines()
     ):
         msg = f"check {ex} exited {rc} without its summary: {(out + err)[-600:]}"
         raise AssertionError(msg)
-    errors = [x.removeprefix("error: ") for x in lines if x.startswith("error: ")]
-    warnings = [x.removeprefix("warning: ") for x in lines if x.startswith("warning: ")]
+    errors, warnings = tree.check_lines(out)
     return errors, warnings, out + err
 
 
@@ -405,7 +402,7 @@ def make_exclave(ctx: Ctx) -> None:
     tree.wrap_unchecked(ex, b"exclave 1\n" + own)
     ctx.exclave, ctx.root, ctx.launcher = ex, root, os.path.join(ex, ".exclave", "launcher")
     tree_facts(ctx)
-    ctx.gcc = tree.compiler(root, ctx.machine) or GCC  # the tree's C compiler
+    ctx.gcc = tree.gcc(root, ctx.machine)
 
 
 def tree_facts(ctx: Ctx) -> None:

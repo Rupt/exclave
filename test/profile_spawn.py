@@ -194,7 +194,7 @@ def compile_spawn(ex: str, out: str, name: str, spawns: int, true: str) -> str:
     with open(src, "w") as f:
         f.write(bench.SPAWN_C.replace(plain, f"int n = {spawns:d};").replace(path, f'"{true}"'))
     prog = os.path.join(out, name)
-    gcc = os.path.join(ex, "tree", "usr", "bin", bench.GCC)
+    gcc = os.path.join(ex, "tree", "usr", "bin", tree.gcc(os.path.join(ex, "tree"), "x86_64"))
     p = run([gcc, "-O2", "-o", prog, src], cwd=out, env={"PATH": "/usr/bin:/bin"})
     if p.returncode:
         sys.exit(f"cannot build {name}: {p.stderr[-400:]}")

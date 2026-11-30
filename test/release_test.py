@@ -75,9 +75,7 @@ def main() -> int:
     # an exclave wrapped with another launcher is refused, the files the release would ship being
     # another build's
     other = tree.fresh_exclave(
-        toolchain,
-        os.path.join(work, "src", "two.exclave"),
-        os.path.join(REPO, "build", "launcher-old"),
+        toolchain, os.path.join(work, "src", "two.exclave"), tree.BUILD_LAUNCHER_OLD
     )
     rc, out = run([RELEASE, release + "-other", toolchain, other], work, env=ANY_TREE)
     step("an exclave wrapped with another launcher is refused", rc and "relink" in out, out[-300:])

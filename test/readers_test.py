@@ -159,9 +159,7 @@ def check(ctx: Ctx, ex: str, *logs: str) -> tuple[int, list[str], list[str]]:
     """
     rc, out, err = run([ctx.tool, "check", ex, *logs])
     expect(rc in (0, 1) and "panic" not in err, f"check exited {rc}: {err[-1500:]}")
-    lines = out.splitlines()
-    errors = [x.removeprefix("error: ") for x in lines if x.startswith("error: ")]
-    warnings = [x.removeprefix("warning: ") for x in lines if x.startswith("warning: ")]
+    errors, warnings = tree.check_lines(out)
     return rc, errors, warnings
 
 

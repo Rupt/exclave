@@ -130,7 +130,7 @@ def landing(root: str, host_path: str) -> str | None:
 
     The volatile step (8.1) leaves nothing there to read, as when the work directory is under /tmp.
     """
-    if any(host_path == v or host_path.startswith(v + "/") for v in tree.VOLATILE):
+    if tree.under_volatile(host_path):
         return None
     return os.path.join(root, host_path.lstrip("/"))
 
