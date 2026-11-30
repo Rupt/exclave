@@ -38,7 +38,7 @@ static int parse_files(int n, char **paths)
     static char buf[1 << 20];
     setvbuf(stdout, NULL, _IOLBF, 0);
     for (int i = 0; i < n; i++) {
-        FILE *f = fopen(paths[i], "rb");
+        FILE *f = fopen(paths[i], "rbe");
         if (!f) return fprintf(stderr, "cannot open %s\n", paths[i]), 2;
         size_t len = fread(buf, 1, sizeof buf, f);
         fclose(f);

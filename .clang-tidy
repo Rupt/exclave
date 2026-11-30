@@ -12,6 +12,15 @@ Checks:
   - performance-*
   - portability-*
   - readability-*
+  # the checks of other families that apply to C: a descriptor opened without O_CLOEXEC, a goto, a
+  # do-while, a global initialised from another file's, a function-like macro a function would do,
+  # and a TODO without its owner
+  - android-cloexec-*
+  - cppcoreguidelines-avoid-goto
+  - cppcoreguidelines-avoid-do-while
+  - cppcoreguidelines-interfaces-global-init
+  - cppcoreguidelines-macro-usage
+  - google-readability-todo
   # The launcher's own syscalls are inline assembly (sys.h), its addresses integers (a program's
   # memory, the syscall page), and every module includes common.h, which includes the rest.
   - -portability-no-assembler

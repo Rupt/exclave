@@ -213,7 +213,7 @@ int main(int argc, char **argv)
         return 2;
     }
     for (size_t i = 0; i < nseeds; i++) {
-        FILE *f = fopen(argv[3 + i], "rb");
+        FILE *f = fopen(argv[3 + i], "rbe");
         if (!f) {
             perror(argv[3 + i]);
             return 2;
