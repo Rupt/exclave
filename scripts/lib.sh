@@ -230,7 +230,10 @@ c_compile() {
     "$compiler" -std=gnu11 -Wall -Wextra -Wshadow -Wconversion -Wcast-qual -Wwrite-strings -Wstrict-prototypes \
         -Wmissing-prototypes -Wmissing-declarations -Wredundant-decls -Wnested-externs -Wold-style-definition \
         -Wundef -Wformat=2 -Wnull-dereference -Wduplicated-cond -Wduplicated-branches -Wlogical-op \
-        -Wjump-misses-init -Wvla -Wimplicit-fallthrough -Wunused-macros "$@"
+        -Wjump-misses-init -Wvla -Wimplicit-fallthrough -Wunused-macros -Wswitch-default -Wswitch-enum -Wpointer-arith \
+        -Wshift-overflow=2 -Warray-bounds=2 -Wstringop-overflow=4 -Wformat-overflow=2 -Wformat-truncation=2 \
+        -Wtrampolines -Wdouble-promotion -Wfloat-equal -Wcast-function-type -Wunused-const-variable=2 -Wmissing-noreturn \
+        -Wbad-function-cast "$@"
 }
 
 # launcher_cc ARCH ARGS...: the launcher's compiler for ARCH, freestanding:

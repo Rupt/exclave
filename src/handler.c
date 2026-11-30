@@ -650,7 +650,8 @@ static long exec_env(struct scratch *S, const char *path, char **argv, char **en
 static inline __attribute__((always_inline)) long exec_script(struct scratch *S, const char *given, char **argv,
                                                               char **envp, int depth)
 {
-    struct scratch *S2 = scratch_get(S->pid, S->tid, (unsigned long)__builtin_frame_address(0));
+    const void *here = __builtin_frame_address(0);
+    struct scratch *S2 = scratch_get(S->pid, S->tid, (unsigned long)here);
     if (!S2) return -ENOMEM;
     char *line = S2->extra, *vcopy = S2->given; /* the #! line and the script's path, in the vectors' chunk */
     void *big1, *big2;
@@ -2208,7 +2209,8 @@ void exclave_on_sigsys(int sig, void *info, void *uc, struct trap *rec)
     int nr = *(int *)((char *)info + SI_SYSCALL_OFF);
     unsigned long ip = *(unsigned long *)((char *)info + SI_CALL_ADDR_OFF);
     pid_t pid = (pid_t)sys_getpid(), tid = (pid_t)sys_gettid();
-    unsigned long frame = (unsigned long)__builtin_frame_address(0);
+    const void *here = __builtin_frame_address(0);
+    unsigned long frame = (unsigned long)here;
     int depth = nest_enter(pid, tid, frame);
     if (depth > 1 && ip >= C.text_lo && ip < C.text_hi)
         die_invariant("the launcher trapped its own syscall, number", nr);

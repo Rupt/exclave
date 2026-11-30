@@ -423,7 +423,8 @@ void loader_run(struct scratch *S, const char *vpath, int fd, long argc, char **
     long envc = 0;
     while (envp[envc]) envc++;
     unsigned long words = (unsigned long)(1 + argc + 1 + envc + 1 + (auxc + 1) * 2 + 2);
-    unsigned long *sp = (unsigned long *)(((unsigned long)__builtin_alloca(words * 8 + 1024) + 15) & ~15UL), *w = sp;
+    void *room = __builtin_alloca(words * 8 + 1024);
+    unsigned long *sp = (unsigned long *)(((unsigned long)room + 15) & ~15UL), *w = sp;
     struct placing pl;
     unsigned long kfn = 0;
     for (long i = 0; i < auxc; i++)
