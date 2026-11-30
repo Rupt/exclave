@@ -1,6 +1,6 @@
-/* ljmp.c — the textbook timeout: a blocking open on a FIFO, a 1 ms timer, siglongjmp out of the handler, ROUNDS times;
- * a launcher that kept what a round left behind would pass its nesting limit of 64 (DESIGN.md 7.5.4). usage: ljmp FIFO
- * ROUNDS */
+/* ljmp.c — the textbook timeout, ROUNDS times: a blocking open on a FIFO, a 1 ms timer, siglongjmp out of the
+ * handler. A launcher that kept what a round left behind would pass its nesting limit of 64 (DESIGN.md 7.5.4).
+ * usage: ljmp FIFO ROUNDS. Prints how many rounds timed out; exit 0 when all did. */
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include <setjmp.h>

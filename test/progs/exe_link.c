@@ -1,8 +1,8 @@
 /* exe_link.c — another process's /proc/<pid>/exe (DESIGN.md 7.6, 13 item 10): a forked child reads, stats and runs its
  * parent's exe link, by the parent's pid and through a descriptor on the parent's /proc/self opened before the fork.
- * Natively the link names the program the parent runs; the launcher once named itself, and running the link ran the
- * launcher without a program. usage: exe_link, or "exe_link --ran LABEL" as what the exec runs. Prints one line per
- * case, "<case>: <answer>", the same in every world, so the kernel under bwrap is the oracle. Exit 0 always. */
+ * Natively the link names the program the parent runs. A link that named the launcher would run the launcher without
+ * a program. usage: exe_link, or "exe_link --ran LABEL" as what the exec runs. Prints one line per case,
+ * "<case>: <answer>", the same in every world, so the kernel under bwrap is the oracle. Exit 0 always. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>

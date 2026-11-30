@@ -1,12 +1,16 @@
-/* sve_frame.c — 7.5.7 on aarch64: the vector state across a trapped call and in the frame a handler is given while
- * one is under way. z8 is set by an SVE instruction before each trapped call, a bare svc under a 1 ms timer, and read
- * after it: the low 128 bits are the program's, and the rest is what the kernel leaves across a system call, zero.
+/* sve_frame.c — 7.5.7 on aarch64: the vector state across a trapped call, and in the frame a handler is given while
+ * one is under way.
+ *
+ * An SVE instruction sets z8 before each trapped call, a bare svc under a 1 ms timer, and the program reads it after.
+ * The low 128 bits are the program's, and the rest is what the kernel leaves across a system call, zero.
+ *
  * The timer's handler reads v8 in its frame's fpsimd record, which holds the program's value wherever the signal
- * landed, and z8's low bits in an SVE record that carries registers; it writes v9 there, and the program finds the
- * value in the register afterwards. A signal that landed during a trap is told as x28.c tells it. Prints one line per
- * case, the same natively and inside but the last, which says whether a signal landed during a trap. Without SVE it
- * says so; elsewhere than aarch64 it says that. The path it asks about is /usr, which every world has. Exit 0
- * always. */
+ * landed. It reads z8's low bits in an SVE record that carries registers. It writes v9 there, and the program finds the
+ * value in the register afterwards. A signal that landed during a trap is told as x28.c tells it.
+ *
+ * Prints one line per case, the same natively and inside but the last, which says whether a signal landed during a
+ * trap. Without SVE it says so, and elsewhere than aarch64 it says that. The path it asks about is /usr, which every
+ * world has. Exit 0 always. */
 #define _GNU_SOURCE
 #include <stdio.h>
 
@@ -97,8 +101,8 @@ int main(void)
     static unsigned char z[256], q9[16];
     long kept = 0, zero = 0, bad = 0, calls = 0;
     setitimer(ITIMER_REAL, &it, 0);
-    /* no C library call between the instruction that sets z8 and the one that stores it; the handler judges from the
-     * first setting on */
+    /* no C library call between the instruction that sets z8 and the one that stores it. The handler judges from the
+     * first setting on. */
     __asm__ volatile(".arch_extension sve\n index z8.b, #1, #1" : : : "v8");
     armed = 1;
     for (int round = 0; round < 400 && (during < 20 || round < 40); round++)

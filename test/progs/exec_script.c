@@ -1,11 +1,15 @@
 /* exec_script.c — what execve makes of a #! line and of a file that is no program (fs/binfmt_script.c, fs/exec.c;
- * DESIGN.md 7.4.5, 17.4): lines of 127, 128, 255 and 256 bytes with and without a newline, trailing blanks, an
- * argument with spaces, a NUL in the line, an empty interpreter, a script of nothing but "#!", interpreter chains four,
- * five and six deep, an interpreter that is a wrapper of the tree, a symlink, a directory, a FIFO, unreadable or
- * absent, a script through a descriptor opened O_PATH, O_RDONLY and O_CLOEXEC, and execve of a directory, a FIFO, a
- * socket, an empty file, a file of one byte, a file without an execute bit and one with the bit but unreadable.
- * usage: exec_script run HOSTDIR; any other argv[1] is the interpreter mode, which prints its argv. Prints one line per
- * case, "<case>: <answer>", the same in every world, so the kernel under bwrap is the oracle; a descriptor number is
+ * DESIGN.md 7.4.5, 17.4):
+ * - lines of 127, 128, 255 and 256 bytes, with and without a newline;
+ * - trailing blanks, an argument with spaces, a NUL in the line, an empty interpreter, a script of nothing but "#!";
+ * - interpreter chains of three, four, five and six scripts, the program itself at the end;
+ * - an interpreter that is a wrapper of the tree, a symlink, a directory, a FIFO, unreadable or absent;
+ * - a script through a descriptor opened O_PATH, O_RDONLY and O_CLOEXEC;
+ * - execve of a directory, a FIFO, a socket, an empty file, a file of one byte, a file without an execute bit and one
+ *   with the bit but unreadable.
+ *
+ * usage: exec_script run HOSTDIR. Any other argv[1] is the interpreter mode, which prints its argv. Prints one line per
+ * case, "<case>: <answer>", the same in every world, so the kernel under bwrap is the oracle. A descriptor number is
  * printed as N, the host directory as $H and the program's own path as $E. Exit 0 always. */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -61,8 +65,9 @@ static void put(const char *s)
     }
 }
 
-/* exec in a child; the case line is the exec's error, read from a close-on-exec pipe, so that no status the program
- * exits with, a shell's 126 among them, is taken for one, or the status and the first line the child printed */
+/* execs in a child. The case line is the exec's error, read from a close-on-exec pipe, so that no status the program
+ * exits with, a shell's 126 among them, is taken for one. Otherwise it is the status and the first line the child
+ * printed. */
 static void ex(const char *tag, int dfd, const char *path, char *const *av, int flags)
 {
     int p[2], e[2];
@@ -107,7 +112,7 @@ static void ex(const char *tag, int dfd, const char *path, char *const *av, int 
     putchar('\n');
 }
 
-/* a file in the host directory of n bytes and that mode; its path */
+/* makes a file in the host directory of n bytes and that mode, and returns its path */
 static const char *mk(const char *name, const char *text, size_t n, mode_t mode)
 {
     static char p[4096];
@@ -147,14 +152,14 @@ static void script(const char *name, const char *line)
 int main(int argc, char **argv)
 {
     if (argc < 3 || strcmp(argv[1], "run")) {
-        /* the interpreter: what the kernel gave it; the host directory from the environment run set */
+        /* the interpreter prints what the kernel gave it, with the host directory from the environment run set */
         hd = getenv("EXEC_SCRIPT_HOSTDIR");
         self = getenv("EXEC_SCRIPT_SELF");
         fputs("argv=[", stdout);
         for (int i = 0; i < argc; i++) {
             if (i) putchar('|');
             /* the padded argument of a line<N> script: "a*full" when every a arrived, "a*cut<K>" for the K the
-             * kernel's buffer lost, so that the answer does not depend on this program's path */
+             * kernel's buffer lost. The answer then does not depend on this program's path. */
             const char *b = argc > 2 ? strrchr(argv[2], '/') : 0;
             size_t line = 0;
             if (i == 1 && b && sscanf(b, "/line%zu", &line) == 1 && strncmp(argv[1], "interp a", 8) == 0 &&
@@ -205,7 +210,7 @@ int main(int argc, char **argv)
     ex("empty file", AT_FDCWD, mk("empty", "", 0, 0755), av, 0);
     ex("one newline", AT_FDCWD, mk("newline", "\n", 1, 0755), av, 0);
     ex("text file", AT_FDCWD, mk("text", "hello\n", 6, 0755), av, 0);
-    /* chains: c<i> names c<i+1>, the last names the interpreter; the kernel allows BINPRM_MAX_RECURSION */
+    /* chains: c<i> names c<i+1>, and the last names the interpreter. The kernel allows BINPRM_MAX_RECURSION. */
     for (int depth = 3; depth <= 6; depth++) {
         for (int i = depth; i >= 1; i--) {
             char name[32];
@@ -231,8 +236,8 @@ int main(int argc, char **argv)
     script("directory interpreter", text);
     snprintf(p, sizeof p, "%s/interp-fifo", hd);
     if (mkfifo(p, 0755)) perror(p);
-    /* a writer held open: a kernel before 5.9 opened the file before checking that it was regular, and a FIFO's open
-     * waits for a writer; with one it reaches the check and answers EACCES, as the newer kernels do at once */
+    /* a writer held open. A kernel before 5.9 opened the file before checking that it was regular, and a FIFO's open
+     * waits for a writer. With one, the open reaches the check and answers EACCES, as the newer kernels do at once. */
     int fifo_writer = open(p, O_RDWR | O_CLOEXEC);
     snprintf(text, sizeof text, "#!%s interp", p);
     script("fifo interpreter", text);

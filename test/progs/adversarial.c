@@ -1,18 +1,28 @@
-/* adversarial.c — what a hostile program or a fuzzer would try (DESIGN.md 17.4): arguments with their upper 32 bits set
- * where the kernel takes an int, with the program's buffer checked past the count; the launcher's own variables set
- * before an exec; a working directory deleted under the program; an exec with no descriptor left; mounts and roots from
- * inside; SIGSYS ignored, handled or fed to a signalfd; magic links under /proc/1; interpreter loops and chains; an
- * empty executable, a loader that is a directory. A second batch (sections 9 to 15): an exec with 0, 1 and 2 closed; a
- * pipe, a socket or /dev/null handed to fexecve; a hard link across the border, symlink chains at the kernel's limit
- * and one past it, odd spellings of the self magic links; the read-only rule from mknod, ftruncate and a shared
- * writable mapping; CLONE_FS, CLONE_FILES, not dumpable, PER_LINUX32, a vfork child and a handler on an alternate
- * stack; io_uring and clone3 refused; a saturated cache, a huge environment, bad pointers; execute-only files and
- * interpreters spelt oddly; and (16) the deepest handler paths on Rust's alternate stack, with its guard page. usage:
- * adversarial HOSTDIR [SHORTDIR], or "adversarial HOSTDIR --child"; SHORTDIR (default HOSTDIR) holds the interpreter
- * chains, whose #! lines a deep HOSTDIR would outgrow.
+/* adversarial.c — what a hostile program or a fuzzer would try (DESIGN.md 17.4), in numbered sections:
+ * 1. arguments with their upper 32 bits set where the kernel takes an int, the program's buffer checked past the count;
+ * 2. the launcher's own variables set before an exec;
+ * 3. a working directory deleted under the program;
+ * 4. an exec with no descriptor left;
+ * 5. mounts and roots from inside;
+ * 6. SIGSYS ignored, handled or fed to a signalfd;
+ * 7. magic links under /proc/1;
+ * 8. interpreter loops and chains, an empty executable, a loader that is a directory;
+ * 9. an exec with 0, 1 and 2 closed;
+ * 10. a pipe, a socket or /dev/null handed to fexecve;
+ * 11. a hard link across the border, symlink chains at the kernel's limit and one past it, odd spellings of the self
+ *     magic links;
+ * 12. the read-only rule from mknod, ftruncate and a shared writable mapping;
+ * 13. CLONE_FS, CLONE_FILES, not dumpable, PER_LINUX32, a vfork child and a handler on an alternate stack;
+ * 14. io_uring and clone3 refused, a saturated cache, a huge environment, bad pointers;
+ * 15. execute-only files and interpreters spelt oddly;
+ * 16. the deepest handler paths on Rust's alternate stack, with its guard page.
+ *
+ * usage: adversarial HOSTDIR [SHORTDIR], or "adversarial HOSTDIR --child". SHORTDIR (default HOSTDIR) holds the
+ * interpreter chains, whose #! lines a deep HOSTDIR would outgrow.
+ *
  * Prints one line per case, "<case>: <answer>", the same in every world where the kernel is the oracle, so the
- * exerciser shows what differs; the named regression asserts the kernel's answers, and for the cases the launcher
- * decides for itself (its variables stripped, mounts refused) the launcher's. Exit 0 always. */
+ * exerciser shows what differs. The named regression asserts the kernel's answers, and the launcher's for the cases
+ * the launcher decides for itself (its variables stripped, mounts refused). Exit 0 always. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -43,7 +53,7 @@
 #ifndef AT_MINSIGSTKSZ
 #define AT_MINSIGSTKSZ 51 /* the kernel's signal frame, for a C library whose headers predate it */
 #endif
-/* the newest syscall numbers this test names, for an exclave whose headers predate them; each is stable per arch */
+/* the newest syscall numbers this test names, for an exclave whose headers predate them. Each is stable per arch. */
 #if defined(__x86_64__)
 #ifndef SYS_io_uring_setup
 #define SYS_io_uring_setup 425
@@ -85,11 +95,11 @@ static const char *en(long r)
         printf("%s: %s\n", name, en(r_));                                                                              \
     } while (0)
 
-/* the child's exec answer: the errno through a close-on-exec pipe when the exec returned, else "ran" with the program's
- * exit status and the first line it wrote to stderr; with nofds the child first closes everything above the pipe and
- * lowers RLIMIT_NOFILE to what is open, so that no descriptor can be opened */
-/* nofds 1: the soft limit lowered to what
- * is open; 2: the hard one too; 3: 0, 1 and 2 closed; prep: run in the child first */
+/* the child's exec answer: the errno, through a close-on-exec pipe, when the exec returned. Otherwise "ran", with the
+ * program's exit status and the first line it wrote to stderr. */
+/* nofds 1 and 2: the child closes everything above the pipe and lowers RLIMIT_NOFILE to what is open, so that no
+ * descriptor can be opened. 1 lowers the soft limit, 2 the hard one too. nofds 3: 0, 1 and 2 closed. prep: run in the
+ * child first. */
 struct ex {
     const char *path;
     char *const *argv;
@@ -721,13 +731,13 @@ int main(int argc, char **argv)
     }
     /* 14. the refusals of 7.4.2 by name, a descriptor on a renamed directory, the cache saturated, a huge environment,
      * bad vectors */
-    /* 0 entries: EINVAL and no ring created; the filter answers ENOSYS either way */
+    /* 0 entries: EINVAL and no ring created. The filter answers ENOSYS either way. */
     {
         unsigned char params[128];
         memset(params, 0, sizeof params);
         P("io_uring_setup", syscall(SYS_io_uring_setup, 0, params));
     }
-    /* an invalid flags word: EINVAL and never a child; the filter answers ENOSYS */
+    /* an invalid flags word: EINVAL and never a child. The filter answers ENOSYS. */
     {
         unsigned long ca[16];
         memset(ca, 0, sizeof ca);
@@ -779,7 +789,8 @@ int main(int argc, char **argv)
         printf("exec with a bad pointer among argv: %s\n", exec_answer(&x));
     }
     {
-        /* the kernel's page, 4 KB or 64 KB (13 item 43): the second of two unmapped, the write 6 bytes before it */
+        /* two of the kernel's pages, 4 KB or 64 KB (13 item 43), the second unmapped. The write starts 6 bytes before
+         * it. */
         size_t ps = (size_t)sysconf(_SC_PAGESIZE);
         char *pg = mmap(0, 2 * ps, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         mprotect(pg + ps, ps, PROT_NONE);
@@ -823,7 +834,7 @@ int main(int argc, char **argv)
     snprintf(p, sizeof p, "%s/twoopts.sh", hd);
     snprintf(q, sizeof q, "#!%s -e -x\nexit 0\n", sh);
     script(p, q);
-    /* the kernel passes "-e -x" as one argument; the shell rejects it (the exit code varies) */
+    /* the kernel passes "-e -x" as one argument, which the shell rejects (the exit code varies) */
     {
         char *const av[] = {"t.sh", 0};
         struct ex x = {p, av, 0, 0, 0};
@@ -838,9 +849,9 @@ int main(int argc, char **argv)
         struct ex x = {sh, av, 0, 0, none};
         printf("exec of a wrapper with an empty environment: %s\n", exec_answer(&x));
     }
-    /* 16. Rust's alternate stack (13 item 30): std gives every thread one of max(SIGSTKSZ, AT_MINSIGSTKSZ) bytes
-     * above a PROT_NONE guard page, every trap's handler runs there (SA_ONSTACK), and a vfork child shares it; the
-     * deepest paths of 7.5.4 run on it, the answers those of a process without it */
+    /* 16. Rust's alternate stack (13 item 30). std gives every thread one of max(SIGSTKSZ, AT_MINSIGSTKSZ) bytes
+     * above a PROT_NONE guard page. Every trap's handler runs there (SA_ONSTACK), and a vfork child shares it. The
+     * deepest paths of 7.5.4 run on it, and the answers are those of a process without it. */
     {
         size_t ps = (size_t)sysconf(_SC_PAGESIZE),
                sz = getauxval(AT_MINSIGSTKSZ) > 8192 ? getauxval(AT_MINSIGSTKSZ) : 8192;

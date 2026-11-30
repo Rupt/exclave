@@ -1,11 +1,14 @@
 /* cwd_race.c — relative creates while another thread changes the working directory between the host's and the
- * exclave's (DESIGN.md 8.2, 13 item 14). One thread changes directory back and forth between HOSTDIR and /usr/share
- * while four create "cwdrace-x" relative to the working directory. Each create resolves against one directory or the
- * other, so it succeeds or answers EROFS, and the tree is never written: a lookup re-issued relative to the working
- * directory as given, which the kernel would resolve against whichever directory is current by then, writes
- * /usr/share/cwdrace-x into the tree. The creates stop once both answers have been seen COUNT times, or after
- * SECONDS, so that an emulated machine finishes in time. usage: cwd_race HOSTDIR. Prints FAIL lines and then
- * `C created, R refused, O other`; exit 1 on any FAIL. */
+ * exclave's (DESIGN.md 8.2, 13 item 14). One thread changes directory back and forth between HOSTDIR and /usr/share,
+ * while four create "cwdrace-x" relative to the working directory.
+ *
+ * Each create resolves against one directory or the other, so it succeeds or answers EROFS, and the tree is never
+ * written. A lookup re-issued relative to the working directory as given writes /usr/share/cwdrace-x into the tree,
+ * since the kernel resolves it against whichever directory is current by then.
+ *
+ * The creates stop once both answers have been seen COUNT times, or after SECONDS, so that an emulated machine
+ * finishes in time. usage: cwd_race HOSTDIR. Prints FAIL lines and then `C created, R refused, O other`; exit 1 on any
+ * FAIL. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>

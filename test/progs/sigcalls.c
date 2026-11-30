@@ -1,10 +1,11 @@
-/* sigcalls.c — the trapped signal syscalls answered in the kernel's order (DESIGN.md 7.5.2, 17 item 4): rt_sigaction,
- * rt_sigprocmask, rt_sigsuspend, ppoll, pselect6, epoll_pwait, epoll_pwait2 and io_pgetevents with a wrong set size, a
- * bad pointer, an invalid how, a signal the kernel owns, an invalid timeout, each beside another fault so that the
- * order of the kernel's checks shows (kernel/signal.c, fs/select.c, fs/eventpoll.c, fs/aio.c); a restorer the program
- * supplies, SA_RESETHAND, SA_NODEFER, unknown flag bits, act and oact the same struct. Prints one line per case,
- * "<case>: <answer>", the same in every world where the kernel is the oracle; a case the handler decides for itself
- * (a mask with SIGSYS, 13 items 20 and 23) is marked in its name. Exit 0 always. */
+/* sigcalls.c — the trapped signal syscalls answered in the kernel's order (DESIGN.md 7.5.2, 17 item 4):
+ * - rt_sigaction, rt_sigprocmask, rt_sigsuspend, ppoll, pselect6, epoll_pwait, epoll_pwait2 and io_pgetevents with a
+ *   wrong set size, a bad pointer, an invalid how, a signal the kernel owns or an invalid timeout. Each comes beside
+ *   another fault, so that the order of the kernel's checks shows (kernel/signal.c, fs/select.c, fs/eventpoll.c,
+ *   fs/aio.c).
+ * - a restorer the program supplies, SA_RESETHAND, SA_NODEFER, unknown flag bits, act and oact the same struct.
+ * Prints one line per case, "<case>: <answer>", the same in every world where the kernel is the oracle. A case the
+ * handler decides for itself (a mask with SIGSYS, 13 items 20 and 23) is marked in its name. Exit 0 always. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <poll.h>
@@ -21,7 +22,7 @@
 #include <time.h>
 #include <unistd.h>
 
-/* _NSIG / 8, the kernel's sigset_t; cast to long where it is a sixth argument, which travels on the stack */
+/* _NSIG / 8, the kernel's sigset_t. It is cast to long where it is a sixth argument, which travels on the stack. */
 #define SETSZ 8
 #define SA_RESTORER 0x04000000
 
@@ -48,7 +49,7 @@ static void h_nodefer(int s)
     depth--;
 }
 
-/* the kernel's sigaction, 152 bytes on x86-64 and aarch64 alike: handler, flags, restorer, mask */
+/* the kernel's struct sigaction, 32 bytes on x86-64 and aarch64 alike: handler, flags, restorer, mask */
 struct ksa {
     void *handler;
     unsigned long flags;
@@ -76,7 +77,7 @@ static const char *status(int st)
     else snprintf(b, sizeof b, "status %d", st);
     return b;
 }
-/* run f in a child; its wait status */
+/* runs f in a child and returns its wait status */
 static const char *in_child(void (*f)(void))
 {
     pid_t p = fork();
@@ -90,7 +91,8 @@ static const char *in_child(void (*f)(void))
 }
 static void no_restorer(void)
 {
-    /* x86-64 needs SA_RESTORER: the kernel cannot build the frame and kills with SIGSEGV; aarch64 has the vdso's */
+    /* x86-64 needs SA_RESTORER: without one the kernel cannot build the frame and kills with SIGSEGV. aarch64 has the
+     * vdso's. */
     struct ksa a = {(void *)h_count, SA_SIGINFO, 0, 0};
     RAW_SIGACTION(SIGUSR1, &a, 0, SETSZ);
     hits = 0; /* this delivery's count alone: exit 1 where the handler ran */
@@ -119,8 +121,8 @@ static void sigaction_cases(void)
     /* oact bad: the install is done before the old action is written */
     signal(SIGUSR1, SIG_DFL);
     P("rt_sigaction act ok, oact bad", RAW_SIGACTION(SIGUSR1, &a, bad, (long)SETSZ));
-    /* read back as the action a second install replaces, which reports the handler the program installed where a
-     * query, passing to the kernel, reports the launcher's stub (13 item 20) */
+    /* read back as the action a second install replaces. That reports the handler the program installed, where a
+     * query, passing to the kernel, reports the launcher's stub (13 item 20). */
     RAW_SIGACTION(SIGUSR1, &a, &o, SETSZ);
     printf("after oact bad, the handler: %s\n", o.handler == (void *)h_count ? "installed" : "not installed");
     P("rt_sigaction act NULL, oact bad", RAW_SIGACTION(SIGUSR1, 0, bad, (long)SETSZ));
@@ -168,7 +170,7 @@ static void sigaction_cases(void)
     raise(SIGUSR1);
     printf("deferred nesting: %d deep, %d runs\n", deepest, total);
     signal(SIGUSR1, SIG_DFL);
-    /* sa_mask comes back as written; with SIGSYS in it, scrubbed (13 item 20) */
+    /* sa_mask comes back as written, or scrubbed when SIGSYS is in it (13 item 20) */
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = h_count;
     sigaddset(&sa.sa_mask, SIGUSR2);

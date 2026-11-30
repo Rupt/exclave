@@ -1,11 +1,13 @@
 /* filter_test.c — the seccomp filter against the rule of DESIGN.md 7.4.2. Built by scripts/gate's unit step.
  *
- * A classic-BPF interpreter runs the program src/filter.c builds for every syscall number up to past the ceiling,
- * from the syscall page and from elsewhere, with the arguments each conditional rule reads set and clear, and the
- * answer is compared with the rule written out here on its own. Then, as the kernel does when it builds its action
- * cache (seccomp_cache_prepare, 5.11), every number is run with only the architecture and the number known: one whose
- * answer needs neither an argument nor the instruction pointer is ALLOW for every call, and the kernel skips the filter
- * for it; every syscall the rule does not single out must be such a number (DESIGN.md 16.3). */
+ * A classic-BPF interpreter runs the program src/filter.c builds for every syscall number up to past the ceiling. Each
+ * runs from the syscall page and from elsewhere, with the arguments each conditional rule reads set and clear. The
+ * answer is compared with the rule, written out here on its own.
+ *
+ * Then every number runs with only the architecture and the number known, as the kernel does when it builds its action
+ * cache (seccomp_cache_prepare, 5.11). A number whose answer needs neither an argument nor the instruction pointer is
+ * ALLOW for every call, and the kernel skips the filter for it. Every syscall the rule does not single out must be
+ * such a number (DESIGN.md 16.3). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,8 +32,9 @@ struct data {
 #define HIGHEST 471                                           /* src/filter.c's HIGHEST_KNOWN_SYSCALL */
 #define NOT_CONST 0xffffffffU
 
-/* the interpreter: the instructions src/filter.c emits, and nothing else. known: 0 runs on full data; 1 runs as the
- * action cache does, answering NOT_CONST at the first load of anything but the number and the architecture */
+/* the interpreter of the instructions src/filter.c emits, and nothing else. With known 0 it runs on full data. With
+ * known 1 it runs as the action cache does, answering NOT_CONST at the first load of anything but the number and the
+ * architecture. */
 static uint32_t run(const struct sock_filter *p, int n, const struct data *d, int known, int *steps)
 {
     uint32_t A = 0, X = 0;
@@ -126,8 +129,8 @@ static uint32_t rule(const struct data *d)
     if (nr == NR_rt_sigreturn)
         return d->ip == SC_HCALL_RET ? SECCOMP_RET_ERRNO | MARK_HANDLER_RETURN : SECCOMP_RET_ALLOW;
     uint32_t r = elsewhere(d);
-    /* what a program is allowed by number or argument is allowed from anywhere; the rest from the page, but for its
-     * judge slot, which is answered MARK_NONE */
+    /* What a program is allowed by number or argument is allowed from anywhere. The rest is allowed from the page, but
+     * for its judge slot, which is answered MARK_NONE. */
     if (r == SECCOMP_RET_ALLOW) return r;
     if ((d->ip & ~0xfUL) == SC_JUDGE) return SECCOMP_RET_ERRNO | MARK_NONE;
     if ((d->ip & ~0xfffUL) == SC_PAGE) return SECCOMP_RET_ALLOW;
@@ -146,7 +149,7 @@ static uint32_t elsewhere(const struct data *d)
         return (uint32_t)d->args[1] == (uint32_t)FS_IOC_SETFLAGS || (uint32_t)d->args[1] == (uint32_t)FS_IOC_FSSETXATTR
                    ? SECCOMP_RET_TRAP
                    : SECCOMP_RET_ALLOW;
-    /* a program's own filter is installed by the handler (7.4.2); the two queries are allowed */
+    /* the handler installs a program's own filter (7.4.2), and the two queries are allowed */
     if (nr == NR_seccomp)
         return (uint32_t)d->args[0] == SECCOMP_GET_ACTION_AVAIL || (uint32_t)d->args[0] == SECCOMP_GET_NOTIF_SIZES
                    ? SECCOMP_RET_ALLOW
@@ -165,9 +168,11 @@ static int singled_out(int nr)                                /* a number the ru
 }
 
 /* A program's own filter as the handler installs it (filter_wrap, 7.4.2), run from the program's, the page's and the
- * judge slot's addresses against the body run alone: the body's answer from anywhere but the page, whose calls are
- * allowed, and from the judge slot too; the probe allowed, and from the judge slot answered MARK_PRESENT; every number
- * the body allows by its number alone still a constant for the action cache; and the bodies the launcher refuses. */
+ * judge slot's addresses and compared with the body run alone:
+ * - the body's answer from anywhere but the page, whose calls are allowed, and from the judge slot too;
+ * - the probe allowed, and answered MARK_PRESENT from the judge slot;
+ * - every number the body allows by its number alone still a constant for the action cache;
+ * - the bodies the launcher refuses. */
 #define SECCOMP_RET_TRACE 0x7ff00000U
 #define SECCOMP_RET_USER_NOTIF 0x7fc00000U
 #define J(c, t, f, k) {(uint16_t)(c), (uint8_t)(t), (uint8_t)(f), (uint32_t)(k)}

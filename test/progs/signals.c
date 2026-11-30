@@ -1,4 +1,4 @@
-/* signals.c — the signal regressions of DESIGN.md 7.5: SIGSYS is never blocked, handlers with full masks trap, the
+/* signals.c — the signal regressions of DESIGN.md 7.5. SIGSYS is never blocked, handlers with full masks trap, and the
  * program's mask is otherwise honoured. Prints FAIL lines; exit 1 on any. */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -39,8 +39,8 @@ static void h_exe(int s)
     if (readlink("/proc/self/exe", b, 255) > 0) hits++;
 }
 
-/* one of the three waits that carry a mask, 20 ms with mask; epoll through syscall, since the suite's pruned tree may
- * lack <sys/epoll.h>, and so with the kernel's eight-byte mask */
+/* one of the three waits that carry a mask, 20 ms with mask. epoll goes through syscall, since the suite's pruned tree
+ * may lack <sys/epoll.h>, and so takes the kernel's eight-byte mask. */
 static int wait_with(int which, const sigset_t *mask)
 {
     struct timespec ts = {0, 20000000};
@@ -60,7 +60,7 @@ static int wait_with(int which, const sigset_t *mask)
 int main(void)
 {
     struct stat st;
-    /* 1. blocking SIGSYS is silently refused; USR1 is honoured; oldset does not mention SIGSYS */
+    /* 1. blocking SIGSYS is silently refused, USR1 is honoured, and oldset does not mention SIGSYS */
     sigset_t s, o;
     sigemptyset(&s);
     sigaddset(&s, SIGUSR1);
@@ -118,9 +118,9 @@ int main(void)
         fails++;
         printf("FAIL SA_ONSTACK handler: hits=%d\n", hits);
     }
-    /* 4. pselect, ppoll and epoll_pwait hand their mask to the kernel: with SIGUSR1 blocked and pending, a full mask
-     * keeps it blocked, so the wait times out and no handler runs, and an empty one lets it in, EINTR and one run of
-     * the handler, which traps; the process survives a trap afterwards */
+    /* 4. pselect, ppoll and epoll_pwait hand their mask to the kernel. With SIGUSR1 blocked and pending, a full mask
+     * keeps it blocked, so the wait times out and no handler runs. An empty one lets it in: EINTR, and one run of the
+     * handler, which traps. The process survives a trap afterwards. */
     {
         static const char *const waits[] = {"pselect", "ppoll", "epoll_pwait"};
         sigset_t full, empty, usr1, before;
@@ -170,7 +170,7 @@ int main(void)
         fails++;
         printf("FAIL sigsuspend rc=%d errno=%d hits=%d\n", rc, errno, hits);
     }
-    /* 6. the program cannot take SIGSYS for itself; installation looks successful and traps keep working */
+    /* 6. the program cannot take SIGSYS for itself: installation looks successful and traps keep working */
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = h_stat;
     struct sigaction old;

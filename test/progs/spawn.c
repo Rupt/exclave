@@ -9,8 +9,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 static int fails;
-/* a field of /proc/self/status in kB: VmSize counts every mapping, touched or not, so a mapping left behind per spawn
- * shows whole */
+/* a field of /proc/self/status in kB. VmSize counts every mapping, touched or not, so a mapping left behind per spawn
+ * shows whole. */
 static long status_kb(const char *field)
 {
     FILE *f = fopen("/proc/self/status", "r");

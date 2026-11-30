@@ -1,13 +1,17 @@
-/* x28.c — 7.5.3 on aarch64: a Go program without cgo keeps its goroutine in x28, and Go's preemption signal may land
- * in the launcher's handler mid-trap and read the register as it finds it there. Built with -ffixed-x28, as Go's code
- * is, the program holds a sentinel in x28 while it issues trapped syscalls with a bare svc under a 200 µs timer, whose
- * handler reads x28. The kernel keeps a program's registers, so every read finds the sentinel, wherever the signal
- * landed. Prints one line: the timer's signals while armed, how many of them landed during a trap, how many read
- * another value, and how many traps answered other than 0. A signal that lands during a trap is presented the trap
- * site's frame (7.5.7), counter and stack pointer, so the handler tells it by where its own frame lies: natively and
- * outside a trap the context it is given sits one ucontext below the stack pointer that context names; during a trap
- * the trap's frame, the launcher's and the kernel's second frame lie between. Elsewhere than aarch64 it says so and
- * exits 0. */
+/* x28.c — 7.5.3 on aarch64. A Go program without cgo keeps its goroutine in x28. Go's preemption signal may land in
+ * the launcher's handler mid-trap and read the register as it finds it there.
+ *
+ * Built with -ffixed-x28, as Go's code is, the program holds a sentinel in x28 while it issues trapped syscalls with a
+ * bare svc under a 200 µs timer. The timer's handler reads x28. The kernel keeps a program's registers, so every read
+ * finds the sentinel, wherever the signal landed.
+ *
+ * A signal that lands during a trap is presented the trap site's frame (7.5.7), counter and stack pointer. The handler
+ * tells it by where its own frame lies. Natively, and outside a trap, the context it is given sits one ucontext below
+ * the stack pointer that context names. During a trap, the trap's frame, the launcher's and the kernel's second frame
+ * lie between.
+ *
+ * Prints one line: the timer's signals while armed, how many of them landed during a trap, how many read another
+ * value, and how many traps answered other than 0. Elsewhere than aarch64 it says so and exits 0. */
 #define _GNU_SOURCE
 #include <stdio.h>
 

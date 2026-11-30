@@ -1,18 +1,18 @@
-/* magic_links.c — a magic link to an object with no path reaches the object, as the kernel's walk does (DESIGN.md
- * 7.4.3).
+/* magic_links.c — a magic link to an object with no path reaches the object, as the kernel's walk does
+ * (DESIGN.md 7.4.3).
  *
- * Mode "pathless DIR": for stdin (a pipe the caller gives), a pipe, a memfd, an inotify descriptor and a file unlinked
- * from DIR, stat, statx and faccessat2 through /proc/self/fd/N, and stat of /dev/stdin, must find the object fstat
- * finds; an O_TMPFILE file in DIR is linked into DIR through its magic link. Each line names a case and ends "ok", or
- * "errno N" where a call failed, which the driver accepts only where the kernel natively lacks the call, or says what
- * differed.
+ * Mode "pathless DIR": the objects are stdin (a pipe the caller gives), a pipe, a memfd, an inotify descriptor and a
+ * file unlinked from DIR. stat, statx and faccessat2 through /proc/self/fd/N, and stat of /dev/stdin, must find the
+ * object fstat finds. An O_TMPFILE file in DIR is linked into DIR through its magic link. Each line names a case and
+ * ends "ok", or says what differed, or "errno N" where a call failed. The driver accepts an errno only where the kernel
+ * natively lacks the call.
  *
  * Mode "deleted-name DIR": DIR, a directory of the tree named "... (deleted)", is a path, so a descriptor on it is
- * the exclave's and creating under it answers EROFS. One line per call: its errno, or "created".
+ * the exclave's. Creating under it answers EROFS. One line per call: its errno, or "created".
  *
- * Mode "link-empty DIR": linkat with AT_EMPTY_PATH on a descriptor whose file has no path: an O_TMPFILE file and an
- * unlinked file in DIR, a memfd, a pipe, a socket and a directory removed after it was opened, each linked as
- * DIR/NAME, and the O_TMPFILE file linked into the tree. One line per case, "link-empty NAME ok" where the link was
+ * Mode "link-empty DIR": linkat with AT_EMPTY_PATH on a descriptor whose file has no path. An O_TMPFILE file and an
+ * unlinked file in DIR, a memfd, a pipe, a socket and a directory removed after it was opened are each linked as
+ * DIR/NAME, and the O_TMPFILE file is linked into the tree. One line per case: "link-empty NAME ok" where the link was
  * made and is the descriptor's file, or "link-empty NAME errno N" (test/kernel_answers.py has the kernel's answers). */
 #define _GNU_SOURCE
 #include <errno.h>

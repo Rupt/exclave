@@ -1,8 +1,9 @@
-/* mem_policy.c — a process under prctl(PR_SET_MDWE), the policy systemd's MemoryDenyWriteExecute sets (6.3): no mapping
- * both writable and executable, and none made executable that was not (map_deny_write_exec, include/linux/mman.h),
- * inherited across execve (DESIGN.md 7.4.2). What the policy refuses, what it allows, and that a handler and the
- * programs the process then runs work under it. usage: mem_policy. Prints one line per case: the case and its answer
- * (test/kernel_answers.py has the kernel's). Three pages, no loop. */
+/* mem_policy.c — a process under prctl(PR_SET_MDWE), the policy systemd's MemoryDenyWriteExecute sets (Linux 6.3).
+ * It allows no mapping both writable and executable, and none made executable that was not (map_deny_write_exec,
+ * include/linux/mman.h). It is inherited across execve (DESIGN.md 7.4.2). The cases: what the policy refuses, what it
+ * allows, and that a handler and the programs the process then runs work under it. usage: mem_policy. Prints one line
+ * per case: the case and its answer (test/kernel_answers.py has the kernel's). It maps three pages at most and runs no
+ * loop. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>

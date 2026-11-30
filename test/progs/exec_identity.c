@@ -1,11 +1,15 @@
 /* exec_identity.c — the identity a program exec'd from inside gets (DESIGN.md 7.4.5, 7.6, 17.4): comm, AT_EXECFN and a
- * script's $0 as the kernel spells them, for a host ELF exec'd by an absolute and by a relative path with argv[0]
- * renamed, a host script exec'd relative to a descriptor and through a descriptor alone (/dev/fd/N/name and /dev/fd/N),
- * a host ELF through a descriptor, a script of the tree through a descriptor alone when one is given, and execve's own
- * answers for a close-on-exec script descriptor, a header the loader cannot load, a loader the exclave lacks and
- * another machine's ELF. usage: exec_identity HOSTDIR [TREE-SCRIPT], or "exec_identity HOSTDIR --child LABEL" as the
- * program it copies and re-executes. Prints one line per case, "<case>: <answer>", the
- * same in every world, so the kernel under bwrap is the oracle; a descriptor number is printed as N. Exit 0 always. */
+ * script's $0 as the kernel spells them. The cases:
+ * - a host ELF exec'd by an absolute and by a relative path, argv[0] renamed;
+ * - a host script exec'd relative to a descriptor and through a descriptor alone (/dev/fd/N/name and /dev/fd/N);
+ * - a host ELF through a descriptor;
+ * - a script of the tree through a descriptor alone, when one is given;
+ * - execve's own answers for a close-on-exec script descriptor, a header the loader cannot load, a loader the exclave
+ *   lacks and another machine's ELF.
+ *
+ * usage: exec_identity HOSTDIR [TREE-SCRIPT], or "exec_identity HOSTDIR --child LABEL" as the program it copies and
+ * re-executes. Prints one line per case, "<case>: <answer>", the same in every world, so the kernel under bwrap is the
+ * oracle. A descriptor number is printed as N. Exit 0 always. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -182,7 +186,7 @@ int main(int argc, char **argv)
     setenv("L", "dfd script", 1);
     char *const s_av[] = {"s.sh", 0};
     child_lines("dfd script", hfd, "s.sh", s_av, 0);
-    /* the script through /dev/fd/N alone: comm the file's own name; close-on-exec refused before anything runs */
+    /* the script through /dev/fd/N alone: comm is the file's own name, and close-on-exec is refused before it runs */
     int sfd = open(p, O_RDONLY | O_CLOEXEC);
     child_lines("cloexec script", sfd, "", s_av, AT_EMPTY_PATH);
     close(sfd);

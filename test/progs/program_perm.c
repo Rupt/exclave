@@ -1,8 +1,8 @@
 /* program_perm.c — a write-open or truncate of the running program's own file, on a host path, when its mode forbids
- * writing (DESIGN.md 7.4.3, 13 item 29): may_open's permission check, EACCES (inode_permission, with O_TRUNC wanting
- * write access whatever the access mode: build_open_flags), comes before the ETXTBSY of do_dentry_open and
- * handle_truncate, and vfs_truncate's permission before its own ETXTBSY. Makes its own file unwritable and puts it
- * back. usage: program_perm. Prints one line per case: the case and the errno text, or ok (test/kernel_answers.py
+ * writing (DESIGN.md 7.4.3, 13 item 29). may_open's permission check, EACCES, comes before the ETXTBSY of
+ * do_dentry_open and handle_truncate (inode_permission; build_open_flags makes O_TRUNC want write access whatever the
+ * access mode). vfs_truncate's permission check comes before its own ETXTBSY. Makes its own file unwritable and puts
+ * it back. usage: program_perm. Prints one line per case: the case and the errno text, or ok (test/kernel_answers.py
  * has the kernel's answers). */
 #include <errno.h>
 #include <fcntl.h>

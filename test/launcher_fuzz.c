@@ -1,6 +1,8 @@
-/* launcher_fuzz.c — the launcher's parsers as a fuzz target (test/fuzz.c): the manifest parser, the #! line and the
- * wrapping of a program's seccomp filter, built for the host with HOST_TEST as test/manifest_test.c is. The
- * launcher's die is its refusal, one line and the end of the process, so here it ends the case: the arena the
+/* launcher_fuzz.c — the launcher's parsers as a fuzz target (test/fuzz.c): the manifest parser, the #! line, the
+ * TracerPid of a status file and the wrapping of a program's seccomp filter. Built for the host with HOST_TEST, as
+ * test/manifest_test.c is.
+ *
+ * The launcher's die is its refusal, one line and the end of the process, so here it ends the case. The arena the
  * manifest's strings go to is bounded, and a manifest that fills it is refused, not a finding. */
 #include <setjmp.h>
 #include <stdio.h>
@@ -20,7 +22,7 @@ void die(const char *what, const char *detail, long err)
     longjmp(refused, 1);
 }
 
-/* a refusal is an answer to an input; an invariant of the launcher's own broken is a finding */
+/* a refusal is an answer to an input, but a broken invariant of the launcher's own is a finding */
 void die_invariant(const char *what, long n)
 {
     fprintf(stderr, "die_invariant: %s %ld\n", what, n);
@@ -38,8 +40,8 @@ void fuzz_one(const unsigned char *data, size_t n)
     memset(&c, 0, sizeof c);
     char err[256];
     if (!setjmp(refused)) manifest_parse((const char *)data, n, &c, err, sizeof err);
-    /* the first BINPRM_BUF_SIZE bytes of a file, as the kernel reads them for a #! line, in the buffer the function
-     * asks for: one byte more, which it pads */
+    /* the first BINPRM_BUF_SIZE bytes of a file, as the kernel reads them for a #! line. The function asks for a buffer
+     * one byte longer, which it pads. */
     char line[BINPRM_BUF_SIZE + 1], script[] = "script", one[] = "one", two[] = "two";
     long k = n < BINPRM_BUF_SIZE ? (long)n : BINPRM_BUF_SIZE;
     memcpy(line, data, (size_t)k);
@@ -56,8 +58,8 @@ struct sd {
     uint64_t ip, args[6];
 };
 #define OTHER 0xffffffffffffffffULL /* a body the small interpreter does not model: no answer to compare */
-/* the instructions the kernel admits in a seccomp filter that this interpreter models; OTHER for any other, which the
- * kernel refuses or this does not need, and for a load past seccomp_data */
+/* the instructions the kernel admits in a seccomp filter that this interpreter models. Any other answers OTHER: the
+ * kernel refuses it, or this test does not need it. A load past seccomp_data answers OTHER too. */
 static uint64_t interpret(const struct sock_filter *p, long n, const struct sd *d)
 {
     uint32_t A = 0, X = 0, M[16] = {0};
@@ -129,8 +131,8 @@ static void filter_case(const unsigned char *data, size_t size)
         if (out[i].code == 0x05 ? out[i].k >= (uint32_t)(r - i - 1) : i + 1 + out[i].jt >= r || i + 1 + out[i].jf >= r)
             abort();
     }
-    /* the built filter answers what the body does from a program's address and from the judge slot, and allows a call
-     * from the rest of the syscall page; the probe, uname with MAGIC, is the prologue's and left out */
+    /* The built filter answers what the body does from a program's address and from the judge slot. It allows a call
+     * from the rest of the syscall page. The probe, uname with MAGIC, is the prologue's and left out. */
     struct sd d;
     memset(&d, 0, sizeof d);
     d.arch = AUDIT_ARCH_NATIVE;

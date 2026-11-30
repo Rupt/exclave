@@ -1,10 +1,14 @@
 /* mem_layout.c — where a program's memory lies and how it grows (fs/binfmt_elf.c's load_elf_binary, mm/mmap.c;
- * DESIGN.md 7.3, 17 item 4): the break against the image, its growth, the image against its loader and the stack, the
- * named mappings, the kernel's record of the image in /proc/self/stat, what /proc/self/exe holds, the kernel's copy of
- * the auxiliary vector, and an exec of itself under a lowered RLIMIT_AS and RLIMIT_DATA, without randomization, where
- * the image lies at the kernel's base, and with the argument area full. usage:
- * mem_layout; "mem_layout --child LABEL" is the program it re-executes. Prints one line per case, "<case>:
- * <answer>", the same in every world, so the kernel under bwrap is the oracle. Exit 0 always. */
+ * DESIGN.md 7.3, 17 item 4):
+ * - the break against the image, and its growth;
+ * - the image against its loader and the stack, and the named mappings;
+ * - the kernel's record of the image in /proc/self/stat;
+ * - what /proc/self/exe holds, and the kernel's copy of the auxiliary vector;
+ * - an exec of itself under a lowered RLIMIT_AS and RLIMIT_DATA, without randomization, where the image lies at the
+ *   kernel's base, and with the argument area full.
+ *
+ * usage: mem_layout; "mem_layout --child LABEL" is the program it re-executes. Prints one line per case,
+ * "<case>: <answer>", the same in every world, so the kernel under bwrap is the oracle. Exit 0 always. */
 #define _GNU_SOURCE
 #include <elf.h>
 #include <errno.h>
@@ -89,7 +93,7 @@ static uintptr_t stat_field(int n)
 }
 
 /* the kernel's record of the image's data and of its break (mm_struct, proc(5)'s fields 45 to 47) against the
- * program's own; exec_auxv measures the record's code, stack and strings */
+ * program's own. exec_auxv measures the record's code, stack and strings. */
 static void record(const char *label)
 {
     uintptr_t ilo, ihi;
@@ -99,9 +103,9 @@ static void record(const char *label)
     printf("%s stat start_brk within 1 GB above image end: %s\n", label, yn(sb >= ihi && sb - ihi <= (1UL << 30)));
 }
 
-/* whether a mapping named [heap] holds the megabyte from a, and where the first of that name starts, read by the
- * calls themselves: a libc's stream may take its buffer from the break. musl's allocator maps guard pages into the
- * break, so several mappings bear the name */
+/* whether a mapping named [heap] holds the megabyte from a, and where the first of that name starts. It reads by the
+ * calls themselves, since a libc's stream may take its buffer from the break. musl's allocator maps guard pages into
+ * the break, so several mappings bear the name. */
 static int heap_holds(uintptr_t a, uintptr_t *first)
 {
     char buf[1 << 15]; /* on the stack: the image's own data is what the lowered RLIMIT_DATA cases measure */
@@ -132,8 +136,8 @@ static void report(const char *label)
     printf("%s brk within 1 GB above image end: %s\n", label, yn(brk0 >= ihi && brk0 - ihi <= (1UL << 30)));
     printf("%s brk above end symbol: %s\n", label, yn(brk0 >= (uintptr_t)end));
     printf("%s brk page aligned: %s\n", label, yn(brk0 % 4096 == 0));
-    /* a megabyte further from where the break is by now, a libc's first buffer taken: the libc keeps its own note of
-     * the break, so nothing of its that may take memory runs until the break is back */
+    /* a megabyte further from where the break is by now, after a libc's first buffer was taken. The libc keeps its own
+     * note of the break, so nothing of the libc's that may take memory runs until the break is back. */
     uintptr_t cur = (uintptr_t)syscall(SYS_brk, 0);
     int grew = (uintptr_t)syscall(SYS_brk, cur + (1 << 20)) == cur + (1 << 20);
     uintptr_t hlo = 0;
@@ -171,7 +175,7 @@ static void exe_file(const char *label)
     }
     int ok = pread(fd, &eh, sizeof eh, 0) == sizeof eh;
     const ElfW(Ehdr) *me = (const ElfW(Ehdr) *)((const char *)aux_pointer(AT_PHDR) - sizeof(ElfW(Ehdr)));
-    /* a PIE's header is mapped at its base; compare what does not move */
+    /* a PIE's header is mapped at its base, so compare what does not move */
     printf("%s /proc/self/exe header is ours: %s\n", label,
            yn(ok && eh.e_phnum == getauxval(AT_PHNUM) && eh.e_type == me->e_type && eh.e_phoff == sizeof eh));
     close(fd);
@@ -220,9 +224,9 @@ static void kernel_auxv(const char *label)
     }
 }
 
-/* where the kernel puts a program without randomization: where it is linked, or, a position-independent one that
- * names a loader, two thirds up the address space (ELF_ET_DYN_BASE), which ends where the stack does then, aligned
- * down as the image asks */
+/* where the kernel puts a program without randomization: where it is linked. A position-independent one that names a
+ * loader goes two thirds up the address space (ELF_ET_DYN_BASE), which then ends where the stack does, aligned down as
+ * the image asks. */
 static uintptr_t et_dyn_base(void)
 {
     uintptr_t slo, shi, base;
@@ -279,8 +283,8 @@ static void run(const char *label, int resource, rlim_t soft, unsigned long pers
     pid_t pid = fork();
     if (pid == 0) {
         if (resource >= 0) {
-            /* a loader that cannot map its libraries under the limit says so, and so does the launcher: the status
-             * is the answer */
+            /* a loader that cannot map its libraries under the limit says so, and so does the launcher. The status is
+             * the answer. */
             int quiet = open("/dev/null", O_WRONLY);
             if (quiet >= 0) dup2(quiet, 2);
             struct rlimit rl;
@@ -303,8 +307,9 @@ static void run(const char *label, int resource, rlim_t soft, unsigned long pers
     else if (WIFEXITED(st) && WEXITSTATUS(st)) printf("%s: status %d\n", label, WEXITSTATUS(st));
 }
 
-/* the largest argument that still execs with the environment as it is, against the kernel's rule (bprm_stack_limits:
- * a quarter of a 1 MB stack limit, lowered, less the pointers, the strings counted with their NULs) */
+/* the largest argument that still execs with the environment as it is, against the kernel's rule in
+ * bprm_stack_limits: a quarter of the stack limit, lowered to 1 MB, less the pointers, the strings counted with their
+ * NULs */
 static void arg_limit(void)
 {
     struct rlimit rl;
@@ -362,8 +367,8 @@ int main(int argc, char **argv)
         child(argv[2]);
         return 0;
     }
-    /* whether this kernel lets a process give it the record of its image, and has random numbers to place one by:
-     * the launcher places a program as the kernel does where both hold (7.3) */
+    /* whether this kernel lets a process give it the record of its image, and has random numbers to place one by.
+     * Where both hold, the launcher places a program as the kernel does (7.3). */
     unsigned size = 0;
     unsigned long rnd;
     printf("PR_SET_MM_MAP and getrandom: %s\n",

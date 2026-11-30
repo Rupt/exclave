@@ -1,8 +1,11 @@
-/* rename_dots.c — a rename whose last name is "." or "..", in do_renameat2's order (DESIGN.md 7.4.3, 17.4): the parents
- * are looked up, then the two mounts compared (EXDEV), then such a name refused (EBUSY, or EEXIST for the new name
- * under RENAME_NOREPLACE), then the mount wanted writable (EROFS). usage: rename_dots HOSTDIR OTHERDIR (two writable
- * host directories; whether they lie on different mounts is the caller's to know). Prints one line per case: the
- * case and the errno's name, or ok (test/kernel_answers.py has the kernel's answers). */
+/* rename_dots.c — a rename whose last name is "." or "..", in do_renameat2's order (DESIGN.md 7.4.3, 17.4):
+ * 1. the parents are looked up;
+ * 2. the two mounts are compared (EXDEV);
+ * 3. such a name is refused (EBUSY, or EEXIST for the new name under RENAME_NOREPLACE);
+ * 4. the mount must be writable (EROFS).
+ * usage: rename_dots HOSTDIR OTHERDIR, two writable host directories. Whether they lie on different mounts is the
+ * caller's to know. Prints one line per case: the case and the errno's name, or ok (test/kernel_answers.py has the
+ * kernel's answers). */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -92,7 +95,7 @@ int main(int argc, char **argv)
     try("hfile/. to hnew", hfdot, hnew, 0);
     try("hnew to hfile/.", hnew, hfdot, 0);
     try("missing/. to other", hmiss, onew, 0);
-    /* the exclave's mount against the host's: EXDEV; its own: EBUSY, then EROFS */
+    /* the exclave's mount against the host's is EXDEV, and against its own EBUSY, then EROFS */
     try("/usr/share/. to other", "/usr/share/.", onew, 0);
     try("other to /usr/share/..", onew, "/usr/share/..", 0);
     try("/usr/share/. to hnew", "/usr/share/.", hnew, 0);

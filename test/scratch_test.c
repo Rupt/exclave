@@ -1,10 +1,15 @@
 /* scratch_test.c — the scratch pool's sweep under the interleaving that would hand one chunk to two handlers without
- * the sequence rule (DESIGN.md 7.5.4, 13 item 44). Built on the host with src/scratch.c and -DHOST_TEST, which calls
- * scratch_test_between between a sweep's judgement that a chunk's owner is dead and its release. A chunk is left by a
- * process that has exited, as a vfork child that exec'd leaves one; sweep A judges it dead, and before A releases it,
- * sweep B reclaims it and C claims it; A must then leave C's chunk alone. Without the sequence rule A would release it
- * and claim it, and A and C would hold one chunk. The launcher's syscalls go through its page, which this program maps
- * as the launcher's startup does. x86-64 and aarch64; prints one line, exit 0 when it holds. */
+ * the sequence rule (DESIGN.md 7.5.4, 13 item 44).
+ *
+ * Built on the host with src/scratch.c and -DHOST_TEST. Under it src/scratch.c calls scratch_test_between between a
+ * sweep's judgement that a chunk's owner is dead and its release.
+ *
+ * A process that has exited leaves a chunk, as a vfork child that exec'd leaves one. Sweep A judges it dead. Before A
+ * releases it, sweep B reclaims it and C claims it. A must then leave C's chunk alone. Without the sequence rule A
+ * would release it and claim it, and A and C would hold one chunk.
+ *
+ * The launcher's syscalls go through its page, which this program maps as the launcher's startup does. x86-64 and
+ * aarch64. Prints one line; exit 0 when it holds. */
 #define _GNU_SOURCE
 #include <stdint.h>
 #include <stdio.h>

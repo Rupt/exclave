@@ -1,9 +1,11 @@
 /* unwind_frame.c — an unwind from a signal handler that ran during a trapped call walks into the program's frames at
- * the trap site (DESIGN.md 7.5.7, 13 item 58): a thread blocked in a trapped open of a FIFO cancelled by a deferred
- * pthread_cancel, its cleanup handler pushed in C built with -fexceptions, where glibc's cancellation unwinds from its
- * handler; and a forced unwind of libgcc's own from a handler for a signal that lands in such an open, through a
- * caller holding a cleanup. Built with -fexceptions by its test. usage: unwind_frame HOSTDIR. Prints one line per
- * case, the same in every world where the kernel is the oracle. Exit 0 always. */
+ * the trap site (DESIGN.md 7.5.7, 13 item 58). The cases:
+ * - a thread blocked in a trapped open of a FIFO, cancelled by a deferred pthread_cancel, its cleanup handler pushed
+ *   in C built with -fexceptions. glibc's cancellation unwinds from its handler.
+ * - a forced unwind of libgcc's own, from a handler for a signal that lands in such an open, through a caller holding
+ *   a cleanup.
+ * Built with -fexceptions by its test. usage: unwind_frame HOSTDIR. Prints one line per case, the same in every world
+ * where the kernel is the oracle. Exit 0 always. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>

@@ -1,7 +1,7 @@
-/* tracer_exe.c — /proc/<pid>/exe of a traced process, read by its tracer and by another process (DESIGN.md 7.6): a
- * debugger learns what it debugs from the link at every exec, and natively it names the file the kernel exec'd.
- * usage: tracer_exe PROGRAM [ARGS...]; the child asks to be traced and execs PROGRAM, and at the stop after its exec
- * the tracer and a forked sibling that does not trace it read the link. Prints "tracer: TEXT", "other: TEXT" and the
+/* tracer_exe.c — /proc/<pid>/exe of a traced process, read by its tracer and by another process (DESIGN.md 7.6). A
+ * debugger learns what it debugs from the link at every exec, and natively the link names the file the kernel exec'd.
+ * usage: tracer_exe PROGRAM [ARGS...]. The child asks to be traced and execs PROGRAM. At the stop after its exec, the
+ * tracer and a forked sibling that does not trace it read the link. Prints "tracer: TEXT", "other: TEXT" and the
  * child's end; exit 0 always. */
 #define _GNU_SOURCE
 #include <signal.h>

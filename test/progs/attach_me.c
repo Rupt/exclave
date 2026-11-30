@@ -1,7 +1,7 @@
 /* attach_me.c — a program for a debugger to attach to (DESIGN.md 7.6, 13 item 62). It lets any process of its user
- * trace it, as Yama's ptrace_scope 1 otherwise lets only an ancestor, prints its pid, and makes a trapped call ten
- * times a second until a tracer has appeared and five more calls have been made under it. Exit 0 then, 3 when no
- * tracer comes within 20 seconds. usage: attach_me */
+ * trace it, where Yama's ptrace_scope 1 otherwise lets only an ancestor. It prints its pid, then makes a trapped call
+ * ten times a second until a tracer has appeared and five more calls have been made under it. usage: attach_me. Exit 0
+ * then, 3 when no tracer comes within 20 seconds. */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>

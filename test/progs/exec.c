@@ -1,5 +1,12 @@
-/* exec.c — exec fidelity: /proc/self/exe, own ELF header, fexecve of a wrapper and of an original, execvp past a
- * non-executable PATH hit, a program with its own seccomp filter, the persona an exec keeps. Mode in argv[1]. */
+/* exec.c — exec fidelity, in modes named by argv[1]:
+ * - /proc/self/exe and the program's own ELF header;
+ * - fexecve of a wrapper and of an original;
+ * - execvp past a non-executable PATH hit;
+ * - a program with its own seccomp filter;
+ * - the persona an exec keeps;
+ * - a variable at a mapping's end, NULL and bad vectors, execveat of a symlink, the log kept out of a program's
+ *   descriptors, and the kernel's permission triads;
+ * - and the helper modes the others exec: child, personality, script, showenv. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -89,8 +96,8 @@ int main(int argc, char **argv)
     if (!strcmp(mode, "seccomp")) {
         struct sock_filter f[] = {BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)};
         struct sock_fprog p = {1, f};
-        /* 7.4.2: a program's own sandbox is installed, in either form, the queries are answered, and the filter is
-         * inherited by the exec that follows, which runs under it */
+        /* 7.4.2: a program's own sandbox is installed in either form, and the queries are answered. The exec that
+         * follows inherits the filter and runs under it. */
         if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)) {
             perror("no_new_privs");
             return 1;
@@ -123,8 +130,8 @@ int main(int argc, char **argv)
         perror("execl");
         return 1;
     }
-    /* the persona an exec keeps (begin_new_exec clears only PER_CLEAR_ON_SETID, and that for setid), and where the
-     * program's own code landed, the same in every run without randomisation */
+    /* the persona an exec keeps (begin_new_exec clears only PER_CLEAR_ON_SETID, and that for setid). Also where the
+     * program's own code landed, the same in every run without randomisation. */
     if (!strcmp(mode, "persona")) {
         struct utsname u;
         uname(&u);
@@ -147,9 +154,9 @@ int main(int argc, char **argv)
                getenv("EXCLAVE_COMMX") ? getenv("EXCLAVE_COMMX") : "-");
         return 0;
     }
-    /* a variable in the last bytes before an unmapped page, between others: the handler
-     * reads every variable's head in one batch, and one it cannot read whole falls back
-     * to its own read without losing the rest (DESIGN.md 16.6 item 6) */
+    /* a variable in the last bytes before an unmapped page, between others. The handler reads every variable's head in
+     * one batch. One it cannot read whole falls back to its own read without losing the rest
+     * (DESIGN.md 16.6 item 6). */
     if (!strcmp(mode, "envedge")) {
         char *pg = mmap(0, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (pg == MAP_FAILED) {
@@ -164,8 +171,8 @@ int main(int argc, char **argv)
         perror("execve");
         return 1;
     }
-    /* NULL and bad vectors behave as the kernel makes them: the errno, and a line "TARGET CASE: OUTPUT" with the first
-     * line the program wrote */
+    /* NULL and bad vectors behave as the kernel makes them. Each gives the errno, and a line "TARGET CASE: OUTPUT" with
+     * the first line the program wrote. */
     if (!strcmp(mode, "vectors")) {
         int fails = 0;
         for (int t = 2; t < argc; t++) {

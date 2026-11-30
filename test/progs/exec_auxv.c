@@ -1,10 +1,14 @@
 /* exec_auxv.c — the initial stack and the auxiliary vector a program gets (fs/binfmt_elf.c's create_elf_tables;
- * DESIGN.md 7.3, 17.4), from its own run and from an exec of itself: each AT_ entry against the program's own header,
- * entry and loader, AT_RANDOM's place and freshness, the order and placement of argc, argv, envp, the auxiliary vector
- * and the strings, /proc/self/stat's code, stack and argument fields against the program's own, cmdline against argv, a
- * setuid and a setgid copy, and the descriptors an exec'd program finds open under soft limits of 3, 4 and 8 and a hard
- * limit of 3. usage: exec_auxv HOSTDIR; "exec_auxv --child LABEL" is the program it re-executes. Prints one line per
- * case, "<case>: <answer>", the same in every world, so the kernel under bwrap is the oracle. Exit 0 always. */
+ * DESIGN.md 7.3, 17.4), from its own run and from an exec of itself:
+ * - each AT_ entry against the program's own header, entry and loader;
+ * - AT_RANDOM's place and freshness;
+ * - the order and placement of argc, argv, envp, the auxiliary vector and the strings;
+ * - /proc/self/stat's code, stack and argument fields against the program's own, and cmdline against argv;
+ * - a setuid and a setgid copy;
+ * - the descriptors an exec'd program finds open under soft limits of 3, 4 and 8 and a hard limit of 3.
+ *
+ * usage: exec_auxv HOSTDIR; "exec_auxv --child LABEL" is the program it re-executes. Prints one line per case,
+ * "<case>: <answer>", the same in every world, so the kernel under bwrap is the oracle. Exit 0 always. */
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <elf.h>
@@ -103,8 +107,8 @@ static void report(const char *L, int argc, char **argv)
     while (*e) e++;
     int nenv = (int)(e - envp);
     Elf64_auxv_t *auxv = (Elf64_auxv_t *)(e + 1);
-    /* glibc records the initial stack pointer; musl does not, and there argv - 1 is where the kernel put argc, so the
-     * two placement lines below hold by construction and the rest still compares (17 item 4) */
+    /* glibc records the initial stack pointer. musl does not, and there argv - 1 is where the kernel put argc. The two
+     * placement lines below then hold by construction, and the rest still compares (17 item 4). */
 #ifdef __GLIBC__
     uintptr_t *sp = (uintptr_t *)__libc_stack_end;
 #else
@@ -218,11 +222,9 @@ static void report(const char *L, int argc, char **argv)
     setenv("EXEC_AUXV_PARENT_RANDOM", hex, 1);
 }
 
-/* the program the descriptor cases exec: static, so that no loader needs a descriptor of its own; it lists its open
- * descriptors, the one it lists with left out, and its soft limit */
-/* the program the descriptor cases exec: static, so that no loader needs a descriptor of its own; it lists its open
- * descriptors, the one it lists with and the launcher's log (EXCLAVE_LOG, which a loader-path program inherits) left
- * out, and its soft limit */
+/* the program the descriptor cases exec. It is static, so that no loader needs a descriptor of its own. It lists its
+ * open descriptors and its soft limit, leaving out the one it lists with and the launcher's log (EXCLAVE_LOG, which a
+ * loader-path program inherits). */
 static const char FDS_SRC[] =
     "#include <dirent.h>\n#include <errno.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n"
     "#include <sys/resource.h>\n#include <unistd.h>\n"
@@ -258,7 +260,7 @@ static void copy_self(const char *to, mode_t mode)
     chmod(to, mode);
 }
 
-/* run path with argv in a child, the output through; on a failed exec print the errno */
+/* runs path with argv in a child, its output passed through. A failed exec prints the errno. */
 static void child(const char *tag, const char *path, char *const *av, void (*prep)(void))
 {
     fflush(stdout);
@@ -344,7 +346,7 @@ int main(int argc, char **argv)
     }
     char cmd[16384], fdsprog[4096];
     snprintf(fdsprog, sizeof fdsprog, "%s/fds", hd);
-    /* the compiler's complaint is not the program's: a tree without a static libc gets the line below in its place */
+    /* the compiler's complaint is not the program's answer: a tree without a static libc prints the line below */
     snprintf(cmd, sizeof cmd, "%s -static -o %s/fds %s/fds.c 2>/dev/null", getenv("CC") ? getenv("CC") : "cc", hd, hd);
     fflush(stdout);
     /* NOLINTNEXTLINE(bugprone-command-processor) a shell command line, the same in both worlds */

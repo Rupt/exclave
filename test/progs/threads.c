@@ -1,7 +1,9 @@
-/* threads.c — threads and floating point (the clone3 regression), TLS, dlopen, chdir and relative paths, 64 threads
- * calling stat concurrently, each on a directory and a file of the tree of its own, found by their directory entries'
- * types without a stat, so that the launcher's cache takes new components while it answers for others; each answer
- * must be the kind its path names. Prints FAIL lines; exit 1 on any. */
+/* threads.c — threads under the launcher:
+ * - threads and floating point (the clone3 regression), TLS, dlopen, chdir and relative paths;
+ * - 64 threads calling stat concurrently, each on a directory and a file of the tree of its own. They are found by
+ *   their directory entries' types without a stat, so that the launcher's cache takes new components while it answers
+ *   for others. Each answer must be the kind its path names.
+ * Prints FAIL lines; exit 1 on any. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -40,8 +42,8 @@ static int ndirs = 1, nfiles = 1;
 static void find_paths(void)
 {
     static const char *const in[] = {"/usr/include", "/usr/share", "/usr/lib", "/usr/bin"};
-    /* getdents64 through syscall, since the suite's pruned tree may lack <dirent.h>: struct linux_dirent64 has the
-     * record's length at 16, its type at 18 and its name at 19 */
+    /* getdents64 through syscall, since the suite's pruned tree may lack <dirent.h>. struct linux_dirent64 has the
+     * record's length at 16, its type at 18 and its name at 19. */
     static char buf[32768];
     for (unsigned i = 0; i < sizeof in / sizeof *in; i++) {
         int d = open(in[i], O_RDONLY | O_DIRECTORY | O_CLOEXEC);

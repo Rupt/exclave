@@ -1,10 +1,13 @@
-/* fd_procs.c — descriptors and processes around trapped calls (DESIGN.md 7.4.3, 7.4.5, 7.5.4, 17 item 4): the
- * descriptors a program starts with and the number a trapped open returns, with holes, under a soft limit at the
- * table's edge and after close_range; another process's /proc/<pid>/fd, cwd and task links; a directory changed by a
- * clone(CLONE_VM) child without CLONE_FS, by a thread, and by posix_spawn's chdir action; a descriptor of the tree
- * passed by SCM_RIGHTS and taken by pidfd_getfd; and wait statuses of children that exec'd. usage: fd_procs HOSTDIR;
- * "fd_procs --child LABEL" is the program it re-executes. Prints one line per case, "<case>: <answer>", the same in
- * every world, so the kernel under bwrap is the oracle. Exit 0 always. */
+/* fd_procs.c — descriptors and processes around trapped calls (DESIGN.md 7.4.3, 7.4.5, 7.5.4, 17 item 4):
+ * - the descriptors a program starts with, and the number a trapped open returns: with holes, under a soft limit at
+ *   the table's edge and after close_range;
+ * - another process's /proc/<pid>/fd, cwd and task links;
+ * - a directory changed by a clone(CLONE_VM) child without CLONE_FS, by a thread, and by posix_spawn's chdir action;
+ * - a descriptor of the tree passed by SCM_RIGHTS and taken by pidfd_getfd;
+ * - wait statuses of children that exec'd.
+ *
+ * usage: fd_procs HOSTDIR; "fd_procs --child LABEL" is the program it re-executes. Prints one line per case,
+ * "<case>: <answer>", the same in every world, so the kernel under bwrap is the oracle. Exit 0 always. */
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
@@ -34,7 +37,7 @@
 static char self[PATH_MAX];
 static const char *marker = "/usr/share/exclave-test-marker";
 
-/* errno's name, for the errors the cases meet; strerrorname_np is glibc's alone */
+/* errno's name, for the errors the cases meet, since strerrorname_np is glibc's alone */
 static const char *en(int e)
 {
     switch (e) {
@@ -432,7 +435,7 @@ static void statuses(const char *hostdir)
     printf("group killed: %s %d\n", WIFSIGNALED(s) ? "signal" : "exit", WIFSIGNALED(s) ? WTERMSIG(s) : WEXITSTATUS(s));
 }
 
-/* a program exec'd with some of 0, 1 and 2 closed: what it holds and where its first open lands; it answers on 7 */
+/* a program exec'd with some of 0, 1 and 2 closed: what it holds and where its first open lands. It answers on 7. */
 static void closed_std(void)
 {
     static const struct {
@@ -480,8 +483,8 @@ int main(int argc, char **argv)
     cwds(argv[1]);
     passing();
     statuses(argv[1]);
-    /* from wherever the cases left the working directory: the program this one execs is this one, by its path, which
-     * every process of the run sees (8.1 rule 4) */
+    /* Whatever working directory the cases left, this program execs itself by its path, which every process of the
+     * run sees (8.1 rule 4). */
     closed_std();
     return 0;
 }

@@ -1,11 +1,16 @@
-/* seccomp_filter.c — a program's own seccomp filter, as the kernel applies it (DESIGN.md 7.4.2, 13 item 5): ERRNO
- * filters on path calls the launcher translates, at exclave and host paths; two filters, where among ERRNO answers the
- * newer one's wins and any ERRNO outranks an ALLOW whatever the filters' order; a LOG filter; an sshd-shaped allow-list
- * whose default kills, with the launcher's own calls, its restorer included, absent from the list; TSYNC and a thread
- * without it; fork; an exec, whose new image is judged by the inherited filter; a vfork child's filter; PR_GET_SECCOMP;
- * and the installs the kernel refuses or the launcher refuses visibly. Every case that installs a filter runs in a
- * child of its own. usage: seccomp_filter HOSTDIR. Prints one line per case, "<case>: <answer>", an answer "ok" or an
- * errno's name, and a child's end as its wait status. Exit 0 always. */
+/* seccomp_filter.c — a program's own seccomp filter, as the kernel applies it (DESIGN.md 7.4.2, 13 item 5):
+ * - ERRNO filters on path calls the launcher translates, at exclave and host paths;
+ * - two filters: among ERRNO answers the newer one's wins, and any ERRNO outranks an ALLOW whatever the filters' order;
+ * - a LOG filter;
+ * - an sshd-shaped allow-list whose default kills, with the launcher's own calls, its restorer included, absent from
+ *   the list;
+ * - TSYNC and a thread without it, fork, an exec whose new image the inherited filter judges, a vfork child's filter;
+ * - PR_GET_SECCOMP;
+ * - the installs the kernel refuses or the launcher refuses visibly.
+ * Every case that installs a filter runs in a child of its own.
+ *
+ * usage: seccomp_filter HOSTDIR. Prints one line per case, "<case>: <answer>". An answer is "ok" or an errno's name,
+ * and a child's end is its wait status. Exit 0 always. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -107,7 +112,7 @@ static const char *status(int st)
     else snprintf(b, sizeof b, "signal %s", WTERMSIG(st) == SIGSYS ? "SYS" : WTERMSIG(st) == SIGKILL ? "KILL" : "?");
     return b;
 }
-/* a case in a child of its own, so that its filters stay there; its end reported */
+/* runs a case in a child of its own, so that its filters stay there, and reports the child's end */
 static void in_child(const char *name, void (*fn)(void))
 {
     pid_t p = fork();
@@ -169,8 +174,8 @@ static void log_filter(void)
     line("log openat host", res(open_close(hostfile)));
 }
 
-/* an sshd-shaped sandbox: an allow-list, ERRNO for one call, KILL_PROCESS for everything else; nothing the launcher
- * issues for itself (getpid, gettid, process_vm_readv, rt_sigreturn) is listed */
+/* an sshd-shaped sandbox: an allow-list, ERRNO for one call, KILL_PROCESS for everything else. Nothing the launcher
+ * issues for itself (getpid, gettid, process_vm_readv, rt_sigreturn) is listed. */
 static void allow_list(int last)
 {
     struct sock_filter f[] = {

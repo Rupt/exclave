@@ -1,9 +1,10 @@
 /* cwd_rename.c — the exerciser of DESIGN.md 13 item 14: relative lookups from the working directory while another
  * thread renames its parent back and forth. Four threads stat and open "x" relative to the working directory, a
  * million lookups in all or SECONDS, whichever comes first. The kernel resolves each lookup from the directory itself,
- * so none fails; the launcher reads the directory's name and walks it, so a rename meanwhile can fail one. Run in both
- * worlds by scripts/exercise --exclave EXCLAVE test/progs/cwd_rename.c HOSTDIR; prints one line, `rename: ok` or
- * `rename: F of N failed (R per million)`. */
+ * so none fails. The launcher reads the directory's name and walks it, so a rename meanwhile can fail one.
+ *
+ * Run in both worlds by scripts/exercise --exclave EXCLAVE test/progs/cwd_rename.c HOSTDIR. Prints one line,
+ * `rename: ok` or `rename: F of N failed (R per million)`. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>

@@ -1,9 +1,10 @@
-/* isa_test.c — the x86-64 CPU level check of DESIGN.md 7.7. Built by scripts/gate's unit step with src/isa.c.
+/* isa_test.c — the x86-64 CPU level check of DESIGN.md 7.7. Built by scripts/gate's unit step with src/isa.c and
+ * src/str.c.
  *
  * The decision is fed cpuid words and XCR0 values made up here, so that a kernel which has disabled AVX or AVX-512
- * state is covered on any machine: the CPU's features are not enough when the state is off. Then the launcher's own
+ * state is covered on any machine. The CPU's features are not enough when the state is off. Then the launcher's own
  * answer for this machine is compared with gcc's __builtin_cpu_supports, which reads the same cpuid and XCR0.
- * x86-64 only; prints one line per failure and a summary, exit 0 when every case holds. */
+ * x86-64 only. Prints one line per failure and a summary; exit 0 when every case holds. */
 #include <stdio.h>
 #include <stdlib.h>
 #include "../src/common.h"
@@ -18,7 +19,7 @@ void die(const char *what, const char *detail, long err)
 #if defined(__x86_64__)
 #define BIT(n) (1U << (n))
 /* every feature of v2, v3 and v4 as the psABI lists them, by the cpuid word and bit that report it: leaf 1's ecx (C1),
- * leaf 7's ebx (B7) and leaf 0x80000001's ecx (CX); and the XCR0 state each vector level needs */
+ * leaf 7's ebx (B7) or leaf 0x80000001's ecx (CX). The XCR0 state each vector level needs is listed too. */
 enum word { C1W, B7W, CXW, XCR0W };
 static const struct {
     const char *name;
@@ -57,8 +58,8 @@ int main(void)
         if (FEATURES[i].word == XCR0W) xcr0 |= 1UL << FEATURES[i].bit;
         else all[FEATURES[i].word] |= BIT(FEATURES[i].bit);
     for (int level = 2; level <= 4; level++) expect(level, all[C1W], all[B7W], all[CXW], xcr0, 1, "every feature");
-    /* each feature missing alone: the lowest level that needs it fails, and so does every level above it, while the
-     * levels below hold */
+    /* each feature missing alone: the lowest level that needs it fails, and so does every level above it. The levels
+     * below hold. */
     for (size_t i = 0; i < NFEATURES; i++) {
         unsigned w[3] = {all[0], all[1], all[2]};
         unsigned long x = xcr0;

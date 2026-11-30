@@ -1,9 +1,9 @@
-/* str_test.c — the parsers of src/str.c: the launcher's own variables told from a string's head, the TracerPid of a
- * status file's head, and the #! line rules of shebang_argv, against fs/binfmt_script.c's load_script. Built by
- * scripts/gate's unit step with src/str.c.
- *
- * Each case gives the first bytes of a file, as many as the kernel reads (BINPRM_BUF_SIZE), and the argv the kernel
- * builds from them, or ENOEXEC. Prints one line per failure and a summary; exit 0 when every case holds. */
+/* str_test.c — the parsers of src/str.c. Built by scripts/gate's unit step with src/str.c.
+ * - the launcher's own variables, told from a string's head;
+ * - the TracerPid of a status file's head;
+ * - the #! line rules of shebang_argv, against fs/binfmt_script.c's load_script. Each case gives the first bytes of a
+ *   file, as many as the kernel reads (BINPRM_BUF_SIZE), and the argv the kernel builds from them, or ENOEXEC.
+ * Prints one line per failure and a summary; exit 0 when every case holds. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,8 +73,8 @@ int main(void)
     memset(want + 1, 'x', BINPRM_BUF_SIZE - 4);
     expect("newline in the last byte", buf, BINPRM_BUF_SIZE, want);
 
-    /* nargv of cap entries, on the heap so that a write past it is ASan's: the interpreter, its argument, the script,
-     * argv[1] and the NULL take argc + 3, and one fewer is refused (E2BIG) */
+    /* nargv of cap entries, on the heap so that a write past it is ASan's. The interpreter, its argument, the script,
+     * argv[1] and the NULL take argc + 3, and one fewer is refused (E2BIG). */
     for (long cap = 4; cap <= 5; cap++) {
         static char line[BINPRM_BUF_SIZE + 1], script[] = "/s", arg0[] = "script", arg1[] = "a1";
         char *argv[] = {arg0, arg1, 0}, **nargv = (char **)malloc((size_t)cap * sizeof *nargv);

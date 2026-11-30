@@ -1,7 +1,9 @@
-/* listing.c — a directory's listing through getdents64 and getdents (DESIGN.md 8.3): the same names at every buffer
- * size, .real never among them, a count read as the unsigned int the kernel reads, a buffer that runs into a
- * read-only page answered with the records the kernel can write, and a record's d_off that the listing resumes from.
- * usage: listing DIR; prints the names of the first listing, one per line, sorted, then one line per case. Exit 0. */
+/* listing.c — a directory's listing through getdents64 and getdents (DESIGN.md 8.3):
+ * - the same names at every buffer size, .real never among them;
+ * - a count read as the unsigned int the kernel reads;
+ * - a buffer that runs into a read-only page, answered with the records the kernel can write;
+ * - a record's d_off that the listing resumes from.
+ * usage: listing DIR. Prints the names of the first listing, one per line, sorted, then one line per case. Exit 0. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -21,7 +23,7 @@ static unsigned long longest; /* the longest record of the last listing */
 
 static int cmp(const void *x, const void *y) { return strcmp(*(char *const *)x, *(char *const *)y); }
 
-/* every name of dir through nr at buffer size size, into names and offs; the count, or -errno */
+/* lists every name of dir through nr at buffer size size, into names and offs. Returns the count, or -errno. */
 static int list(const char *dir, long nr, unsigned long size)
 {
     static char buf[65536];

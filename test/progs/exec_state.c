@@ -1,11 +1,15 @@
 /* exec_state.c — what a process keeps and loses across an exec (fs/exec.c's begin_new_exec, kernel/signal.c's
- * flush_signal_handlers; DESIGN.md 7.4.5, 17.4): the signal mask, ignored and handled dispositions, pending signals,
- * the alternate stack, interval timers, a POSIX timer, the umask, the working directory and root, nice, the CPU
- * affinity, the prctl settings exec keeps and clears, comm after PR_SET_NAME, and an exec made by a second thread
- * while the main thread lives, with the thread's own mask and pending signals and the main thread's. usage:
- * exec_state HOSTDIR; "exec_state --child LABEL" is the program it re-executes. Prints one line per case, "<case>:
- * <answer>", the same in every world, so the kernel under bwrap is the oracle. PR_GET_SECCOMP is left out: the
- * launcher's filter is its mechanism (7.4.2), bwrap installs none. Exit 0 always. */
+ * flush_signal_handlers; DESIGN.md 7.4.5, 17.4):
+ * - the signal mask, ignored and handled dispositions, pending signals, the alternate stack;
+ * - interval timers and a POSIX timer;
+ * - the umask, the working directory and root, nice, the CPU affinity;
+ * - the prctl settings exec keeps and clears, and comm after PR_SET_NAME;
+ * - an exec made by a second thread while the main thread lives, with the thread's own mask and pending signals and
+ *   the main thread's.
+ * PR_GET_SECCOMP is left out: the launcher's filter is its mechanism (7.4.2), and bwrap installs none.
+ *
+ * usage: exec_state HOSTDIR; "exec_state --child LABEL" is the program it re-executes. Prints one line per case,
+ * "<case>: <answer>", the same in every world, so the kernel under bwrap is the oracle. Exit 0 always. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -243,7 +247,7 @@ int main(int argc, char **argv)
     sigemptyset(&none);
     sigprocmask(SIG_SETMASK, &none, 0);
     /* every disposition the environment may have left ignored, the real-time signals too (an init ignores one on
-     * Alpine); glibc refuses its own two, which were never ignored */
+     * Alpine). glibc refuses its own two, which were never ignored. */
     for (int sig = 1; sig <= 64; sig++)
         if (sig != SIGKILL && sig != SIGSTOP) signal(sig, SIG_DFL);
     ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);

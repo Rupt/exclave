@@ -1,5 +1,6 @@
-/* fifo.c — a trapped open blocked on a FIFO: an SA_ONSTACK timer handler traps (nested) and unlinks, then the open
- * returns EINTR; then SIGINT from another thread interrupts a second open. usage: fifo HOSTDIR */
+/* fifo.c — a trapped open blocked on a FIFO. An SA_ONSTACK timer handler traps (nested) and unlinks, and the open
+ * returns EINTR. Then SIGINT from another thread interrupts a second open. usage: fifo HOSTDIR. Prints FAIL lines and a
+ * count; exit 1 on any FAIL. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>

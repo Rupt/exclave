@@ -1,10 +1,14 @@
-/* clones.c — threads and clones trapping (DESIGN.md 7.5.4, 7.5.5, 17 item 4): a vfork child and a clone(CLONE_VM)
- * child trapping before they exit, on stacks from 64 KB down to 2 KB above a guard page; a thread with a 16 KB stack
- * and one with the least the libc allows; 64 threads trapping while the main thread sends each of them signals whose
- * handler traps; pthread_cancel of a thread blocked in a trapped open and of one looping over traps with asynchronous
- * cancellation; a sibling exiting while a trap blocks; exit_group and pthread_exit from a handler that interrupted a
- * blocking trap. usage: clones HOSTDIR. Prints one line per case, "<case>: <answer>", the same in every world where
- * the kernel is the oracle; a case that may crash runs in a child and reports its wait status. Exit 0 always. */
+/* clones.c — threads and clones trapping (DESIGN.md 7.5.4, 7.5.5, 17 item 4):
+ * - a vfork child and a clone(CLONE_VM) child trapping before they exit, on stacks from 64 KB down to 2 KB above a
+ *   guard page;
+ * - a thread with a 16 KB stack and one with the least the libc allows;
+ * - 64 threads trapping while the main thread sends each of them signals whose handler traps;
+ * - pthread_cancel of a thread blocked in a trapped open, and asynchronous cancellation of one looping over traps;
+ * - a sibling exiting while a trap blocks;
+ * - exit_group and pthread_exit from a handler that interrupted a blocking trap.
+ *
+ * usage: clones HOSTDIR. Prints one line per case, "<case>: <answer>", the same in every world where the kernel is the
+ * oracle. A case that may crash runs in a child and reports its wait status. Exit 0 always. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -71,8 +75,8 @@ static int clone_one_trap(void *arg)
     (void)arg;
     return syscall(SYS_newfstatat, AT_FDCWD, "/usr/share/exclave-test-marker", &st, 0) == 0 ? 0 : 1;
 }
-/* a stack of size bytes, rounded to 4 KB, at the top of a mapping with a guard page of the kernel's size below; its
- * top: the same stack on every page size */
+/* the top of a stack of size bytes, rounded to 4 KB, in a mapping with a guard page of the kernel's size below it. The
+ * stack is the same on every page size. */
 static void *stack_top(size_t size)
 {
     size_t page = (size_t)sysconf(_SC_PAGESIZE), rounded = (size + 4095) & ~(size_t)4095;
@@ -161,10 +165,10 @@ int main(int argc, char **argv)
     int st = 0;
     waitpid(c, &st, 0);
     printf("vfork child's traps: %s, %s\n", three(), status(st));
-    /* 2. clone(CLONE_VM) children on stacks of 64 KB, 8 KB, 4 KB and 2 KB above a guard page. The 4 KB and
-     * 2 KB children can die in a handler, and before 5.16 a core-dumping death takes every process sharing
-     * the memory (fs/coredump.c, zap_threads), this one included: each runs from a forked process of its own,
-     * which ends as its child did */
+    /* 2. clone(CLONE_VM) children on stacks of 64 KB, 8 KB, 4 KB and 2 KB above a guard page. The 4 KB and 2 KB
+     * children can die in a handler. Before 5.16 a core-dumping death takes every process sharing the memory
+     * (fs/coredump.c, zap_threads), this one included. Each of the two runs from a forked process of its own, which
+     * ends as its child did. */
     static const size_t sizes[] = {65536, 8192, 4096, 2048};
     for (unsigned i = 0; i < sizeof sizes / sizeof *sizes; i++) {
         memset(answers, 0, sizeof answers);
@@ -204,9 +208,9 @@ int main(int argc, char **argv)
         int e = pthread_create(&t, &at, thread_traps, &n);
         if (e == 0) pthread_join(t, 0);
         printf("thread with a 16 KB stack, 100 traps: %s\n", e ? strerror(e) : n == 100 ? "ok" : "some failed");
-        /* the least a libc allows: glibc's 16 KB, musl's 2 KB, on which a trapping thread is killed under the
-         * launcher (13 item 30) and takes its process with it, so it runs from a forked process of its own, which
-         * reports the stack's size with a death */
+        /* the least a libc allows: glibc's 16 KB, musl's 2 KB. On the least stack a trapping thread is killed under
+         * the launcher (13 item 30) and takes its process with it. It runs from a forked process of its own, which
+         * reports the stack's size with a death. */
         size_t least = (size_t)PTHREAD_STACK_MIN;
         pid_t f = fork();
         if (f == 0) {
@@ -249,8 +253,8 @@ int main(int argc, char **argv)
         pthread_create(&t, 0, blocked_open, fifo);
         usleep(50000);
         pthread_cancel(t);
-        /* a cancellation the open does not act on leaves it blocked: after two seconds a writer releases it, and the
-         * answer says so */
+        /* a cancellation the open does not act on leaves it blocked. After two seconds a writer releases it, and the
+         * answer says so. */
         struct timespec until;
         clock_gettime(CLOCK_REALTIME, &until);
         until.tv_sec += 2;
@@ -269,7 +273,7 @@ int main(int argc, char **argv)
         struct stat s2;
         printf("stat after the cancels: %s\n", stat("/usr/share", &s2) == 0 ? "ok" : "failed");
     }
-    /* 7. a sibling exits while a thread blocks in a trapped open; the open then completes */
+    /* 7. a sibling exits while a thread blocks in a trapped open, and the open then completes */
     {
         pthread_t a, b;
         void *r = 0;

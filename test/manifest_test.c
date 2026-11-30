@@ -30,9 +30,9 @@ static void expect(const char *name, const char *text, int want_ok, const char *
 #define OK(name, text) expect(name, text, 1, 0)
 #define BAD(name, text, why) expect(name, text, 0, why)
 
-/* with file arguments: parse each and print one line for it, "ok" and each own value in hex, or the error, for
- * test/grammar_test.py's comparison with the command's parser; a line each as it goes, so that the file a sanitiser's
- * finding stopped on is the one after the last line */
+/* with file arguments: parse each and print one line for it, "ok" and each own value in hex, or the error.
+ * test/grammar_test.py compares the lines with the command's parser. Each line is written as it goes, so the file a
+ * sanitiser's finding stopped on is the one after the last line. */
 static int parse_files(int n, char **paths)
 {
     static char buf[1 << 20];
@@ -139,8 +139,8 @@ int main(int argc, char **argv)
         memcpy(v + MANIFEST_FIELD_MAX + 1, "\n", 2);
         BAD("a token a byte too long", text, "line 2 col 4100: token too long");
     }
-    /* the largest manifest the limits allow, and a record of the most fields, each the longest, refused after it: the
-     * arena holds them all, so the refusal names its line rather than the launcher dying of a full arena (exit 99) */
+    /* the largest manifest the limits allow, then a record of the most fields, each the longest, refused. The arena
+     * holds them all, so the refusal names its line rather than the launcher dying of a full arena (exit 99). */
     {
         size_t cap =
             (size_t)(2 + MAX_OWN_RECORDS + MAX_HOST_RECORDS + MAX_DATA_RECORDS + MANIFEST_FIELDS) * (PATH_MAX + 16);

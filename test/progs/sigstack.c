@@ -1,9 +1,11 @@
-/* sigstack.c — the alternate signal stack under the launcher (DESIGN.md 7.5.3, 13 item 30): a handler that traps on
- * an alternate stack of each size from MINSIGSTKSZ to 16 KB, above a guard page; a handler without SA_ONSTACK, and so
- * on the main stack natively, that arrives during a trapped call and uses 5 KB of stack beside an 8 KB alternate
- * stack; SS_AUTODISARM, sigaltstack queried and changed inside a handler, traps nested on the alternate stack and from
- * a handler on the main stack while one is set. Prints one line per case, "<case>: <answer>", the same in every world
- * where the kernel is the oracle; a case that may crash runs in a child and reports its wait status. Exit 0 always. */
+/* sigstack.c — the alternate signal stack under the launcher (DESIGN.md 7.5.3, 13 item 30):
+ * - a handler that traps on an alternate stack of each size from MINSIGSTKSZ to 16 KB, above a guard page;
+ * - a handler without SA_ONSTACK, and so natively on the main stack, that arrives during a trapped call and uses 5 KB
+ *   of stack beside an 8 KB alternate stack;
+ * - SS_AUTODISARM, and sigaltstack queried and changed inside a handler;
+ * - traps nested on the alternate stack, and from a handler on the main stack while one is set.
+ * Prints one line per case, "<case>: <answer>", the same in every world where the kernel is the oracle. A case that
+ * may crash runs in a child and reports its wait status. Exit 0 always. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -26,8 +28,8 @@
 static volatile int hits, inner_stat, inner_rearm, inner_stat2;
 static volatile unsigned inner_flags;
 
-/* the flags spelt into b, the caller's, since two spellings meet in one printf, whose arguments a compiler may
- * evaluate in either order */
+/* the flags spelt into the caller's b. Two spellings meet in one printf, whose arguments a compiler may evaluate in
+ * either order. */
 static const char *flags_name(unsigned f, char b[64])
 {
     if (f == 0) return "0";
@@ -44,8 +46,8 @@ static const char *status(int st)
     else snprintf(b, sizeof b, "status %d", st);
     return b;
 }
-/* an alternate stack of size bytes at the top of a mapping rounded to 4 KB, a PROT_NONE guard page of the kernel's
- * size below it: the same stack on every page size */
+/* an alternate stack of size bytes at the top of a mapping rounded to 4 KB, with a PROT_NONE guard page of the
+ * kernel's size below it. The stack is the same on every page size. */
 static void *guarded(size_t size)
 {
     size_t page = (size_t)sysconf(_SC_PAGESIZE), rounded = (size + 4095) & ~(size_t)4095;
@@ -68,11 +70,11 @@ static void handler_with(int sig, void (*h)(int), int flags)
     sigaction(sig, &sa, 0);
 }
 
-/* the signal sent by kill, which every libc makes the bare syscall, where musl's raise blocks signals around its
- * tkill and so traps twice, the second time with the signal pending, beside the handler under test */
+/* the signal sent by kill, which every libc makes the bare syscall. musl's raise blocks signals around its tkill, so
+ * it traps twice, the second time with the signal pending, beside the handler under test. */
 static void signal_self(int sig) { kill(getpid(), sig); }
-/* the child's wait status, or SIGKILL's after five seconds: a stack overrun that lands in mapped memory below an
- * alternate stack can corrupt a frame rather than fault, and loop */
+/* the child's wait status, or SIGKILL's after five seconds. A stack overrun that lands in mapped memory below an
+ * alternate stack can corrupt a frame rather than fault, and loop. */
 static int wait_bounded(pid_t p)
 {
     int st = 0;
@@ -134,9 +136,9 @@ static void h_wide(int s)
 static void child_altstack(size_t size, int trap)
 {
     void *sp = guarded(size);
-    /* syscall bound before the handler calls it: a lazy binding's first call runs the loader's resolver, which saves
-     * the vector registers on the small stack, so the answer would be the toolchain's default (Ubuntu's gcc links
-     * with -z now, Fedora's does not) rather than the handler's */
+    /* syscall is bound before the handler calls it. A lazy binding's first call runs the loader's resolver, which
+     * saves the vector registers on the small stack. The answer would then be the toolchain's default (Ubuntu's gcc
+     * links with -z now, Fedora's does not) rather than the handler's. */
     syscall(SYS_getpid);
     /* the kernel refuses a stack under its MINSIGSTKSZ (5 KB on aarch64, 2 KB on x86-64): exit 3 says so */
     if (arm(sp, size, 0)) _exit(3);
@@ -152,7 +154,7 @@ static void h_segv(int s)
 }
 static void child_wide(void)
 {
-    /* an 8 KB alternate stack for SIGSEGV, Rust's shape; SIGALRM's handler does not ask for it */
+    /* an 8 KB alternate stack for SIGSEGV, Rust's shape. SIGALRM's handler does not ask for it. */
     void *sp = guarded(8192);
     arm(sp, 8192, 0);
     handler_with(SIGSEGV, h_segv, SA_ONSTACK);
@@ -175,16 +177,16 @@ static void child_wide(void)
 int main(void)
 {
     setvbuf(stdout, 0, _IOLBF, 0);
-    /* no core from the children that die here by design: a limit of 1 stops the kernel's dump to a file or to a
-     * pipe helper (do_coredump), and a helper that outlasts wait_bounded would have the death read as its SIGKILL,
-     * which is what the kernel reports for a process killed while it dumps */
+    /* no core from the children that die here by design. A limit of 1 stops the kernel's dump to a file or to a pipe
+     * helper (do_coredump). A helper that outlasted wait_bounded would have the death read as its SIGKILL, which is
+     * what the kernel reports for a process killed while it dumps. */
     struct rlimit core;
     if (getrlimit(RLIMIT_CORE, &core) == 0 && core.rlim_max >= 1) {
         core.rlim_cur = 1;
         setrlimit(RLIMIT_CORE, &core);
     }
-    /* the least stack sigaltstack accepts: the constant MINSIGSTKSZ or the kernel's frame (AT_MINSIGSTKSZ, which
-     * sysconf answers), whichever is larger (sigaltstack_size_valid) */
+    /* the least stack sigaltstack accepts (sigaltstack_size_valid): the larger of the constant MINSIGSTKSZ and the
+     * kernel's frame (AT_MINSIGSTKSZ, which sysconf answers) */
     long minsz = sysconf(_SC_MINSIGSTKSZ);
     if (minsz < MINSIGSTKSZ) minsz = MINSIGSTKSZ;
     printf("MINSIGSTKSZ: %ld bytes\n", minsz);
@@ -202,9 +204,9 @@ int main(void)
             printf("alternate stack of %s, handler %s: %s\n", sizes[i].name, trap ? "traps" : "does nothing",
                    status(st));
         }
-    /* 2. a 5 KB handler without SA_ONSTACK landing during traps, an 8 KB alternate stack armed for SIGSEGV: natively
-     * it runs on the main stack; under the launcher a signal that lands inside the handler runs on the alternate
-     * stack, where 5 KB reaches the guard page, and the SIGSEGV handler exits 9 (13 item 51) */
+    /* 2. a 5 KB handler without SA_ONSTACK landing during traps, with an 8 KB alternate stack armed for SIGSEGV.
+     * Natively it runs on the main stack. Under the launcher a signal that lands inside the handler runs on the
+     * alternate stack, where 5 KB reaches the guard page, and the SIGSEGV handler exits 9 (13 item 51). */
     {
         int fds[2];
         if (pipe(fds)) return 2;

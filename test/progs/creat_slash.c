@@ -1,8 +1,8 @@
 /* creat_slash.c — open with O_CREAT through a final symlink whose text ends in a slash (DESIGN.md 8.1, 17.4). The
- * kernel walks the link's text as the rest of the path, so the slash is the path's trailing slash: open_last_lookups
- * answers EISDIR for O_CREAT before any lookup, whether the target exists or not, and a plain open follows the link
- * to its missing target, ENOENT. Makes its links in argv[1], a writable host directory, and prints one line per case:
- * the case and the errno text, or ok. */
+ * kernel walks the link's text as the rest of the path, so the slash is the path's trailing slash. open_last_lookups
+ * answers EISDIR for O_CREAT before any lookup, whether the target exists or not. A plain open follows the link to its
+ * missing target, ENOENT. Makes its links in argv[1], a writable host directory. Prints one line per case: the case and
+ * the errno text, or ok. */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>

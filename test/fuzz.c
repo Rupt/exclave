@@ -1,16 +1,22 @@
-/* fuzz.c — mutation fuzzing of the parsers: the driver of scripts/gate's fuzz step (DESIGN.md 17), linked with a
+/* fuzz.c — mutation fuzzing of the parsers: the driver of scripts/extra's fuzz step (DESIGN.md 17), linked with a
  * target (test/launcher_fuzz.c) under ASan and UBSan.
  *
  *     fuzz WORK SECONDS SEED...
  *
- * Every seed is run as it is. Then for SECONDS the driver takes a seed, applies one to four mutations (a bit
- * flipped; a byte set to a boundary; a run inserted, deleted or copied; an integer of 2, 4 or 8 bytes set to a
- * boundary; a cut; a splice from another seed) and hands the result to the target in a block of exactly its size,
- * so that a read past it is the sanitiser's to report. A parser answers every input: a refusal is an answer; a
- * sanitiser's finding, a signal or an exit from inside a case is not, and then the input is written to WORK/crash
- * and one line names it with the seed and the case number. SECONDS 0 runs the seeds alone, which is how a crash
- * file is run again. The generator is xorshift from a fixed state, so a run is the same sequence everywhere. The
- * exit status is 1 on a finding, or the sanitiser's. */
+ * Every seed runs as it is. Then, for SECONDS, the driver takes a seed and applies one to four mutations:
+ * - a bit flipped;
+ * - a byte set to a boundary;
+ * - a run inserted, deleted or copied;
+ * - an integer of 2, 4 or 8 bytes set to a boundary;
+ * - a cut;
+ * - a splice from another seed.
+ * It hands the result to the target in a block of exactly its size, so that a read past it is the sanitiser's to
+ * report.
+ *
+ * A parser answers every input, and a refusal is an answer. A sanitiser's finding, a signal or an exit from inside a
+ * case is not. On one of those the input is written to WORK/crash, and one line names it with the seed and the case
+ * number. SECONDS 0 runs the seeds alone, which is how a crash file is run again. The generator is xorshift from a
+ * fixed state, so a run is the same sequence everywhere. The exit status is 1 on a finding, or the sanitiser's. */
 #include <fcntl.h>
 #include <signal.h>
 #include <stdint.h>
@@ -23,7 +29,7 @@
 
 #define CAP (1 << 20) /* the largest input: a parser's bound is tested at far smaller sizes, and a case stays quick */
 
-/* the sanitisers call this before they exit on a finding; absent from a build without them */
+/* the sanitisers call this before they exit on a finding. A build without them lacks it. */
 extern void __sanitizer_set_death_callback(void (*callback)(void)) __attribute__((weak));
 
 struct seed {
@@ -39,8 +45,8 @@ static volatile sig_atomic_t in_case;
 static char crash[4096], line[4096 + 128]; /* the line about the case, written before it starts */
 static size_t linen;
 
-/* the case's input to WORK/crash and the line about it; called on a sanitiser's finding, a signal or an exit from
- * a case, so it does only what a signal handler may */
+/* writes the case's input to WORK/crash and the line about it. It is called on a sanitiser's finding, a signal or an
+ * exit from a case, so it does only what a signal handler may. */
 static void keep(void)
 {
     if (!in_case) return;

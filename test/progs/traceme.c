@@ -1,10 +1,17 @@
-/* traceme.c — a child that asks to be traced and then execs, as gdb and strace start their inferior (DESIGN.md 7.4.5,
- * 13 item 54): by vfork, as gdb's fork_inferior does, and by fork. A traced task's trapped execve stops for its tracer
- * at the SIGSYS, before the launcher's handler runs, so a vfork child's PTRACE_TRACEME waits for its exec; a fork
- * child's does not, and its tracer's first stop after the exec is that SIGSYS. usage: traceme [PROGRAM], by default
- * /usr/bin/true. Prints one line per case, "<case>: <answer>": a wait status, "hang" when the tracer still waits
- * after five seconds, the answers of the requests, or the count of exec stops, which the launcher's second exec under a
- * debugger's start makes one more (7.6). Exit 0 always. */
+/* traceme.c — a child that asks to be traced and then execs, as gdb and strace start their inferior
+ * (DESIGN.md 7.4.5, 13 item 54): by vfork, as gdb's fork_inferior does, and by fork.
+ *
+ * A traced task's trapped execve stops for its tracer at the SIGSYS, before the launcher's handler runs, so a vfork
+ * child's PTRACE_TRACEME waits for its exec. A fork child's does not, and its tracer's first stop after the exec is
+ * that SIGSYS.
+ *
+ * usage: traceme [PROGRAM], by default /usr/bin/true. Prints one line per case, "<case>: <answer>". An answer is one
+ * of:
+ * - a wait status;
+ * - "hang" when the tracer still waits after five seconds;
+ * - the answers of the requests;
+ * - the count of exec stops, which the launcher's second exec under a debugger's start makes one more (7.6).
+ * Exit 0 always. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <signal.h>
@@ -40,9 +47,14 @@ static void describe(const char *name, int st)
     else printf("%s: signalled %s\n", name, sig_name(WTERMSIG(st)));
 }
 
-/* the child's part: 0 the plain request and exec, 1 a second request, 2 a failed exec first, 3 no exec at all, 4 a
- * stop of its own before the exec, 5 no request, 6 the request and an exec of sh -c "exec PROGRAM", as gdb starts its
- * program through a shell */
+/* the child's part, by how:
+ * 0. the plain request and exec;
+ * 1. a second request;
+ * 2. a failed exec first;
+ * 3. no exec at all;
+ * 4. a stop of its own before the exec;
+ * 5. no request;
+ * 6. the request and an exec of sh -c "exec PROGRAM", as gdb starts its program through a shell. */
 static void child(int how)
 {
     char *av[] = {prog, 0};
@@ -53,8 +65,8 @@ static void child(int how)
     }
     if (how == 2) execv("/nonexistent/traceme", av);
     if (how == 3) _exit(7);
-    /* kill rather than raise: musl's raise blocks signals around its tkill, a trapped rt_sigprocmask whose SIGSYS
-     * would stop a traced child before its SIGSTOP */
+    /* kill rather than raise. musl's raise blocks signals around its tkill, by a trapped rt_sigprocmask whose SIGSYS
+     * would stop a traced child before its SIGSTOP. */
     if (how == 4) kill(getpid(), SIGSTOP);
     if (how == 6) {
         char *sv[] = {sh_path, sh_c, sh_cmd, 0};
@@ -64,9 +76,10 @@ static void child(int how)
     _exit(127);
 }
 
-/* the tracer: starts the child, reports its first stop, and the one after a SIGSTOP of its own, then lets it run to
- * its end, passing every signal but the exec's SIGTRAP and that SIGSTOP; the stops after the exec are the program's,
- * under the launcher every trapped call's SIGSYS. With count, it reports the SIGTRAP stops, one per exec */
+/* the tracer. It starts the child and reports its first stop, and the one after a SIGSTOP of its own. Then it lets
+ * the child run to its end, passing every signal but the exec's SIGTRAP and that SIGSTOP. The stops after the exec are
+ * the program's, under the launcher every trapped call's SIGSYS. With count, it reports the SIGTRAP stops, one per
+ * exec. */
 static int tracer(const char *name, int use_vfork, int how, int count)
 {
     char label[96];

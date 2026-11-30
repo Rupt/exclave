@@ -1,5 +1,5 @@
-/* shstk.c — a CET-marked program under the launcher: whether glibc gave it a shadow stack, and the handler's paths on
- * it if so (DESIGN.md 13 item 49). Prints `shstk on` or `shstk off` from /proc/self/status, then one line per case:
+/* shstk.c — a CET-marked program under the launcher: whether glibc gave it a shadow stack, and if so the handler's
+ * paths on it (DESIGN.md 13 item 49). Prints `shstk on` or `shstk off` from /proc/self/status, then one line per case:
  * a signal handler, a thread making trapped calls, setjmp and longjmp across trapped calls, a fork and exec. */
 #define _GNU_SOURCE
 #include <pthread.h>

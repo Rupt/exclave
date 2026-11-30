@@ -1,8 +1,12 @@
-/* sigrain.c — signals arriving during trapped syscalls (DESIGN.md 7.5.3, 17 item 4): a 1 ms timer raining on loops of
- * stat, open, readlink and execve of a missing file, with and without SA_RESTART, blocked, ignored, with a handler
- * that traps, one that siglongjmps out, kill from a child process and tgkill from a sibling thread in a tight loop;
- * the restart rules of pause, sigsuspend, ppoll, pselect and a blocking open; the mask inside a handler across its
- * own traps. Every answer is a call's result, never EINTR from a call that cannot block, never a corrupted errno.
+/* sigrain.c — signals arriving during trapped syscalls (DESIGN.md 7.5.3, 17 item 4):
+ * - a 1 ms timer raining on loops of stat, open, readlink and execve of a missing file: with and without SA_RESTART,
+ *   blocked, ignored, with a handler that traps, and with one that siglongjmps out;
+ * - kill from a child process and tgkill from a sibling thread, in a tight loop;
+ * - the restart rules of pause, sigsuspend, ppoll, pselect and a blocking open;
+ * - the mask inside a handler across its own traps;
+ * - a path that faults.
+ * Every answer is a call's result, never EINTR from a call that cannot block, never a corrupted errno.
+ *
  * usage: sigrain HOSTDIR. Prints one line per case, "<case>: <answer>", the same in every world where the kernel is
  * the oracle. Exit 0 always. */
 #define _GNU_SOURCE
@@ -66,7 +70,7 @@ static void install(void (*h)(int), int flags)
     sigaction(SIGALRM, &sa, 0);
 }
 
-/* one trapped call; its result classified */
+/* one trapped call, its result classified */
 static int one(int which)
 {
     struct stat st;
@@ -233,7 +237,8 @@ int main(int argc, char **argv)
                ok ? "ok" : "none", bad, handler_fails, signals ? "landed" : "none");
         signal(SIGUSR1, SIG_DFL);
     }
-    /* 5. the restart rules: pause, sigsuspend, ppoll, pselect never restart; a blocking open does under SA_RESTART */
+    /* 5. the restart rules: pause, sigsuspend, ppoll and pselect never restart, but a blocking open under SA_RESTART
+     * does */
     {
         install(h_count, SA_RESTART);
         struct itimerval it = {{0, 0}, {0, 10000}};
@@ -282,8 +287,8 @@ int main(int argc, char **argv)
             if (r2 >= 0) close(r2);
         }
     }
-    /* 6. the mask inside a handler across its own traps: USR1 and sa_mask's USR2 blocked, HUP after a sigprocmask in
-     * the handler, none of them after it returns */
+    /* 6. the mask inside a handler across its own traps: USR1 and sa_mask's USR2 blocked, and HUP after a sigprocmask
+     * in the handler. None of them is blocked after it returns. */
     {
         struct sigaction sa;
         memset(&sa, 0, sizeof sa);
@@ -297,8 +302,9 @@ int main(int argc, char **argv)
         printf("mask after the handler: USR1 %s, USR2 %s, HUP %s\n", sigismember(&o, SIGUSR1) ? "yes" : "no",
                sigismember(&o, SIGUSR2) ? "yes" : "no", sigismember(&o, SIGHUP) ? "yes" : "no");
     }
-    /* 7. a path that faults: in a file mapping past its end, where a load takes SIGBUS, and one that runs off the end
-     * of a mapping; the kernel's copy answers EFAULT and no signal is delivered. The pages are the kernel's */
+    /* 7. a path that faults: one in a file mapping past the file's end, where a load takes SIGBUS, and one that runs
+     * off the end of a mapping. The kernel's copy answers EFAULT, and no signal is delivered. The pages are the
+     * kernel's. */
     {
         size_t page = (size_t)sysconf(_SC_PAGESIZE);
         char f[4096];

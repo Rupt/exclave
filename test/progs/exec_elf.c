@@ -1,14 +1,20 @@
 /* exec_elf.c — what execve makes of ELF images the loader must judge (fs/binfmt_elf.c; DESIGN.md 7.3, 7.4.5, 17.4):
- * a hand-made static ELF of one segment whose entry exits 42, then its variants: no PT_LOAD, overlapping and
- * unordered PT_LOADs, p_memsz below p_filesz, a PT_INTERP naming a text file, a script, the program itself and an
- * absent path, a PT_INTERP without a NUL, two PT_INTERPs, an entry outside every segment and one of zero, a p_vaddr
- * and p_offset that differ within a page, a bss segment whose offset is unaligned, a segment at address zero and
- * one past the end of the file, PT_GNU_STACK absent, with PF_X and without, the 32-bit class,
- * another machine, the other byte order, ET_REL, e_phnum 0 and PN_XNUM, a wrong e_phentsize, an e_phoff past the
- * file, and an ET_DYN at a fixed address. On x86-64
- * the entry copies the exit onto the stack and jumps there, so that the stack's executability shows in the answer; on
- * aarch64 it exits in place. usage: exec_elf HOSTDIR. Prints one line per case, "<case>: <answer>", the same in every
- * world, so the kernel under bwrap is the oracle. Exit 0 always. */
+ * a hand-made static ELF of one segment whose entry exits 42, then its variants:
+ * - the stack: PT_GNU_STACK absent, with PF_X and without;
+ * - segments: no PT_LOAD, overlapping and unordered PT_LOADs, p_memsz below p_filesz, a p_vaddr and p_offset that
+ *   differ within a page, a bss segment whose offset is unaligned, a segment at address zero and one past the end of
+ *   the file;
+ * - the entry: outside every segment, and zero;
+ * - PT_INTERP: naming a text file, a script, the program itself and an absent path; without a NUL; two of them;
+ * - the header: the 32-bit class, another machine, the other byte order, ET_REL, e_phnum 0 and PN_XNUM, a wrong
+ *   e_phentsize, an e_phoff past the file;
+ * - an ET_DYN at a fixed address;
+ * - what the tree's compiler builds: static and static-pie, a PIE and a non-PIE at fixed text addresses, and a
+ *   dynamic PIE with and without an executable stack.
+ *
+ * On x86-64 the entry copies the exit onto the stack and jumps there, so that the stack's executability shows in the
+ * answer. On aarch64 it exits in place. usage: exec_elf HOSTDIR. Prints one line per case, "<case>: <answer>", the same
+ * in every world, so the kernel under bwrap is the oracle. Exit 0 always. */
 #define _GNU_SOURCE
 #include <elf.h>
 #include <errno.h>
@@ -106,8 +112,8 @@ static const char *en(int e)
     }
 }
 
-/* write the image as HOSTDIR/name and exec it: the exec's error, read from a close-on-exec pipe, or the child's
- * status or signal */
+/* writes the image as HOSTDIR/name and execs it. The answer is the exec's error, read from a close-on-exec pipe, or
+ * the child's status or signal. */
 static void run(const char *name, struct img *m)
 {
     char p[4096];
@@ -146,8 +152,8 @@ static void run(const char *name, struct img *m)
     else printf("%s: status=%d\n", name, WEXITSTATUS(st));
 }
 
-/* a program the tree's compiler builds with flags and runs: its status, or "compile failed" where the tree cannot
- * build it, the same in both worlds */
+/* a program the tree's compiler builds with flags and runs. The answer is its status, or "compile failed" where the
+ * tree cannot build it, the same in both worlds. */
 static void built(const char *name, const char *flags)
 {
     char cmd[8192];
@@ -419,7 +425,8 @@ int main(int argc, char **argv)
     eh(&m)->e_type = ET_DYN;
     ph(&m, 0)->p_type = PT_NULL;
     run("ET_DYN without PT_LOAD", &m);
-    /* what the tree's compiler builds: static, static-pie, and a PIE linked at a fixed text address */
+    /* what the tree's compiler builds: static and static-pie, a PIE and a non-PIE at fixed text addresses, and a
+     * dynamic PIE with and without an executable stack */
     snprintf(p, sizeof p, "%s/hello.c", hd);
     {
         int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);

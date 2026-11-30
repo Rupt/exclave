@@ -1,12 +1,17 @@
 /* identity_nofollow.c — every call that does not follow the last component, and the follow calls beside them, on the
- * paths given, meant for the host identity files (DESIGN.md 8.4, 17.4): lstat, statx, open with O_NOFOLLOW, readlinkat,
- * faccessat2, lchown, fchownat, utimensat, fchmodat2, the l* and *at xattr calls, inotify_add_watch IN_DONT_FOLLOW,
- * fanotify_mark with FAN_MARK_DONT_FOLLOW, linkat of the path as the old name, renameat of it (renamed back when it
- * succeeds) and unlink, last. usage: identity_nofollow HOSTDIR PATH...; HOSTDIR is a writable directory for the new
- * names. Prints one line per case, "<path> <call>: <answer>", the same in every world, so the kernel is the oracle:
- * an answer is "ret=N errno=E" with what tells the object reached, the type lstat found, a link's text, whether a
- * watch on the path without following is the same as one following it, and the new name's kind after a link. Exit 0
- * always. */
+ * paths given, meant for the host identity files (DESIGN.md 8.4, 17.4). The calls: lstat, statx, open with
+ * O_NOFOLLOW, readlinkat, faccessat2, lchown, fchownat, utimensat, fchmodat2, the l* and *at xattr calls,
+ * inotify_add_watch IN_DONT_FOLLOW, fanotify_mark with FAN_MARK_DONT_FOLLOW, linkat of the path as the old name,
+ * renameat of it (renamed back when it succeeds), and unlink last.
+ *
+ * usage: identity_nofollow HOSTDIR PATH...; HOSTDIR is a writable directory for the new names. Prints one line per
+ * case, "<path> <call>: <answer>", the same in every world, so the kernel is the oracle. An answer is "ret=N errno=E",
+ * with what tells the object reached:
+ * - the type lstat found;
+ * - a link's text;
+ * - whether a watch on the path without following is the same as one following it;
+ * - the new name's kind after a link.
+ * Exit 0 always. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>

@@ -1,8 +1,9 @@
 /* memfd_exec.c — exec of a memfd (DESIGN.md 7.4.5, 13 item 25): the kernel's exec permission before its reading of
- * the header. A memfd sealed against execution (MFD_NOEXEC_SEAL, 6.3; a host's vm.memfd_noexec seals every memfd so)
- * is EACCES from execveat whatever it holds, while an executable memfd runs an ELF copied into it and refuses an
- * empty one with ENOEXEC. usage: memfd_exec, or "memfd_exec --ran" as the copy that runs. Prints one line per case,
- * "<case>: <answer>", the same in every world, so the kernel under bwrap is the oracle. Exit 0 always. */
+ * the header. A memfd sealed against execution is EACCES from execveat whatever it holds (MFD_NOEXEC_SEAL, Linux 6.3;
+ * a host's vm.memfd_noexec seals every memfd so). An executable memfd runs an ELF copied into it and refuses an empty
+ * one with ENOEXEC. usage: memfd_exec, or "memfd_exec --ran" as the copy that runs. Prints one
+ * line per case, "<case>: <answer>", the same in every world, so the kernel under bwrap is the oracle. Exit 0
+ * always. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>

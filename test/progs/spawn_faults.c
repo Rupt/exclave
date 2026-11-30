@@ -1,8 +1,8 @@
 /* spawn_faults PROGRAM [ARGS...]: runs the program twenty times, one after another, and prints the page faults a run
- * took, the children's minor faults over their number (getrusage). The count is of a process's whole life, so inside an
- * exclave it holds the launcher's start too, and the difference from the kernel's own count for the same program is
- * what the launcher touches (DESIGN.md 16.4). posix_spawn, so that the child faults nothing of its parent's before its
- * exec. */
+ * took: the children's minor faults over their number (getrusage). The count is of a process's whole life, so inside
+ * an exclave it holds the launcher's start too. The difference from the kernel's own count for the same program is
+ * what the launcher touches (DESIGN.md 16.4). It spawns with posix_spawn, so that the child faults nothing of its
+ * parent's before its exec. */
 #include <spawn.h>
 #include <stdio.h>
 #include <sys/resource.h>

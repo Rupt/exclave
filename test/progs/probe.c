@@ -1,9 +1,9 @@
 /* probe.c — the interpreter of the differential syscall probe (DESIGN.md 17.7).
  *
- * Reads cases from stdin, one per line: an id, a syscall number, then up to six encoded arguments. Each case
- * is issued through syscall(2), so that no libc wrapper stands between the case and the kernel (or the
- * launcher), and answered on stdout as "<id> ret=<r> errno=<e>[ open=<errno>][ data=<...>][ at=<hex>]". The same binary
- * runs under bwrap and under the launcher; the driver (test/oracle_syscalls.py) compares the two answers.
+ * Reads cases from stdin, one per line: an id, a syscall number, then up to six encoded arguments. Each case is
+ * issued through syscall(2), so that no libc wrapper stands between the case and the kernel (or the launcher). Its
+ * answer goes to stdout as "<id> ret=<r> errno=<e>[ open=<errno>][ data=<...>][ at=<hex>]". The same binary runs under
+ * bwrap and under the launcher, and the driver (test/oracle_syscalls.py) compares the two answers.
  *
  *   i:<decimal>          an integer, passed as a long
  *   s:<hex>              a NUL-terminated string in a fresh buffer
@@ -286,9 +286,9 @@ static void show(struct arg *a, long ret)
         /* no uid: a user namespace shows root's files as nobody's */
         printf(" data=mode=%o", (unsigned)st->st_mode);
         if (S_ISREG(st->st_mode) || S_ISLNK(st->st_mode)) printf(",size=%lld", (long long)st->st_size);
-        /* dstat: a directory's links too, its subdirectories, .real/ not among them (8.3), for the descriptors the
-         * probe makes alone: a host directory others use, /tmp, gains and loses them while it runs; its size is the
-         * filesystem's */
+        /* dstat: a directory's links too, which count its subdirectories, .real/ not among them (8.3). Only for the
+         * descriptors the probe makes: a host directory others use, /tmp, gains and loses subdirectories while it runs.
+         * A directory's size is the filesystem's, and left out. */
         if (a->bkind[0] == 'd' && S_ISDIR(st->st_mode)) printf(",nlink=%lu", (unsigned long)st->st_nlink);
     } else if ((!strcmp(a->bkind, "dents64") || !strcmp(a->bkind, "dents")) && ret > 0) {
         /* a listing: its names and types, sorted, since two directories' orders are their own */
@@ -396,9 +396,9 @@ int main(void)
             errno = 0;
             ret = syscall(nr, args[0].v, args[1].v, args[2].v, args[3].v, args[4].v, args[5].v);
             /* openat2(2): a scoped walk (RESOLVE_BENEATH, RESOLVE_IN_ROOT) answers EAGAIN when a rename or a mount
-             * anywhere on the system raced it, and tells the caller to retry; this caller does, so the kernel's answer
+             * anywhere on the system raced it, and tells the caller to retry. This caller does, so the kernel's answer
              * is the retry's. RESOLVE_CACHED's EAGAIN says the lookup needs more than the cache, and openat2(2) tells
-             * the caller to retry without the flag; this caller does, once, and says so with cached_retry. */
+             * the caller to retry without the flag. This caller does, once, and says so with cached_retry. */
             for (int tries = 0;
                  nr == SYS_openat2 && ret < 0 && errno == EAGAIN && tries < 1000 && scoped_uncached(&args[2]);
                  tries++) {

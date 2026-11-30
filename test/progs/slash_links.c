@@ -1,12 +1,17 @@
 /* slash_links.c — a trailing slash after a final symlink, for the calls that look the last name up in its parent
  * (DESIGN.md 7.4.3, 17.4). A create, a delete, a rename and link's new name walk the parent and look the last name up
- * in it (filename_parentat), never following a symlink there, and the slash is the call's own to judge: EEXIST for a
- * create of what exists, ENOENT for a non-directory create of what does not, ENOTDIR for rmdir and unlink of a link,
- * EADDRINUSE for bind; open with O_CREAT answers EISDIR before the lookup (lookup_fast_for_open). A plain lookup
- * follows a link that a trailing slash ends (lookup_last). usage: slash_links HOSTDIR EXFILE EXDIR [EXLINK]: a
- * writable host directory, a regular file and a directory the exclave owns, and a symlink in the tree to a directory
- * ("-" for none). Prints one line per case, "<case>: ok" or "<case>: ret=-1 errno=<e>", the same in every world, so
- * that the kernel under bwrap is the oracle for the launcher. Exit 0 always: the driver compares. */
+ * in it (filename_parentat), never following a symlink there. The slash is the call's own to judge:
+ * - EEXIST for a create of what exists;
+ * - ENOENT for a non-directory create of what does not;
+ * - ENOTDIR for rmdir and unlink of a link;
+ * - EADDRINUSE for bind;
+ * - EISDIR for open with O_CREAT, before the lookup (lookup_fast_for_open).
+ * A plain lookup follows a link that a trailing slash ends (lookup_last).
+ *
+ * usage: slash_links HOSTDIR EXFILE EXDIR [EXLINK]: a writable host directory, a regular file and a directory the
+ * exclave owns, and a symlink in the tree to a directory ("-" for none). Prints one line per case, "<case>: ok" or
+ * "<case>: ret=-1 errno=<e>", the same in every world, so that the kernel under bwrap is the oracle for the launcher.
+ * Exit 0 always: the driver compares. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -80,7 +85,7 @@ static void try_bind(const char *form, const char *path)
     close(s);
 }
 
-/* every call on one path, p ending in a slash; rel is its name relative to dfd, or NULL */
+/* every call on one path, p ending in a slash. rel is its name relative to dfd, or NULL. */
 static void cases(const char *form, const char *p, int dfd, const char *rel, const char *host)
 {
     char q[4096];

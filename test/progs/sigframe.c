@@ -1,12 +1,15 @@
 /* sigframe.c — what a program's signal handler finds in its frame when its signal lands during a trapped call
  * (DESIGN.md 7.5.7, 13 item 58): the counter, the stack pointer, the result register, a callee-saved register and a
- * vector register the program set before the call, the signal mask, the floating-point state. A sibling thread
- * sends the signal while the thread is blocked in a trapped open of a FIFO, with and without SA_RESTART; while it
- * spins in a loop of its own, outside any trap; and as a rain on a loop of stats of a long path, so that signals land
- * while the call's path is walked. Then what a query of an action reports of the mask and flags it was given, and
- * what a handler that decides leaves behind: one that moves the counter, edits the mask or jumps out during a blocking
- * open, and one that moves the counter when it finds it at a listing's call, which is then never made, a second
- * signal landing as it returns.
+ * vector register the program set before the call, the signal mask, and the floating-point state. The cases:
+ * 1. a sibling thread's signal while the thread is blocked in a trapped open of a FIFO, with and without SA_RESTART;
+ * 2. the signal while the thread spins in a loop of its own, outside any trap;
+ * 3. a rain of signals on a loop of stats of a long path, so that signals land while the call's path is walked;
+ * 4. what a query of an action reports of the mask and flags it was given;
+ * 5. what a handler that decides leaves behind. One moves the counter, edits the mask or jumps out during a blocking
+ *    open. Another moves the counter when it finds it at a listing's call, which is then never made, while a second
+ *    signal lands as it returns.
+ * 6. installs from two threads at once, from a vfork child, SA_RESETHAND, a bad oldact, and across execve.
+ *
  * usage: sigframe HOSTDIR. Prints one line per case, "<case>: <answer>", each field a relation to what the program
  * set, the same in every world where the kernel is the oracle. Exit 0 always. */
 #define _GNU_SOURCE
@@ -331,9 +334,9 @@ static void on_jump(int sig, siginfo_t *si, void *ucv)
     siglongjmp(back, 1);
 }
 /* a rain on listings of a directory, whose handler moves the counter away whenever it finds it at the call's
- * instruction: a call the program was moved away from is never made, so the directory is read from where it was.
- * Before it moves the counter the handler sends its thread the signal again, which waits while the handler runs and
- * lands as it returns, where the move takes effect: under the launcher, on its way out of the trap */
+ * instruction. A call the program was moved away from is never made, so the directory is read from where it was.
+ * Before it moves the counter, the handler sends its thread the signal again. That signal waits while the handler runs
+ * and lands as it returns, where the move takes effect: under the launcher, on its way out of the trap. */
 static int list_fd;
 static volatile int list_armed, list_raining;
 static volatile long list_moved, list_late;
@@ -421,8 +424,8 @@ static void decide(const char *what, void (*h)(int, siginfo_t *, void *), long m
 }
 
 static void on_count(int sig) { (void)sig; }
-/* the action an install replaces, which the kernel reports from what was installed: the action queried is put back
- * as it was, and the replaced one is the answer */
+/* the action an install replaces, which the kernel reports from what was installed. The action queried is put back as
+ * it was, and the replaced one is the answer. */
 static void replaced(int sig, struct sigaction *old)
 {
     struct sigaction q;
@@ -432,7 +435,7 @@ static void replaced(int sig, struct sigaction *old)
     sigaction(sig, &q, old);
 }
 /* a signal sent by a call no libc traps, so that it is delivered outside any trap and the stub's entry takes the
- * delivery path: musl's raise blocks signals around its kill, which traps, and the signal would land in that */
+ * delivery path. musl's raise blocks signals around its kill, which traps, and the signal would land in that trap. */
 static void untrapped_signal(int sig) { syscall(SYS_tgkill, getpid(), (pid_t)syscall(SYS_gettid), sig); }
 /* a chain: a handler called by another through the action a query returned, with the arguments it was given */
 static void (*first)(int, siginfo_t *, void *);
@@ -450,7 +453,7 @@ static void on_second(int sig, siginfo_t *si, void *uc)
     first(sig, si, uc);
 }
 /* a handler that ends in a sibling call to the one a query returned, its third argument register left clobbered, as
- * a compiler's tail call may leave it: written in assembly, since the suite builds at -O1 */
+ * a compiler's tail call may leave it. It is written in assembly, since the suite builds at -O1. */
 void (*sf_sibling_to)(int, siginfo_t *, void *);
 void sf_sibling(int, siginfo_t *, void *);
 static volatile int sibling_sig;
@@ -700,7 +703,7 @@ int main(int argc, char **argv)
         sigaction(SIGUSR1, 0, &old);
         printf("SA_RESETHAND: the handler %s, then %s\n", landed ? "ran" : "did not run",
                old.sa_handler == SIG_DFL ? "default" : "another");
-        /* the kernel's struct sigaction, so that the libc copies nothing to the bad address itself; never delivered */
+        /* the kernel's struct sigaction, so that the libc copies nothing to the bad address itself. Never delivered. */
         unsigned long k[4] = {(unsigned long)on_count, 0, 0, 0};
         long e = syscall(SYS_rt_sigaction, SIGUSR1, k, (void *)8, 8);
         int err = errno;

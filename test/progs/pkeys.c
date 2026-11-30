@@ -1,5 +1,5 @@
-/* pkeys.c — syscalls into a buffer under a memory protection key (DESIGN.md 7.5.6): the kernel checks a program's
- * memory against the thread's PKRU, so a buffer the program may write is written and one whose key it denied writes is
+/* pkeys.c — syscalls into a buffer under a memory protection key (DESIGN.md 7.5.6). The kernel checks a program's
+ * memory against the thread's PKRU. A buffer the program may write is written, and one whose key it denied writes is
  * EFAULT. usage: pkeys PATH DIR LINK; prints "<case>: <return> <errno>" per case, or "no protection keys" where the
  * machine or kernel has none. Exit 0. */
 #define _GNU_SOURCE

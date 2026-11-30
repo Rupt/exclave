@@ -1,10 +1,12 @@
 /* open_flags.c — the open flags the kernel judges before the walk and the directory it wants before the read-only
- * rules (DESIGN.md 7.4.3, 17.4). build_open_flags refuses O_DIRECTORY with O_CREAT and O_TMPFILE without O_DIRECTORY
- * or write access before getname, in open and openat as in openat2, and open's O_PATH drops every companion but its
- * own; do_open and path_lookupat answer ENOTDIR for O_DIRECTORY on what is not a directory before may_open and the
- * write access a read-only mount refuses. Makes its host entries in argv[1], a writable host directory, and prints one
- * line per case: the case and the errno text, or ok. Spellings come from the environment: EXCLAVE_TEST_SH (a symlink
- * in the tree). */
+ * rules (DESIGN.md 7.4.3, 17.4):
+ * - build_open_flags refuses O_DIRECTORY with O_CREAT, and O_TMPFILE without O_DIRECTORY or write access, before
+ *   getname, in open and openat as in openat2;
+ * - open's O_PATH drops every companion but its own;
+ * - do_open and path_lookupat answer ENOTDIR for O_DIRECTORY on what is not a directory, before may_open and the write
+ *   access a read-only mount refuses.
+ * Makes its host entries in argv[1], a writable host directory. Prints one line per case: the case and the errno text,
+ * or ok. Spellings come from the environment: EXCLAVE_TEST_SH (a symlink in the tree). */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -63,7 +65,7 @@ int main(int argc, char **argv)
     try("O_TMPFILE on a missing name", missing, O_RDWR | O_TMPFILE);
     try("O_TMPFILE on a file", file, O_RDWR | O_TMPFILE);
     try("O_TMPFILE on a directory", dir, O_RDWR | O_TMPFILE);
-    /* open's O_PATH drops its companions (build_open_how); openat2 refuses them */
+    /* open's O_PATH drops its companions (build_open_how), and openat2 refuses them */
     try("O_PATH|O_DIRECTORY|O_CREAT on a directory", dir, O_PATH | O_DIRECTORY | O_CREAT);
     try("O_PATH|O_DIRECTORY|O_CREAT on a file", file, O_PATH | O_DIRECTORY | O_CREAT);
     try("O_PATH|O_DIRECTORY|O_CREAT on a missing name", missing, O_PATH | O_DIRECTORY | O_CREAT);

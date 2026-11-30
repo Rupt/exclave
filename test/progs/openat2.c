@@ -1,11 +1,11 @@
 /* openat2.c — the openat2 regression of DESIGN.md 17.4: the resolve flags in the exclave's world (7.4.3).
- * usage: openat2 HOSTDIR (HOSTDIR: a writable host directory). Prints FAIL lines; exit 1 on any; exit 3 when the kernel
- * has no openat2. Spellings come from the environment: EXCLAVE_TEST_SH (a symlink in the tree), EXCLAVE_TEST_TRUE.
+ * usage: openat2 HOSTDIR (HOSTDIR: a writable host directory). Prints FAIL lines. Exit 1 on any, 3 when the kernel has
+ * no openat2. Spellings come from the environment: EXCLAVE_TEST_SH (a symlink in the tree), EXCLAVE_TEST_TRUE.
  *
  * Mode "pathless HOSTDIR": a scoped openat2 (RESOLVE_BENEATH, RESOLVE_IN_ROOT) from a descriptor whose file has no
- * path, a directory made in HOSTDIR and removed after it was opened, a memfd and an O_TMPFILE file in HOSTDIR, which
- * the kernel walks from the descriptor itself. One line per case, the case and the errno's name, or ok
- * (test/kernel_answers.py has the kernel's answers); exit 3 when the kernel has no openat2. */
+ * path, which the kernel walks from the descriptor itself. The descriptors are a directory made in HOSTDIR and removed
+ * after it was opened, a memfd and an O_TMPFILE file in HOSTDIR. One line per case, the case and the errno's name, or
+ * ok (test/kernel_answers.py has the kernel's answers). Exit 3 when the kernel has no openat2. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -76,7 +76,7 @@ static void answer(const char *what, long r)
     if (r >= 0) close((int)r);
 }
 
-/* a scoped open from each descriptor whose file has no path; the kernel's order: the scope's directory itself, "."
+/* a scoped open from each descriptor whose file has no path, in the kernel's order: the scope's directory itself, "."
  * and "..", a name under it, an absolute path, and what is not a directory at all */
 static int pathless(const char *host)
 {
@@ -167,7 +167,7 @@ int main(int argc, char **argv)
     }
     close((int)r);
     int usr = open("/usr", O_PATH | O_DIRECTORY), root = open("/", O_PATH | O_DIRECTORY);
-    /* in root: / is the descriptor's directory; .. and absolute paths stay inside it (the tree says where true is) */
+    /* in root: / is the descriptor's directory, where .. and absolute paths stay (the tree says where true is) */
     CHECK(o2(usr, "/bin", O_RDONLY | O_DIRECTORY, 0, RESOLVE_IN_ROOT), 0);            /* /usr/bin */
     CHECK(o2(usr, "/etc/passwd", O_RDONLY, 0, RESOLVE_IN_ROOT), ENOENT);              /* /usr/etc/passwd */
     CHECK(o2(usr, "../../etc/passwd", O_RDONLY, 0, RESOLVE_IN_ROOT), ENOENT);        /* clamped at /usr */
@@ -196,7 +196,7 @@ int main(int argc, char **argv)
     CHECK(o2(root, "proc/self/fd/0", O_RDONLY, 0, RESOLVE_BENEATH), EXDEV);
     CHECK(o2(root, "proc/self/fd/0", O_RDONLY, 0, RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS), ELOOP);
     CHECK(o2(AT_FDCWD, "/proc/self/exe", O_RDONLY, 0, 0), 0);
-    /* no xdev: the exclave and the host are different mounts; an identity file is the host's */
+    /* no xdev: the exclave and the host are different mounts, and an identity file is the host's */
     CHECK(o2(root, truep + 1, O_RDONLY, 0, RESOLVE_NO_XDEV), 0);
     CHECK(o2(root, "etc/passwd", O_RDONLY, 0, RESOLVE_NO_XDEV), EXDEV);
     CHECK(o2(root, "tmp", O_RDONLY | O_DIRECTORY, 0, RESOLVE_NO_XDEV), EXDEV);

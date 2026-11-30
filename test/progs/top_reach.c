@@ -1,13 +1,13 @@
-/* top_reach.c — the first path into a top-level directory (8.1 rule 1): whose the directory is must not depend on
- * who asks first, how many ask at once, or whether a descriptor is free when they do.
+/* top_reach.c — the first path into a top-level directory (8.1 rule 1). Whose the directory is must not depend on who
+ * asks first, how many ask at once, or whether a descriptor is free when they do.
  *
- *   top_reach race ROUNDS PATH...    each round, in a fresh child, which no path has yet led anywhere: two threads
- *                                    for each PATH, released together, ask access(PATH, F_OK); every other round
- *                                    a vfork child asks first and its parent after it. One line for each PATH and
- *                                    kind, the answers seen: one answer when all agree.
- *   top_reach limit A B FILE         with the soft descriptor limit full, a path under A, a top-level directory no
- *                                    path has reached; with the hard limit full, one under B, another such, twice,
- *                                    the path under A again, FILE by its path and fstatvfs of standard input; then
+ *   top_reach race ROUNDS PATH...    Each round runs in a fresh child, which no path has yet led anywhere. Two
+ *                                    threads for each PATH, released together, ask access(PATH, F_OK). Every other
+ *                                    round a vfork child asks first and its parent after it. Prints one line for
+ *                                    each PATH and kind, the answers seen: one answer when all agree.
+ *   top_reach limit A B FILE         With the soft descriptor limit full, a path under A, a top-level directory no
+ *                                    path has reached. With the hard limit full, one under B, another such, twice;
+ *                                    the path under A again; FILE by its path; and fstatvfs of standard input. Then,
  *                                    with a descriptor freed, the same three.
  */
 #define _GNU_SOURCE

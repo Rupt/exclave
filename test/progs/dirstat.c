@@ -1,6 +1,6 @@
-/* dirstat.c — a directory's link count and size by every stat (DESIGN.md 8.3): upstream's tree has no .real/, so a
- * directory of the tree counts one link fewer where links count subdirectories, and on a filesystem whose directory
- * size counts entries, one entry fewer. usage: dirstat DIR...; prints "<dir> <call>: nlink=N size=S" per call.
+/* dirstat.c — a directory's link count and size by every stat (DESIGN.md 8.3). Upstream's tree has no .real/, so a
+ * directory of the tree counts one link fewer where links count subdirectories. On a filesystem whose directory size
+ * counts entries, it counts one entry fewer. usage: dirstat DIR...; prints "<dir> <call>: nlink=N size=S" per call.
  * Exit 0. */
 #define _GNU_SOURCE
 #include <fcntl.h>

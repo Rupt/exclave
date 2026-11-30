@@ -1,8 +1,9 @@
 /* mem_edge.c — what a call is given at the very end of a mapping (DESIGN.md 7.5.6, 13 item 15): a path, an attribute's
- * name, a vector of arguments or of variables and a variable whose last byte is the mapping's last, and a buffer that
- * ends there. The kernel reads a string up to its NUL and a vector up to its NULL and no further, so each call answers
- * as it would anywhere else, and a string or a vector that is not ended before its mapping is, is EFAULT. One line per
- * case. usage: mem_edge HOSTDIR (HOSTDIR: a writable host directory; run by a path with a slash) */
+ * name, a vector of arguments or of variables, and a variable, each with its last byte the mapping's last, and a buffer
+ * that ends there. The kernel reads a string up to its NUL and a vector up to its NULL and no further. Each call
+ * answers as it would anywhere else, and a string or a vector not ended before its mapping is EFAULT.
+ * usage: mem_edge HOSTDIR (HOSTDIR: a writable host directory; run by a path with a slash). Prints one line per
+ * case. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
