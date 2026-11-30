@@ -6325,55 +6325,56 @@ leaves:
 
 ## 15. Related work
 
-The problem of 4.1, a program bound to its host by its interpreter,
-libraries, compiled-in data paths and environment, has been attacked
-from two directions: projecting a tree onto the paths the program
+The problem of 4.1 is a program bound to its host by its interpreter,
+libraries, compiled-in data paths and environment. Other systems attack
+it from two directions: projecting a tree onto the paths the program
 expects, and relocating the program to expect others. This survey,
 made in September 2026, gives what each system needs from the host and
-how exclave differs; 15.5 compares them in one table, and 14 says why
+how exclave differs. 15.5 compares them in one table, and 14 says why
 exclave does not take their mechanisms.
 
 ### 15.1 Systems that project a tree
 
 **PRoot, CARE and CDE.** PRoot is a user-space `chroot`, `mount
---bind` and `binfmt_misc` on ptrace: a supervisor rewrites the path
+--bind` and `binfmt_misc` on ptrace. A supervisor rewrites the path
 arguments of every syscall and, for `execve`, substitutes the pack's
 loader. CARE runs a program once under PRoot, records every file it
-touches and ships the archive with PRoot inside; CDE (Guo, 2011), the
-first automatic packager, did the same, and its paper is the reference
-for the completeness problems of trace capture that `exclave prune`
-inherits (10.4). All pay a ptrace round trip per intercepted syscall;
-PRoot's seccomp acceleration "may exhibit problems in Linux kernels
-above 4.0", in udocker's words, and udocker leaves it off. PRoot is
-maintained (5.5.0, October 2026, adds `fchmodat2`), and **proot-next**
-reimplements it in Rust with seccomp user notification in place of
-most ptrace stops: a pool of supervisor threads performs the real
-syscall, and `execve`, `chdir`, `chroot` and unix-socket `bind` and
-`connect` still take a ptrace stop. It confines "paths, not
+touches and ships the archive with PRoot inside. CDE (Guo, 2011), the
+first automatic packager, did the same. Its paper is the reference for
+the completeness problems of trace capture that `exclave prune`
+inherits (10.4). All three pay a ptrace round trip per intercepted
+syscall. PRoot's seccomp acceleration "may exhibit problems in Linux
+kernels above 4.0", in udocker's words, and udocker leaves it off.
+
+PRoot is maintained (5.5.0, October 2026, adds `fchmodat2`).
+**proot-next** reimplements it in Rust, with seccomp user notification
+in place of most ptrace stops. A pool of supervisor threads performs
+the real syscall. `execve`, `chdir`, `chroot` and unix-socket `bind`
+and `connect` still take a ptrace stop. proot-next confines "paths, not
 privileges", as exclave does, and stays a supervisor outside the
 process (14.1).
 
 **fakechroot, and the fakechroot engine of `guix pack -RR`.** An
-`LD_PRELOAD` library interposes libc's path functions and, for
-`execve`, runs the chroot's `ld.so` directly. Guix adds a wrapper that
-finds the loader relative to itself and an `la_objsearch` audit hook
-for `ld.so`'s own search, and reports "very little overhead, and only
-on file system function calls", against PRoot's "prohibitive" cost for
+`LD_PRELOAD` library interposes libc's path functions. For `execve`, it
+runs the chroot's `ld.so` directly. Guix adds a wrapper that finds the
+loader relative to itself, and an `la_objsearch` audit hook for
+`ld.so`'s own search. Guix reports "very little overhead, and only on
+file system function calls", against PRoot's "prohibitive" cost for
 MPI and multi-threaded work. A preload sees only libc's exported calls
 (14.1).
 
 **udocker** runs container images without root through PRoot,
 fakechroot, runc, crun or Singularity. Its fakechroot modes rewrite
 each executable's interpreter with PatchELF to an absolute path, so
-such containers "cannot be moved across hosts"; exclave patches
+such containers "cannot be moved across hosts". exclave patches
 nothing.
 
 **`guix pack -RR`, nix-user-chroot, nix-portable, conty, junest** prefer
 user namespaces and fall back to PRoot or fakechroot where they are
-denied, so their behaviour varies by host, which exclave's single
-mechanism avoids (4.3, 14.1).
+denied, so their behaviour varies by host. exclave's single mechanism
+avoids that (4.3, 14.1).
 
-**gVisor systrap**, gVisor's default platform from 2023: a seccomp
+**gVisor systrap** is gVisor's default platform from 2023. A seccomp
 filter returns `SECCOMP_RET_TRAP` for every syscall, a stub `SIGSYS`
 handler writes the request to shared memory, and the sentry in another
 process services it. It replaced ptrace because "this alone proved to
@@ -6382,46 +6383,53 @@ but services the syscall in the process and traps only path-taking
 syscalls.
 
 **burrow and chroot-ng** have exclave's shape exactly, on aarch64
-alone: a seccomp filter traps the path syscalls with `SIGSYS`, a
-handler in the process emulates them, and a freestanding binary with
-its own ELF loader maps the program and its interpreter, "without
-root, user namespaces or ptrace". Both were written for Android
-without user namespaces, to run a distribution's rootfs there, and
-both say they are not a security boundary. burrow measures one trap at
-about 1.1 µs on a tablet, 0.4 µs of it the kernel's signal delivery,
-against 40 to 64 µs for a ptrace stop and 9.5 µs for a user
-notification served on the same core, which is the ranking 14.1 gives.
-Where they differ from exclave: they emulate a root user and parts of
-`/proc`, chroot-ng emulates `ptrace` for a guest's `strace` and `gdb`
-and runs programs from `noexec` media through its loader, and neither
-has the hard-link wrapper for identity (7.6), the read-only rule in the
-kernel's order (8.2), one source for two architectures, or a kernel
-oracle for its answers (17). The in-process trap is not exclave's
-alone; the combination around it is.
+alone. A seccomp filter traps the path syscalls with `SIGSYS`, and a
+handler in the process emulates them. A freestanding binary with its
+own ELF loader maps the program and its interpreter, "without root,
+user namespaces or ptrace". Both were written for Android without user
+namespaces, to run a distribution's rootfs there. Both say they are not
+a security boundary.
+
+burrow measures one trap at about 1.1 µs on a tablet, 0.4 µs of it the
+kernel's signal delivery. Against that it measures 40 to 64 µs for a
+ptrace stop and 9.5 µs for a user notification served on the same
+core. This is the ranking 14.1 gives.
+
+Where they differ from exclave:
+
+- they emulate a root user and parts of `/proc`;
+- chroot-ng emulates `ptrace` for a guest's `strace` and `gdb`, and
+  runs programs from `noexec` media through its loader;
+- neither has the hard-link wrapper for identity (7.6), the read-only
+  rule in the kernel's order (8.2), one source for two architectures,
+  or a kernel oracle for its answers (17).
+
+The in-process trap is not exclave's alone. The combination around it
+is.
 
 **Binary rewriting: zpoline, SaBRe, syscall_intercept, lazypoline,
 rr.** zpoline's trampoline at address 0 needs a lowered
-`vm.mmap_min_addr`; SaBRe rewrites at load time, syscall_intercept
-patches glibc under `LD_PRELOAD`; lazypoline (2024) keeps Syscall User
+`vm.mmap_min_addr`. SaBRe rewrites at load time, and syscall_intercept
+patches glibc under `LD_PRELOAD`. lazypoline (2024) keeps Syscall User
 Dispatch as the exhaustive slow path and rewrites each site on its
-first trap, the shape any acceleration of exclave would take (14.1).
-rr allows a syscall only from a page holding an untraced `syscall`;
-the launcher's syscall page (7.4.2) is that idea at a fixed address, so
-that filters inherited across `execve` agree.
+first trap. That is the shape any acceleration of exclave would take
+(14.1). rr allows a syscall only from a page holding an untraced
+`syscall`. The launcher's syscall page (7.4.2) is that idea at a fixed
+address, so that filters inherited across `execve` agree.
 
 **Reverie and hermit**, Meta's interception framework and the
 deterministic sandbox on it, are the state of the art for a ptrace
 supervisor with seccomp assistance.
 
 **MBOX** (Kim and Zeldovich, 2013) layers a private filesystem over the
-host on seccomp and ptrace and lets the user commit changes back, the
-alternative to a tree read-only by refusal (8.2).
+host on seccomp and ptrace, and lets the user commit changes back. It
+is the alternative to a tree read-only by refusal (8.2).
 
-**Systrace, Janus, Ostia and "Traps and Pitfalls"** (Garfinkel, 2003),
-the security-interposition lineage. The paper's pitfalls are exclave's
-test checklist (17 item 6); its first, incorrect replication of OS
-semantics, is the one no design escapes, and the reason for the kernel
-oracles of 17.
+**Systrace, Janus, Ostia and "Traps and Pitfalls"** (Garfinkel, 2003)
+are the security-interposition lineage. The paper's pitfalls are
+exclave's test checklist (17 item 6). Its first, incorrect replication
+of OS semantics, is the one no design escapes, and the reason for the
+kernel oracles of 17.
 
 ### 15.2 Systems that relocate binaries
 
@@ -6430,22 +6438,23 @@ linked launcher binary that invokes the relocated linker directly". It
 addresses the interpreter and the libraries only, so gcc's `cc1` and
 headers would not be found.
 
-**sharun** is a modern exodus: its `userland-execve-rust` maps the
+**sharun** is a modern exodus. Its `userland-execve-rust` maps the
 bundled interpreter, builds the stack and jumps to the entry, as the
-launcher's loader does (7.3); its `--hard-links` option links the
+launcher's loader does (7.3). Its `--hard-links` option links the
 launcher under each program's name "for correct /proc/self/exe".
 
 **Ermine and Statifier** pack one program, its loader and libraries
-(Ermine also its data files) into one executable; single-program, and
-commercial or unmaintained.
+(Ermine also its data files) into one executable. Each takes a single
+program, and they are commercial or unmaintained.
 
 **Spack and conda** relocate binary caches by rewriting `RPATH` and by
-string replacement of the install prefix, made safe by padding install
-paths to a fixed length. Rewriting hard-coded strings "is impossible to
-do generally since addresses could be computed arbitrarily" (14.2).
+string replacement of the install prefix. Padding install paths to a
+fixed length makes the replacement safe. Rewriting hard-coded strings
+"is impossible to do generally since addresses could be computed
+arbitrarily" (14.2).
 
 **Yocto's uninative** is the largest production precedent for patching
-interpreter strings: every native tool restored from Yocto's
+interpreter strings. Every native tool restored from Yocto's
 shared-state cache has its interpreter rewritten to a bundled glibc's
 loader, "a way of allowing a single set of cross/native sstate to work
 over multiple distros". The path is absolute, so the cache is tied to
@@ -6455,7 +6464,7 @@ the build directory, as **Linuxbrew**'s bottles are tied to the prefix
 **Cosmopolitan's Actually Portable Executables** carry a loader that
 maps the program's segments "the same way the kernel does, based on ELF
 phdrs", with raw syscalls and no libc. The launcher's loader is the
-same idea applied to someone else's binaries; APE requires building
+same idea applied to someone else's binaries. APE requires building
 with Cosmopolitan.
 
 **Zig** ships its libc as headers and sources, locates everything
@@ -6463,68 +6472,75 @@ relative to its own executable, and builds startup objects on demand.
 It owns its compiler's source, which exclave does not (4.2).
 
 **Plash** (Seaborn, 2005) ran unmodified programs on a modified glibc
-that sent file operations to a server holding the authority, accepting
-early that owning the libc inside the environment is the price of
-running unmodified programs: exclave's one-libc rule seen from the
-other side (13 item 8).
+that sent file operations to a server holding the authority. It
+accepted early that owning the libc inside the environment is the price
+of running unmodified programs. That is exclave's one-libc rule seen
+from the other side (13 item 8).
 
 ### 15.3 The interpreter trick
 
-**A custom `PT_INTERP` that loads the real loader.** Pointing
-`PT_INTERP` at one's own interpreter, which "maps the legitimate RTLD
-into memory and updates the auxiliary vector accordingly" before
-handing over, is documented in tmp.0ut issue 2 in an offensive context.
-It is the launcher's loader (7.3), including the `AT_BASE` rewrite, and
-evidence that glibc's loader tolerates being mapped by someone else.
+**A custom `PT_INTERP` that loads the real loader.** tmp.0ut issue 2
+documents the technique in an offensive context: `PT_INTERP` points at
+one's own interpreter, which "maps the legitimate RTLD into memory and
+updates the auxiliary vector accordingly" before handing over. This is
+the launcher's loader (7.3), including the `AT_BASE` rewrite. It is
+also evidence that glibc's loader tolerates being mapped by someone
+else.
 
 **nix-ld** is the closest existing implementation of the launcher's
-loader. Installed at `/lib64/ld-linux-x86-64.so.2` on NixOS so that
-unpatched binaries run, it is `#![no_std]`, applies its own relocations
-at startup, and when started as an interpreter maps the real loader,
-sets `AT_BASE` to its load bias and jumps with the original stack
-pointer. Run directly, it `execve`s the real loader.
+loader. It is installed at `/lib64/ld-linux-x86-64.so.2` on NixOS so
+that unpatched binaries run. It is `#![no_std]` and applies its own
+relocations at startup. Started as an interpreter, it maps the real
+loader, sets `AT_BASE` to its load bias and jumps with the original
+stack pointer. Run directly, it `execve`s the real loader.
 
-**BPF `binfmt_misc`.** A proposal to let `PT_INTERP` be relative to the
-executable was called "ripe for malicious loader injection attacks" by
-Christian Brauner, who proposed instead a BPF `struct_ops` for
-`binfmt_misc` (LWN, 2026), now in the kernel's documentation: a
-handler with a `match` and a `load` program, registered in a user
-namespace and usable only there, whose `L` flag loads a binary that
-asks for a loader as a native executable and whose `T` flag hands the
-binary to an interpreter through `AT_EXECFD`. Its documentation says
-the `L` flag "is therefore not an enforcement mechanism". That accepts
-that hermetic binaries need a substituted loader, through a mechanism
-that needs a user namespace of one's own, which is the constraint of
-4.3 again; the launcher's wrappers and loader are the analogue that
-needs none, and the objection applies to exclave as to `LD_PRELOAD`:
-an exclave is not a security boundary (3).
+**BPF `binfmt_misc`.** Christian Brauner called a proposal to let
+`PT_INTERP` be relative to the executable "ripe for malicious loader
+injection attacks". He proposed instead a BPF `struct_ops` for
+`binfmt_misc` (LWN, 2026), now in the kernel's documentation. A handler
+has a `match` and a `load` program, and is registered in a user
+namespace and usable only there. Its `L` flag loads a binary that asks
+for a loader as a native executable. Its `T` flag hands the binary to
+an interpreter through `AT_EXECFD`. Its documentation says the `L` flag
+"is therefore not an enforcement mechanism".
 
-Each piece of the launcher, a no-libc loader that maps the real
-`ld.so`, interpreter substitution at scale, hard-linked launchers for
-identity, exists separately in nix-ld, uninative, sharun and the
-tmp.0ut technique, and burrow and chroot-ng (15.1) also install a
-syscall translator before the real loader runs, on aarch64. exclave
-claims no novelty: it is the combination its author wanted and could
-not find, with the tests of 17.
+This accepts that hermetic binaries need a substituted loader, through
+a mechanism that needs a user namespace of one's own. That is the
+constraint of 4.3 again. The launcher's wrappers and loader are the
+analogue that needs none. The objection applies to exclave as to
+`LD_PRELOAD`: an exclave is not a security boundary (3).
+
+Each piece of the launcher exists separately: a no-libc loader that
+maps the real `ld.so`, interpreter substitution at scale, and
+hard-linked launchers for identity. They are found in nix-ld,
+uninative, sharun and the tmp.0ut technique. burrow and chroot-ng
+(15.1) also install a syscall translator before the real loader runs,
+on aarch64. exclave claims no novelty. It is the combination its author
+wanted and could not find, with the tests of 17.
 
 ### 15.4 Shadow wrappers
 
 exclave puts a hard link to the launcher at every executable's path
 and keeps the original in a `.real/` directory beside it (6.1). The
 pattern is old. busybox and toybox are one binary under hundreds of
-names, and the kernel's `/proc/<pid>/exe` names the link that was
-executed, the fact the wrapper design rests on. Nix's `makeWrapper`
-moves a program to `.foo-wrapped`; ccache and distcc put a link under
-each compiler's name; `dpkg-divert` moves a file aside to
-`foo.distrib`; libtool's uninstalled wrappers keep the real binary in
-`.libs/`, so that `make check` runs programs before installation.
+names. The kernel's `/proc/<pid>/exe` names the link that was executed,
+the fact the wrapper design rests on. Other instances:
 
-What exclave adds: the wrapper is the launcher itself rather than a
-script, so the kernel executes it with the program's identity and no
-interpreter is involved; every syscall but exec on a wrapper's path is
-redirected to the original, so tools inside the exclave never see the
-wrapper; and scripts are wrapped as well as ELF files, so a script
-cannot escape to the host's interpreter.
+- Nix's `makeWrapper` moves a program to `.foo-wrapped`;
+- ccache and distcc put a link under each compiler's name;
+- `dpkg-divert` moves a file aside to `foo.distrib`;
+- libtool's uninstalled wrappers keep the real binary in `.libs/`, so
+  that `make check` runs programs before installation.
+
+What exclave adds:
+
+- The wrapper is the launcher itself rather than a script, so the
+  kernel executes it with the program's identity and no interpreter is
+  involved.
+- The handler redirects every syscall but exec on a wrapper's path to
+  the original, so tools inside the exclave never see the wrapper.
+- `wrap` wraps scripts as well as ELF files, so a script cannot escape
+  to the host's interpreter.
 
 ### 15.5 Comparison
 
@@ -6548,7 +6564,7 @@ The four bindings are those of 4.1.
 | **exclave** | launcher at every executable's path, originals in `.real/` | translated | translated | passed through minus loader and libc variables and `TZ`; `PATH`, `LANG`, `SHELL` fixed | none | no | yes, `cp -a` |
 
 exclave, burrow and chroot-ng are the rows that are unprivileged, have
-no supervisor, cover all four bindings and move with a copy; exclave is
+no supervisor, cover all four bindings and move with a copy. exclave is
 the one of them on x86-64, and the one whose answers are checked
 against the kernel's (17). Its nearest relatives are burrow and
 chroot-ng for the trap, gVisor systrap before them, CARE for pruning,
@@ -6560,47 +6576,51 @@ Read from source:
 
 - **`fs/binfmt_elf.c`.** `load_elf_binary` reads the `PT_INTERP`
   string and calls `bprm_open_interpreter()` before
-  `begin_new_exec()`, which drops the old memory map and closes
-  close-on-exec descriptors. The interpreter must be `ET_EXEC` or
-  `ET_DYN`. The string must satisfy `p_filesz >= 2 && p_filesz <=
-  PATH_MAX` and end in a NUL at `p_filesz - 1`; it is then used as a C
-  string, so NUL padding after a shorter path is valid. The
+  `begin_new_exec()`. `begin_new_exec()` drops the old memory map and
+  closes close-on-exec descriptors. The interpreter must be `ET_EXEC`
+  or `ET_DYN`. The string must satisfy `p_filesz >= 2 && p_filesz <=
+  PATH_MAX` and end in a NUL at `p_filesz - 1`. The kernel then uses it
+  as a C string, so NUL padding after a shorter path is valid. The
   interpreter's own `PT_INTERP` is ignored. `AT_BASE` is the
-  interpreter's load address; `AT_EXECFN` is the filename passed to
-  `execve` (7.3). An `ET_DYN` with an interpreter is loaded at
+  interpreter's load address, and `AT_EXECFN` is the filename passed to
+  `execve` (7.3).
+
+  The kernel loads an `ET_DYN` with an interpreter at
   `ELF_ET_DYN_BASE` plus `arch_mmap_rnd()` under `PF_RANDOMIZE`,
-  aligned down to the largest `p_align` (`maximum_alignment`), and one
-  without at `mmap`'s base; the break is set to the page-aligned end
-  of the image, or to `ELF_ET_DYN_BASE` for an `ET_DYN` without an
-  interpreter, and with `randomize_va_space` above 1 moved up by
-  `arch_randomize_brk`, a random distance under 1 GB on x86-64 and
-  aarch64. `randomize_stack_top` (`mm/util.c`) lowers the
-  stack's end by a random number of pages under `PF_RANDOMIZE` and
-  leaves it at `STACK_TOP` otherwise, and `bprm_mm_init` (`fs/exec.c`)
-  puts the exec'd name a pointer's size below it (7.3).
+  aligned down to the largest `p_align` (`maximum_alignment`). It loads
+  one without an interpreter at `mmap`'s base. It sets the break to the
+  page-aligned end of the image, or to `ELF_ET_DYN_BASE` for an
+  `ET_DYN` without an interpreter. With `randomize_va_space` above 1,
+  `arch_randomize_brk` moves the break up by a random distance under
+  1 GB on x86-64 and aarch64. `randomize_stack_top` (`mm/util.c`)
+  lowers the stack's end by a random number of pages under
+  `PF_RANDOMIZE`, and leaves it at `STACK_TOP` otherwise. `bprm_mm_init`
+  (`fs/exec.c`) puts the exec'd name a pointer's size below it (7.3).
 - **`kernel/sys.c`.** `prctl_set_mm_map` asks for a capability only
-  when `exe_fd` is given, checks the addresses against `mmap_min_addr`
-  and `TASK_SIZE` and the break against `RLIMIT_DATA`, and replaces the
-  record's fields, keeping `saved_auxv` when `auxv_size` is 0; the
-  single-field forms of `PR_SET_MM` need `CAP_SYS_RESOURCE` (7.3).
+  when `exe_fd` is given. It checks the addresses against
+  `mmap_min_addr` and `TASK_SIZE`, and the break against `RLIMIT_DATA`.
+  It replaces the record's fields, keeping `saved_auxv` when
+  `auxv_size` is 0. The single-field forms of `PR_SET_MM` need
+  `CAP_SYS_RESOURCE` (7.3).
 - **`kernel/signal.c`.** `force_sig_info_to_task()` resets the handler
-  to `SIG_DFL` and unblocks the signal when it is blocked or ignored;
+  to `SIG_DFL` and unblocks the signal when it is blocked or ignored.
   `force_sig_seccomp()` uses `HANDLER_CURRENT` for `SECCOMP_RET_TRAP`,
-  keeping `HANDLER_EXIT` and `SA_IMMUTABLE` for the kill actions. So a
-  blocked `SIGSYS` is fatal and an installed handler is kept (7.5.1).
+  and keeps `HANDLER_EXIT` and `SA_IMMUTABLE` for the kill actions. As
+  a result, a blocked `SIGSYS` is fatal and an installed handler is
+  kept (7.5.1).
 - **glibc `elf/rtld.c`.** The loader computes its own address
   PC-relative (`elf_machine_load_address()`) and never trusts
   `AT_BASE` for itself. `dl_main` recognises an interpreter-mode start
-  when the program's entry is in `AT_ENTRY`. The loader's name is taken
-  from the executable's `PT_INTERP` string, and when the soname differs
-  a second name is chained, so `DT_NEEDED ld-linux-x86-64.so.2` still
+  when the program's entry is in `AT_ENTRY`. The loader takes its name
+  from the executable's `PT_INTERP` string. When the soname differs, it
+  chains a second name, so `DT_NEEDED ld-linux-x86-64.so.2` still
   resolves to the loaded interpreter when the string names another path
   (7.3).
-- **musl `ldso/dlstart.c`.** The loader's base is `aux[AT_BASE]`, and is
+- **musl `ldso/dlstart.c`.** The loader's base is `aux[AT_BASE]`,
   recomputed from `PT_DYNAMIC` only when that is zero. The launcher's
   `AT_BASE` rewrite is therefore required for musl (7.3).
 - **`binfmt_misc`.** The `F` flag opens the interpreter when it is
-  registered and spawns from the opened image; `O` passes the target's
+  registered and spawns from the opened image. `O` passes the target's
   descriptor as `AT_EXECFD`. The kernel has held pre-opened
   interpreters since 2011.
 
@@ -6609,18 +6629,18 @@ Read from source:
 **Ubuntu's user-namespace restriction.** Ubuntu 23.10 and 24.04 set
 `kernel.apparmor_restrict_unprivileged_userns=1`: "applications
 requiring unprivileged namespaces require explicit allowance by their
-AppArmor profile". Turning it off is root's and lost on reboot. This
-matches the measurement of 4.3. The bypasses published on oss-security
-in 2025 are bugs, not a mechanism to build on.
+AppArmor profile". Only root can turn it off, and a reboot loses the
+change. This matches the measurement of 4.3. The bypasses published on
+oss-security in 2025 are bugs, not a mechanism to build on.
 
 **HPC container tools.** Apptainer, Charliecloud and Enroot all need
 unprivileged user namespaces, or in Apptainer's older mode a setuid
 helper. None covers the host that denies user namespaces.
 
-**Docker's default seccomp profile**, `seccomp/default.json` in
-`moby/profiles` at commit `3c28324` (Apache-2.0), which
-`scripts/inputs` fetches pinned by hash and `test/docker_profile.py`
-runs an exclave under (17 item 5). For the syscalls the launcher needs:
+**Docker's default seccomp profile** is `seccomp/default.json` in
+`moby/profiles` at commit `3c28324` (Apache-2.0). `scripts/inputs`
+fetches it pinned by hash, and `test/docker_profile.py` runs an exclave
+under it (17 item 5). For the syscalls the launcher needs:
 
 | Syscall | Verdict |
 |---|---|
@@ -6630,18 +6650,17 @@ runs an exclave under (17 item 5). For the syscalls the launcher needs:
 | `clone3` | refused without `CAP_SYS_ADMIN`; glibc falls back to `clone` |
 | `unshare`, `mount`, `chroot`, `pidfd_getfd`, `bpf` | need capabilities |
 
-So the trap, the handling of `openat2` and the `process_vm_readv` copy
-that keeps `EFAULT` (7.5.6) all work under the default profile, and gdb
-inside a container works. The launcher's own filter refuses `clone3`
-everywhere (7.4.2, 7.5.5). The profile blocks nothing the design needs
-(12).
+The trap, the handling of `openat2` and the `process_vm_readv` copy
+that keeps `EFAULT` (7.5.6) all work under the default profile. gdb
+inside a container works too. The launcher's own filter refuses
+`clone3` everywhere (7.4.2, 7.5.5). The profile blocks nothing the
+design needs (12).
 
 **Steam's runtime** documents the one case in which a closed
-environment must import host libraries: graphics drivers "come from
-the host system", since the user-space driver must match the kernel's,
-and Steam loads them in an isolated namespace with libcapsule. GPU
-software would need such an import, and is outside exclave's scope (13
-item 9).
+environment must import host libraries. Graphics drivers "come from
+the host system", since the user-space driver must match the kernel's.
+Steam loads them in an isolated namespace with libcapsule. GPU software
+would need such an import, and is outside exclave's scope (13 item 9).
 
 ### 15.8 Sources
 
@@ -6670,237 +6689,281 @@ item 9).
 
 ## 16. Performance
 
-What an exclave costs a program, where the cost goes, and what the
-launcher does about it. The figures come from the reference machine
-(2), with the tree on ZFS, and the gcc exclave of `scripts/inputs`,
-measured October 2026 unless stated; the older kernels are the x86-64
-rows of the matrix (12.1), run under KVM on the same machine. 13 item 2
-states the limitation; 16.9 says how to reproduce the figures.
+This section gives what an exclave costs a program, where the cost
+goes, and what the launcher does about it. The figures come from the
+reference machine (2), with the tree on ZFS, and the gcc exclave of
+`scripts/inputs`. They were measured in October 2026 unless stated. The
+older kernels are the x86-64 rows of the matrix (12.1), run under KVM
+on the same machine. 13 item 2 states the limitation, and 16.9 says how
+to reproduce the figures.
 
 ### 16.1 The cost model
 
 An exclave costs a program in four places:
 
-1. **Every trapped syscall**, the path-taking ones (7.4.3): a `SIGSYS`
-   delivery and return, the handler's fixed work, its own lookups while
-   canonicalising, and the re-issued syscall (16.2).
-2. **Every untrapped syscall**: the seccomp filter runs on it, unless
+1. **Every trapped syscall**, the path-taking ones (7.4.3). Each pays a
+   `SIGSYS` delivery and return, the handler's fixed work, its own
+   lookups while canonicalising, and the re-issued syscall (16.2).
+2. **Every untrapped syscall.** The seccomp filter runs on it, unless
    the kernel's action cache (5.11 and later) has proved the answer
    constant for that syscall number (16.3).
-3. **Every process start**: the launcher's startup (7.2), its loader
-   (7.3) and a cold canonicalisation cache; at the border also the
-   filter install (16.4).
-4. **Everything else**, which costs nothing, except on kernels that
-   force a speculation mitigation on a process that installs a seccomp
-   filter, which the launcher prevents (16.5).
+3. **Every process start.** It pays the launcher's startup (7.2), its
+   loader (7.3) and a cold canonicalisation cache. At the border it
+   also pays the filter install (16.4).
+4. **Everything else**, which costs nothing. The exception is a kernel
+   that forces a speculation mitigation on a process that installs a
+   seccomp filter. The launcher prevents that (16.5).
 
-In summary (16.8): a trapped `stat` costs 2.1 to 3.9 µs where the
-host's costs 0.3 to 0.4; an untrapped syscall about 10 ns more than
-natively; a `posix_spawn` about twice the native time; small
-compiles a tenth to two fifths more; a compute-bound compile the same as natively.
+In summary (16.8):
+
+- a trapped `stat` costs 2.1 to 3.9 µs, where the host's costs 0.3 to
+  0.4;
+- an untrapped syscall costs about 10 ns more than natively;
+- a `posix_spawn` costs about twice the native time;
+- small compiles cost a tenth to two fifths more;
+- a compute-bound compile costs the same as natively.
 
 ### 16.2 What a trap costs
 
 **The floor.** Two programs settle what a trap costs however well the
-handler is written. A filter that traps `getppid`, with a handler that
-only writes the result, costs 0.60 µs a round trip, against 45 ns for
-the plain syscall. A handler that also makes the launcher's three fixed
-calls, `getpid`, `gettid` and a `process_vm_readv` of the path, and
-re-issues a `stat` on a fixed real path, costs 1.3 µs, against 0.41 µs
-for that `stat` natively. The signal is half of the floor, and nothing
-a handler does removes it.
+handler is written. In the first, a filter traps `getppid` and a
+handler only writes the result. It costs 0.60 µs a round trip, against
+45 ns for the plain syscall. In the second, the handler also makes the
+launcher's three fixed calls, `getpid`, `gettid` and a
+`process_vm_readv` of the path, and re-issues a `stat` on a fixed real
+path. It costs 1.3 µs, against 0.41 µs for that `stat` natively. The
+signal is half of the floor, and nothing a handler does removes it.
 
-**Above the floor** is the handler's own computation; the trapped rows
+**Above the floor** is the handler's own computation. The trapped rows
 of 16.8 give it by kind of path. A warm seven-component exclave-path
-`stat` costs 2.46 µs, about 1.2 µs above the floor, and makes four
+`stat` costs 2.46 µs, about 1.2 µs above the floor. It makes four
 syscalls besides the trapped one: `getpid`, `gettid`,
-`process_vm_readv` and the re-issue. The visibility rule (8.1) is
-compiled at startup into one table and asked once per candidate
-component (16.6 item 3).
+`process_vm_readv` and the re-issue. The launcher compiles the
+visibility rule (8.1) into one table at startup, and asks it once per
+candidate component (16.6 item 3).
 
 **Host paths** are not cached (7.4.4), since a host directory can
-change at any time, so a walk through them makes one `lstat` per
+change at any time. A walk through them makes one `lstat` per
 component, except where one `openat2` can stand in for the directories
 ahead (16.6 item 4).
 
-**Relative paths** first make `getcwd` and the search check of 7.4.3,
-then start the walk in the working directory as the kernel names it,
+**Relative paths** first make `getcwd` and the search check of 7.4.3.
+The walk then starts in the working directory as the kernel names it,
 since that name has no symlink in it (16.6 item 5).
 
-**A program's own filter** adds the judge call to every trap (7.4.2):
-a warm exclave-path `stat`, 2.13 µs in a process with no filter of its
-own, costs 2.27 µs under a 152-instruction filter the program installed,
-0.14 µs more, the kernel running the program's filter and the launcher's
-once more and a syscall that does not execute. A process that installs
-no filter makes no judge call. An untrapped `getppid` costs 53 to 54 ns
-with the program's filter and without, since the action cache still
-proves it allowed; natively that filter takes it from 46 to 50 ns to 54
-to 57, the seccomp entry any first filter costs.
+**A program's own filter** adds the judge call to every trap (7.4.2).
+A warm exclave-path `stat` costs 2.13 µs in a process with no filter
+of its own. Under a 152-instruction filter the program installed, it
+costs 2.27 µs, 0.14 µs more. The extra is the kernel running the
+program's filter and the launcher's once more, and a syscall that does
+not execute. A process that installs no filter makes no judge call.
+
+An untrapped `getppid` costs 53 to 54 ns with the program's filter and
+without, since the action cache still proves it allowed. Natively that
+filter takes it from 46 to 50 ns to 54 to 57, the seccomp entry any
+first filter costs.
 
 **What a small compile traps.** `gcc -O0 hello.c` through an exclave
-makes about 900 traps from a working directory nine deep, with
-`TMPDIR` the checkout's `build/tmp` (16.8), counted by `EXCLAVE_LOG`.
-335 of them are `readlink`, almost all
-answered `EINVAL` on a directory: glibc's `realpath` reads every
-component of a path as a link, so a path *n* deep costs *n* traps, and
-each trap walks the path again. This is why `realpath` is the most
-expensive row of 16.8.
+makes about 900 traps, counted by `EXCLAVE_LOG`, from a working
+directory nine deep (as in 16.8) with `TMPDIR` the checkout's
+`build/tmp`. 335 of the traps are `readlink`, almost all answered
+`EINVAL` on a directory. glibc's `realpath` reads every component of a
+path as a link, so a path *n* deep costs *n* traps, and each trap walks
+the path again. This is why `realpath` is the most expensive row of 16.8.
 
-**Queries of an action** do not trap, and cost what they cost natively;
-a query returns the launcher's stub (7.5.7, 13 item 20). The
-trampoline's path outside a trap, the stub, the test of its return
-address, the classification of the counter and the jump, adds 33 user
-instructions to a delivery over a handler installed directly, as the
-launcher before the trampolines installed it: 67.6 against 34.6 per
-signal in user space, `perf stat` over 100 000 `tgkill`s of a process to
-itself with a handler, x86-64. The test of the return address is seven
-of those instructions on x86-64 and six on aarch64; in cycles the whole
-is within the kernel's own variation from run to run.
+**Queries of an action** do not trap, and cost what they cost natively.
+A query returns the launcher's stub (7.5.7, 13 item 20).
 
-**A signal during a trap** costs, beside its own delivery, the
-trampoline's presented frame, its copies and comparison, and the
-handler's return through the handler-call slot's refused
-`rt_sigreturn`, 160 ns: a signal delivered inside a trapped
-`rt_sigsuspend`, pending and unblocked by the call, costs 1.93 to 1.96
-µs a round against 1.77 to 1.82 before the trampolines and 0.70
-natively. Outside a trap, the trampoline's few instructions and the
-second stage for its `rt_sigreturn`, 15 to 20 ns: a `tgkill` to itself
-with a handler, 0.70 to 0.71 µs against 0.68 to 0.70 before and 0.67
-natively. Every trap pays the record's four words, the re-issue slot's
-check, the entry stub's write and the second stage of the filter for
-the `rt_sigreturn` of its own return, which the action cache no longer
-proves allowed (7.4.2): 50 ns, a warm four-component exclave-path
-`stat` costing 2.42 to 2.46 µs against 2.37 to 2.40 before, 9.4 k cycles
-after. The figures in microseconds here are the best of five runs of
-100 000, in three rounds alternating native, the launcher before the
+The trampoline's path outside a trap is the stub, the test of its
+return address, the classification of the counter and the jump. It
+adds 33 user instructions to a delivery, over a handler installed
+directly as the launcher installed it before the trampolines: 67.6
+against 34.6 per signal in user space. The count is `perf stat` over
+100 000 `tgkill`s of a process to itself with a handler, on x86-64.
+The test of the return address is seven of those instructions on
+x86-64 and six on aarch64. In cycles the whole is within the kernel's
+own variation from run to run.
+
+**A signal during a trap** costs 160 ns beside its own delivery. The
+160 ns are the trampoline's presented frame, its copies and comparison,
+and the handler's return through the handler-call slot's refused
+`rt_sigreturn`. A signal delivered inside a trapped `rt_sigsuspend`,
+pending and unblocked by the call, costs 1.93 to 1.96 µs a round. It
+cost 1.77 to 1.82 before the trampolines, and 0.70 natively.
+
+Outside a trap, a signal pays the trampoline's few instructions and the
+second stage for its `rt_sigreturn`, 15 to 20 ns. A `tgkill` to itself
+with a handler costs 0.70 to 0.71 µs, against 0.68 to 0.70 before and
+0.67 natively.
+
+Every trap pays 50 ns for four things: the record's four words, the
+re-issue slot's check, the entry stub's write, and the second stage of
+the filter for the `rt_sigreturn` of its own return. The action cache
+no longer proves that `rt_sigreturn` allowed (7.4.2). A warm
+four-component exclave-path `stat` costs 2.42 to 2.46 µs, 9.4 k
+cycles, against 2.37 to 2.40 before.
+
+The figures in microseconds here are the best of five runs of 100 000,
+in three rounds. The rounds alternate native, the launcher before the
 trampolines and this one, all at the machine's faster pace (16.9).
 
 ### 16.3 Untrapped syscalls and the filter
 
 Every syscall runs the filter unless the kernel's action cache (5.11)
-has proved the answer for its number constant, which it can only where
-the answer depends on neither the instruction pointer nor an argument.
-The filter's first stage is a binary decision tree on the
-syscall number whose leaf for every number the rule does not single
+has proved the answer for its number constant. The cache can prove
+that only where the answer depends on neither the instruction pointer
+nor an argument. The filter's first stage is a binary decision tree on
+the syscall number. Its leaf for every number the rule does not single
 out is `ALLOW` (7.4.2 gives the program's size and how many numbers
 that is). The action cache proves those numbers allowed and skips the
-filter for them; where the cache is absent an allowed syscall runs
+filter for them. Where the cache is absent, an allowed syscall runs
 11.9 instructions on average and 27 at most.
 
 An untrapped `getppid` costs 53 to 55 ns against 43 to 45 natively,
-and `read(-1)` 54 against 46; what is left is the kernel's seccomp
+and `read(-1)` 54 against 46. What is left is the kernel's seccomp
 entry, which any filter costs. The install takes 75 to 100 µs, most of
 it the kernel compiling and checking the program.
+
 `test/filter_test.c`, in the gate's unit step, runs the program in an
-interpreter against the rule written out separately, for every number
-and the arguments each check reads, and asks of every number what the
-action cache asks.
+interpreter against the rule written out separately. It does so for
+every number and the arguments each check reads, and asks of every
+number what the action cache asks.
 
 Why a tree: a filter that tests the instruction pointer first makes no
-number constant for the action cache, so an untrapped `getppid` costs
+number constant for the action cache. An untrapped `getppid` then costs
 78 ns against 43, and 1.5 µs against 84 ns on CentOS 7's 3.10, which
 interprets the filter. A linear allow-list ahead of the page check
-brings `getppid` to 56 ns but doubles the install, to about 200 µs,
+brings `getppid` to 56 ns, but doubles the install, to about 200 µs,
 because the kernel builds its action cache by emulating the filter once
 per number.
 
 ### 16.4 Process start
 
 A `posix_spawn` of `/usr/bin/true` from inside an exclave costs twice
-the native time, 256 to 264 µs against 131 to 135, and each process it
-starts takes two thirds more page faults (`getrusage` of the children):
-seven rounds of 2 000 spawns pinned to one CPU, November 2026,
-alternating native, this launcher and one that maps a program where
-`mmap` puts it and leaves the break (7.3), which takes 256 to 267 µs:
-placing the program as the kernel does costs half a percent of a
-spawn's instructions and no time that these rounds tell. At the border
-the filter install adds 75 to 100 µs (16.3).
+the native time, 256 to 264 µs against 131 to 135. Each process it
+starts takes two thirds more page faults (`getrusage` of the children).
+The figures are from seven rounds of 2 000 spawns pinned to one CPU,
+November 2026. The rounds alternate native, this launcher, and one
+that maps a program where `mmap` puts it and leaves the break (7.3).
+That third launcher takes 256 to 267 µs. Placing the program as the
+kernel does costs half a percent of a spawn's instructions, and no time
+that these rounds tell. At the border the filter install adds 75 to
+100 µs (16.3).
 
-Where the time goes, by stamps of the cycle counter in a scratch build,
-at the call, in the parent's exec handler, around each syscall of the
-launcher's start and at the wait's return, medians of 400 spawns pinned
-to one CPU, in a round where a spawn took 277 µs against 134 natively:
-21 µs from the call to the trapped `execve`, `clone3` refused (7.5.5)
-and glibc's fallback resetting each signal's disposition by hand, 64
-`rt_sigaction` calls, two of them trapped; the exec handler (7.4.5),
-6 µs; the kernel's exec of the launcher, 36 µs; the launcher's start
-(7.2), 90 µs; then 114 µs for the loader `ld.so`, the program and its
-end, where `ld.so`'s three path calls and two `fstat`s trap and the
-first of them reads `/etc`'s directory (8.1 rule 1). The start
-is 77 syscalls, 50 µs in them and 42 µs between them, its page faults
-included, so its syscalls are most of its time; one costs 0.2 to 1 µs
-in a process that has just started, a first read of a directory or a
-first mapping several times that, where a warm loop measures a fraction
-of it. Of the start, the ownership set (8.1 rule 1) takes 11 µs: the
-read of the tree's top level, 9 µs, and of the one directory the start
-has a path into, the one the program lies under, 2 µs; the one above
-the working directory is not read, since a start inside is told the
-run's working directory and asks for none (8.1 rule 4). The identity files'
-and directories' `lstat`s (8.4) and the rule's table take 16 µs: twenty
-syscalls, one per file and per directory, one more for the target of
-each of the two files that are host symlinks on this machine, and one
-for each directory on the way, in the tree, to the copy of Java's
-keystore, which this machine lacks, so sixteen on this machine with the
-keystore. The search for the manifest and its read take 8 µs, the read
-of `/proc/self/exe` 5 µs, the start's one mapping, its opening and the
-advice for the lock's page (16.6 item 12) 5 µs, and the loading of the
-program and its loader, with the draw and the record that place the
-program (7.3) and the loader's name walked through the tree in a cache
-that is empty in a new process, 41 µs.
+Stamps of the cycle counter in a scratch build show where the time
+goes. The stamps are at the call, in the parent's exec handler, around
+each syscall of the launcher's start and at the wait's return. The
+figures are medians of 400 spawns pinned to one CPU, in a round where a
+spawn took 277 µs against 134 natively:
 
-The start reads what it needs of the tree once: a volatile top-level
-directory is not read at all, since the host owns it whatever it holds
-(8.1 rule 3), and another when a path first reaches it (8.1 rule 1);
-the manifest is opened where the search finds it and read
-whole when it fits a page; the program's original is opened once and
-its header, program headers, notes and `PT_INTERP` taken from one read
-of its first page, as are the loader's; and a classification makes its
-wrapper check from its own `lstat` (7.4.4). The tables a start touches
-are sized to it (16.6 item 9), and its large ones are parts of a
-reserve opened as they fill, which the start maps in one span with the
-cache's lock page and its first chunk (16.6 item 12), the arena's first
-block being the image's (13 item 60). Its buffers are one scratch chunk's and the paths it
-keeps the arena's (7.2, 16.6 item 10). A wrapper of `true` run from
-outside, from a host working directory, makes 151 syscalls, where the
-native `true` makes 29 (`strace -f -c`, November 2026, the reference
+- 21 µs from the call to the trapped `execve`. `clone3` is refused
+  (7.5.5), and glibc's fallback resets each signal's disposition by
+  hand: 64 `rt_sigaction` calls, two of them trapped.
+- 6 µs for the exec handler (7.4.5).
+- 36 µs for the kernel's exec of the launcher.
+- 90 µs for the launcher's start (7.2).
+- Then 114 µs for the loader `ld.so`, the program and its end. Here
+  `ld.so`'s three path calls and two `fstat`s trap, and the first of
+  them reads `/etc`'s directory (8.1 rule 1).
+
+The start is 77 syscalls. It spends 50 µs in them and 42 µs between
+them, its page faults included, so its syscalls are most of its time.
+One syscall costs 0.2 to 1 µs in a process that has just started, and
+a first read of a directory or a first mapping several times that. A
+warm loop measures a fraction of these costs.
+
+Of the start, the ownership set (8.1 rule 1) takes 11 µs. The read of
+the tree's top level takes 9 µs. The read of the one directory the
+start has a path into, the one the program lies under, takes 2 µs. The
+one above the working directory is not read, since a start inside is
+told the run's working directory and asks for none (8.1 rule 4).
+
+The identity files' and directories' `lstat`s (8.4) and the rule's
+table take 16 µs. That is twenty syscalls:
+
+- one per file and per directory;
+- one more for the target of each of the two files that are host
+  symlinks on this machine;
+- one for each directory on the way, in the tree, to the copy of Java's
+  keystore, which this machine lacks.
+
+If this machine had the keystore, the start would make sixteen.
+
+The rest of the start:
+
+- the search for the manifest and its read, 8 µs;
+- the read of `/proc/self/exe`, 5 µs;
+- the start's one mapping, its opening and the advice for the lock's
+  page (16.6 item 12), 5 µs;
+- the loading of the program and its loader, 41 µs. This includes the
+  draw and the record that place the program (7.3), and the loader's
+  name walked through the tree in a cache that is empty in a new
+  process.
+
+The start reads what it needs of the tree once:
+
+- A volatile top-level directory is not read at all, since the host
+  owns it whatever it holds (8.1 rule 3). Another top-level directory
+  is read when a path first reaches it (8.1 rule 1).
+- The manifest is opened where the search finds it, and read whole when
+  it fits a page.
+- The program's original is opened once. Its header, program headers,
+  notes and `PT_INTERP` come from one read of its first page, as do the
+  loader's.
+- A classification makes its wrapper check from its own `lstat`
+  (7.4.4).
+
+The tables a start touches are sized to it (16.6 item 9). Its large
+ones are parts of a reserve opened as they fill. The start maps that
+reserve in one span with the cache's lock page and its first chunk
+(16.6 item 12), and the arena's first block is the image's (13 item
+60). Its buffers are one scratch chunk's, and the paths it keeps are
+the arena's (7.2, 16.6 item 10). A wrapper of `true` run from outside,
+from a host working directory, makes 151 syscalls, where the native
+`true` makes 29 (`strace -f -c`, November 2026, the reference
 machine).
 
 In the parent, the exec handler reads the head of every environment
 variable to drop the launcher's own. It reads the heads with one
-`process_vm_readv` for up to 256 variables rather than one call each,
-about a hundred calls in a desktop session, and reads a variable on
-its own when the batch cannot read it whole, at the end of a mapping.
+`process_vm_readv` for up to 256 variables, rather than one call per
+variable, which in a desktop session's environment of about a hundred
+variables would be about a hundred calls. It reads a variable on its
+own when the batch cannot read it whole, at the end of a mapping.
 
-A spawn traps little: glibc's `posix_spawn` makes two trapping
-`rt_sigaction` installs and one trapping `rt_sigprocmask`, its child's
-queries of the actions passing to the kernel (7.5.5, 7.5.7); 1 000
-spawns take 1.90 G instructions, kernel and user, against 0.90 G
-natively, where they take 1.89 G with the program mapped where `mmap`
-puts it (`perf stat`, three runs of each,
-alternated, the environment the border's three variables). 100 000 spawns
-from one process leave its RSS flat, +232 to +280 kB against +200 to
-+236 kB natively in two runs of `test/bench.py`, and the regression of
-17 item 4 fails when 300 in a row grow the address space by more than
-256 kB, where it measures no growth at all.
+A spawn traps little. glibc's `posix_spawn` makes two trapping
+`rt_sigaction` installs and one trapping `rt_sigprocmask`, and its
+child's queries of the actions pass to the kernel (7.5.5, 7.5.7).
+1 000 spawns take 1.90 G instructions, kernel and user, against 0.90 G
+natively. With the program mapped where `mmap` puts it, they take
+1.89 G. These counts are `perf stat`, three runs of each, alternated,
+with the border's three variables as the environment.
 
-**The kernel's side**, profiled with kernel symbols, which the reference
-machine withholds from an unprivileged user: the ubuntu-26.10 row of the
-matrix (12.1), kernel 7.3, the nearest of the rows to the reference
-machine's, under QEMU 8.2 with KVM, the host's CPU passed through with
-its counters, two vCPUs and 2 GB; `test/bench.py`'s spawn loop, five
-rounds of 2 000 spawns alternating native and the launcher, sampled
-every 200 003 cycles with call chains (16.9). Natively the loop spawns
-the original of the exclave's own `true`, on the guest's loader and
-libc, since the guest's `/usr/bin/true` is another program. In the VM a
-spawn costs 1.6 times native, 562 to 611 µs against 356 to 383, with 89
-page faults against 58, 247 syscalls against 39 and 12 signals against
-none; the kernel's instructions are 2.1 times native, 1.74 M against
-0.83 M a spawn (`perf stat`), its cycles 1.66 times, 2.06 M against
-1.25 M, and the user's cycles 0.39 M against 0.21 M, the launcher's
-start and its handler being the difference. The sampled
-runs cost more than the counted ones: of the profile's kernel time,
-2 349 thousand cycles a spawn against 1 286, the
-1 063 more go, by the inclusive time of the kernel's functions:
+100 000 spawns from one process leave its RSS flat: +232 to +280 kB,
+against +200 to +236 kB natively, in two runs of `test/bench.py`. The
+regression of 17 item 4 fails when 300 in a row grow the address space
+by more than 256 kB, and measures no growth at all.
+
+**The kernel's side** needs kernel symbols, which the reference machine
+withholds from an unprivileged user. It was profiled on the
+ubuntu-26.10 row of the matrix (12.1), kernel 7.3, the nearest of the
+rows to the reference machine's. The VM ran under QEMU 8.2 with KVM,
+the host's CPU passed through with its counters, two vCPUs and 2 GB.
+The workload was `test/bench.py`'s spawn loop: five rounds of 2 000
+spawns alternating native and the launcher, sampled every 200 003
+cycles with call chains (16.9). Natively the loop spawns the original
+of the exclave's own `true`, on the guest's loader and libc, since the
+guest's `/usr/bin/true` is another program.
+
+In the VM a spawn costs 1.6 times native, 562 to 611 µs against 356
+to 383. It makes 89 page faults against 58, 247 syscalls against 39
+and 12 signals against none. The kernel's instructions are 2.1 times
+native, 1.74 M against 0.83 M a spawn (`perf stat`). Its cycles are
+1.66 times, 2.06 M against 1.25 M. The user's cycles are 0.39 M against
+0.21 M, the difference being the launcher's start and its handler.
+
+The sampled runs cost more than the counted ones. The profile's kernel
+time is 2 349 thousand cycles a spawn against 1 286. By the inclusive
+time of the kernel's functions, the 1 063 more go as follows:
 
 | Where | thousand cycles a spawn, native | launcher | share of the difference |
 |---|---|---|---|
@@ -6911,60 +6974,66 @@ runs cost more than the counted ones: of the profile's kernel time,
 | the filter, run on each syscall the action cache does not settle | 0 | 71 | 7% |
 | the signal of each trap, delivered and returned | 0 | 76 | 7% |
 
-The counts are exact. The cycles are one run's, on a host in use: a
+The counts are exact. The cycles are one run's, on a host in use. A
 second run that day put each row within a quarter of these, in much the
-same proportions, and process creation, exit and `wait4`, which the
-table leaves out, cost the same on the two sides within that.
+same proportions. Process creation, exit and `wait4`, which the table
+leaves out, cost the same on the two sides within that.
 
-The start's file syscalls are four `readlinkat`s a spawn:
-`/proc/self/exe`, whose lookup builds the new process's entries
-in `/proc` and whose answer composes a
-path, and the tree's links on the way to the loader, `lib64`, the
-loader's own link and `lib`; the identity files' and the walk's `lstat`s
-(40 `newfstatat`); the reads of the tree's top level and of the
-two directories a spawn's paths reach (4 `getdents64`, nearly
-all of their time ext4's hashed directory order, which sorts a block of
-names to give the first); the opens
-of those directories, the manifest, the program and its loader (14
-`openat`); and each trap's `process_vm_readv` (12). The
-launcher makes 21 `mmap`s a spawn where `ld.so` natively makes 9, at
-about 14 thousand cycles each. Its page faults, 31 more than native,
+The start's file syscalls a spawn are these:
+
+- Four `readlinkat`s. One reads `/proc/self/exe`, whose lookup builds
+  the new process's entries in `/proc` and whose answer composes a
+  path. The others read the tree's links on the way to the loader:
+  `lib64`, the loader's own link and `lib`.
+- The identity files' and the walk's `lstat`s (40 `newfstatat`).
+- The reads of the tree's top level and of the two directories a
+  spawn's paths reach (4 `getdents64`). Nearly all of their time is
+  ext4's hashed directory order, which sorts a block of names to give
+  the first.
+- The opens of those directories, the manifest, the program and its
+  loader (14 `openat`).
+- Each trap's `process_vm_readv` (12).
+
+The launcher makes 21 `mmap`s a spawn where `ld.so` natively makes 9,
+at about 14 thousand cycles each. Its page faults, 31 more than native,
 cost 169 thousand cycles more, the start's buffers being a scratch
 chunk's (16.6 item 10). The filter's install is not in a spawn's cost,
-since a process inside inherits its parent's filter. The exec has no
-interpreter to load and a cheaper vDSO setup, and its largest pieces
-land in different functions on the two sides and from one boot of the
-VM to the next: natively in `begin_new_exec`, about 150 thousand
-cycles against 40, and under the launcher in the new address space's
-allocation (`alloc_bprm`, most of it `mm_init` with its per-CPU
-counters) and the stack's setup (`setup_arg_pages`), 135 to 169 and
-82 to 102 against next to none, where an earlier boot had the native
-side's in `setup_arg_pages`. The profile gives the two execs' totals, not the
+since a process inside inherits its parent's filter.
+
+The exec has no interpreter to load and a cheaper vDSO setup. Its
+largest pieces land in different functions on the two sides, and from
+one boot of the VM to the next. Natively they land in
+`begin_new_exec`, about 150 thousand cycles against 40. Under the
+launcher they land in the new address space's allocation
+(`alloc_bprm`, most of it `mm_init` with its per-CPU counters) and the
+stack's setup (`setup_arg_pages`): 135 to 169 and 82 to 102 against
+next to none. An earlier boot had the native side's in
+`setup_arg_pages`. The profile gives the two execs' totals, not the
 reason their pieces lie as they do.
 
 The same VM does not show what the reference machine's rounds show for
 the top-level directories' reads (16.6 item 11). A launcher that read
-all ten at its start made 27 more syscalls a spawn there and 6% more
-kernel instructions, and its kernel cycles and its time were the same
-within the spread of the runs, about 2%: on ext4 an empty directory's
-read costs little, and what the reads of the others cost is the hashed
+all ten at its start made 27 more syscalls a spawn there, and 6% more
+kernel instructions. Its kernel cycles and its time were the same
+within the spread of the runs, about 2%. On ext4 an empty directory's
+read costs little. What the reads of the others cost is the hashed
 order, which is paid as before.
 
 ### 16.5 Speculative Store Bypass
 
-On a kernel whose default is `spec_store_bypass_disable=seccomp`, from
-4.17 up to 5.15 unless the distribution changed it and on backports
-before, a process that installs a seccomp filter without
+Some kernels default to `spec_store_bypass_disable=seccomp`: from 4.17
+up to 5.15 unless the distribution changed it, and on backports
+before. On them, a process that installs a seccomp filter without
 `SECCOMP_FILTER_FLAG_SPEC_ALLOW` is forced into Speculative Store
 Bypass Disable, with every descendant. An exclave is not a security
 boundary (3) and its programs did not ask for the mitigation, so the
-launcher passes the flag, and installs without it where the kernel
-answers `EINVAL` (before 4.17; CentOS 7's 3.10 accepts it, a
-backport).
+launcher passes the flag. Where the kernel answers `EINVAL`, the
+launcher installs without it (before 4.17; CentOS 7's 3.10 accepts it,
+a backport).
 
-`Speculation_Store_Bypass` in `/proc/self/status`, natively and in an
-exclave whose filter is installed without the flag, by a static probe
-on each x86-64 row of the matrix:
+A static probe on each x86-64 row of the matrix read
+`Speculation_Store_Bypass` in `/proc/self/status`. It ran natively and
+in an exclave whose filter is installed without the flag:
 
 | Kernel | native | without the flag |
 |---|---|---|
@@ -6987,17 +7056,17 @@ on each of the five affected kernels.
 | in an exclave, with the flag | 0.28 to 0.30 s | 0.08 to 0.10 s | 0.06 s |
 
 Without the flag the matcher runs 1.7 times slower and the interpreter
-loop 5.8 times; sorting, whose loads rarely follow its stores, does not
-care. A context-mixing compressor on a 1 MB trace takes about 40% more
-on the reference machine with the mitigation forced by `prctl` (1.73 to
-1.78 s against 1.22 to 1.38 s). With the flag, programs in an exclave
-run at native speed on these kernels.
+loop 5.8 times. Sorting, whose loads rarely follow its stores, does not
+care. With the mitigation forced by `prctl`, a context-mixing
+compressor on a 1 MB trace takes about 40% more on the reference
+machine (1.73 to 1.78 s against 1.22 to 1.38 s). With the flag,
+programs in an exclave run at native speed on these kernels.
 
 ### 16.6 Optimisations
 
-The mechanisms the launcher has for speed, by payoff, each with what it
-buys and the check that holds it; 16.8 has the figures of the launcher
-as a whole.
+These are the mechanisms the launcher has for speed, by payoff. Each
+comes with what it buys and the check that holds it. 16.8 has the
+figures of the launcher as a whole.
 
 1. **`SECCOMP_FILTER_FLAG_SPEC_ALLOW` on the install** (16.5). Code
    whose loads follow its stores runs at native speed on the five
@@ -7007,145 +7076,160 @@ as a whole.
    action cache skips the filter for every number allowed by number
    alone, and an untrapped syscall costs about 10 ns over native.
    Check: `test/filter_test.c`.
-3. **The visibility rule compiled once.** Everything the rule matches
-   a path against, the `own` and `host` records, identity files and
-   directories, volatile directories, the exclave's own directory and the working
-   directory given to the host, is an entry of one table built at
-   startup and only read afterwards, but for the one word of item 11.
-   A path's owner is its longest matching prefix, looked up at
-   its `/` boundaries in one pass; the walk asks once per candidate and
-   builds a real path only for a component it has not yet remembered
-   (8.1, 7.4.4). The same rule as linear scans, about forty comparisons
-   asked five to eight times per component, would make a
-   seven-component exclave-path `stat` 4.9 µs rather than 2.4. Check:
-   the resolution oracle and the syscall probe (17 items 2 and 7).
+3. **The visibility rule compiled once.** The rule matches a path
+   against the `own` and `host` records, identity files and
+   directories, volatile directories, the exclave's own directory and
+   the working directory given to the host. Each of these is an entry
+   of one table, built at startup and only read afterwards, but for the
+   one word of item 11. A path's owner is its longest matching prefix,
+   looked up at its `/` boundaries in one pass. The walk asks once per
+   candidate, and builds a real path only for a component it has not
+   yet remembered (8.1, 7.4.4). The same rule as linear scans would be
+   about forty comparisons, asked five to eight times per component.
+   It would make a seven-component exclave-path `stat` 4.9 µs rather
+   than 2.4. Check: the resolution oracle and the syscall probe (17
+   items 2 and 7).
 4. **Host directories checked in one step** (specified in 7.4.4).
    Where the directories ahead of a walk are all plainly the host's,
    one `openat2` with `RESOLVE_NO_SYMLINKS` stands in for their
-   `lstat`s, and anything it cannot vouch for is left to the walk;
-   kernels before 5.6 keep the walk. Checks: `host_walk_one_step`,
+   `lstat`s. The walk handles anything the `openat2` cannot vouch for.
+   Kernels before 5.6 keep the walk. Checks: `host_walk_one_step`,
    which fails where the launcher could use the check and does not,
    and `casefold_alias`.
 5. **Relative paths start from the working directory as the kernel
    names it.** `getcwd` and `/proc/self/fd/N` return a path without
    symlinks, so the walk starts with that directory resolved, unless
-   the name could mislead (7.4.3), rather than walking its ancestors
-   again from the root, which the kernel never does. Check:
-   `bind_mount_alias`, from a working directory inside a bind mount of
-   the tree, which a launcher ignoring the mount condition writes
-   through.
-6. **Exec and startup trimmed** (16.4). The environment's heads are
-   read in batches; the exec's wrapper check is the walk's remembered
-   answer; the loader reads the program's notes through the descriptor
-   it maps from, out of one read of its first page; an identity file is
-   `lstat`ed once; a volatile top-level directory is never read; the
-   manifest is opened once and read without a stat or a mapping.
-   Checks: `exec_vectors` places a variable at the end of a mapping,
-   and `start_reads_once` fails on a start that reads a volatile
-   directory, opens an original twice, stats the manifest or `lstat`s a
-   real path twice.
+   the name could mislead (7.4.3). The walk does not walk the
+   directory's ancestors again from the root, which the kernel never
+   does. Check: `bind_mount_alias`, from a working directory inside a
+   bind mount of the tree. A launcher ignoring the mount condition
+   writes through that mount.
+6. **Exec and startup trimmed** (16.4).
+   - The environment's heads are read in batches.
+   - The exec's wrapper check is the walk's remembered answer.
+   - The loader reads the program's notes through the descriptor it
+     maps from, out of one read of its first page.
+   - An identity file is `lstat`ed once.
+   - A volatile top-level directory is never read.
+   - The manifest is opened once, and read without a stat or a
+     mapping.
+
+   Checks: `exec_vectors` places a variable at the end of a mapping.
+   `start_reads_once` fails on a start that reads a volatile
+   directory, opens an original twice, stats the manifest or `lstat`s
+   a real path twice.
 7. **Paths through the tree's real root start at the root.** A program
    that finds its files from its `argv[0]`, as gcc does, spells them
    through `<exclave>/tree/` when run by that path from outside. The
-   launcher knows that name from `/proc/self/exe`, so such a path starts
-   at the root after one `faccessat` of the exclave's directory, which
-   keeps the walk's answer where a directory above the tree is not
-   searchable or the exclave was moved while it runs (7.4.4); an
-   `openat2` with `resolve` flags still walks. A small compile makes
-   about 1 000 `lstat`s rather than 4 339. Check:
+   launcher knows that name from `/proc/self/exe`, so such a path
+   starts at the root after one `faccessat` of the exclave's directory.
+   The `faccessat` keeps the walk's answer where a directory above the
+   tree is not searchable, or the exclave was moved while it runs
+   (7.4.4). An `openat2` with `resolve` flags still walks. A small
+   compile makes about 1 000 `lstat`s rather than 4 339. Check:
    `real_root_is_the_tree`, with that spelling and its relative and
    doubled-slash forms.
 
 8. **`readlink` of an exclave path answered from the cache.** The walk
-   has classified the path's last component (item 3), so a directory, a
-   file or a wrapper answers `EINVAL` and a symlink its remembered text
-   without the re-issue; a path the cache does not hold, an absent one
-   above all, is asked of the kernel. glibc's `realpath` reads every
-   component of a path with `readlink`, 746 of a small compile's 1 250
-   traps (16.2), each now one trap and no syscall. Check: the probe's
-   `readlink` groups, and `realpath` in 16.8.
+   has classified the path's last component (item 3). A directory, a
+   file or a wrapper then answers `EINVAL`, and a symlink its
+   remembered text, without the re-issue. A path the cache does not
+   hold, an absent one above all, goes to the kernel. glibc's
+   `realpath` reads every component of a path with `readlink`: 335 of
+   a small compile's about 900 traps (16.2). Each is now one trap and
+   no syscall. Check: the probe's `readlink` groups, and `realpath` in
+   16.8.
 
 9. **The tables a start touches are sized to it.** The rule table
-   (item 3) uses the first slots of its array, at least twice what the
-   start can place, a power of two: 128 slots and one page in the gcc
-   exclave rather than 2 048 and twelve pages, each faulted in twice,
-   as a lookup reads it and then an entry writes it. The
-   canonicalisation cache (7.4.4) starts in a table of 256 slots, one
-   page, where `true` puts a few dozen entries; the insert that would
-   fill it past seven eighths copies its entries into the full table
-   of 16 384 slots and publishes that, so a compile, about a thousand
-   entries, pays for the copy once. The cache's strings and its full
-   table are parts of one reserve mapped without access, the strings
-   opened 64 KB at a time as they fill and the full table when the
-   first fills, so that a start charges `RLIMIT_DATA` with what it uses
-   (13 item 60). A reader uses the table it loaded,
-   and a table replaced is never written again. Checks: the copy in
-   `test/cache_test.c`, every entry answering after it, and the
-   page faults of a start (16.4).
+   (item 3) uses the first slots of its array: at least twice what the
+   start can place, a power of two. In the gcc exclave that is 128
+   slots and one page, rather than 2 048 and twelve pages. Each page is
+   faulted in twice, as a lookup reads it and then an entry writes it.
+
+   The canonicalisation cache (7.4.4) starts in a table of 256 slots,
+   one page, where `true` puts a few dozen entries. The insert that
+   would fill it past seven eighths copies its entries into the full
+   table of 16 384 slots, and publishes that. A compile, about a
+   thousand entries, pays for the copy once.
+
+   The cache's strings and its full table are parts of one reserve
+   mapped without access. The strings are opened 64 KB at a time as
+   they fill, and the full table when the first fills, so that a start
+   charges `RLIMIT_DATA` with what it uses (13 item 60). A reader uses
+   the table it loaded, and a table replaced is never written again.
+   Checks: the copy in `test/cache_test.c`, every entry answering after
+   it, and the page faults of a start (16.4).
 
 10. **The start's buffers are one scratch chunk's** (specified in 7.2).
-    A buffer for a path is a page, and a page first touched is a fault,
-    about 0.4 µs on the reference machine with its release at exit, so
-    the start's own buffers, were they statics of the image, and the
-    exclave's seven paths, were each a buffer, would be two dozen
-    faults of every start. The start
-    instead claims the chunk the program's first trapped call would
-    map and uses its buffers in turn; keeps the exclave's paths as
-    strings in the arena, on the page the manifest's strings are on;
-    puts the state's tables after its fields, so that the fields and
-    the entries an exclave has share a page; and inside, closes the
-    environment's vector up in place rather than map a copy. A process
-    `posix_spawn` starts then takes 26 page faults fewer, and a spawn
-    6% less time, in five
-    rounds of 2 000 alternated; the image's `.bss` is 181 KB rather
-    than 366 KB, which `RLIMIT_DATA` is charged with (13 item 60).
-    Check: `start_page_faults`, which fails past 50 faults more than
-    native, 80 on a kernel before 3.15, where each page of the
-    launcher's file is a fault of its own.
+    A buffer for a path is a page. A page first touched is a fault,
+    about 0.4 µs on the reference machine with its release at exit.
+    Were the start's own buffers statics of the image, and the
+    exclave's paths each a buffer, every start would take two dozen
+    faults for them. Instead the start:
+    - claims the chunk the program's first trapped call would map, and
+      uses its buffers in turn;
+    - keeps the exclave's paths as strings in the arena, on the page
+      the manifest's strings are on;
+    - puts the state's tables after its fields, so that the fields and
+      the entries an exclave has share a page;
+    - inside, closes the environment's vector up in place rather than
+      map a copy.
+
+    A process `posix_spawn` starts then takes 26 page faults fewer, and
+    a spawn 6% less time, in five rounds of 2 000 alternated. The
+    image's `.bss` is 181 KB rather than 366 KB, and `RLIMIT_DATA` is
+    charged with it (13 item 60). Check: `start_page_faults`, which
+    fails past 50 faults more than native. On a kernel before 3.15 the
+    bound is 80, since each page of the launcher's file is a fault of
+    its own there.
 
 11. **A top-level directory is read when a path first reaches it**
-    (specified in 8.1 rule 1). Only reading a directory says whether
-    it is a placeholder, four syscalls for an empty one, and the gcc
-    exclave ships seven that `true` never names. A start lists the
-    top level and notes each directory, up to 32, by its real path in
-    the arena; the rule's entry for one says that it is unread, and
-    the first lookup that passes the entry reads the directory and
-    changes the entry's flags once, by a compare-and-swap, so that the
-    table of item 3 stays one its readers never lock: a thread, a
+    (specified in 8.1 rule 1). Only reading a directory says whether it
+    is a placeholder, four syscalls for an empty one. The gcc exclave
+    ships seven that `true` never names. A start lists the top level
+    and notes each directory, up to 32, by its real path in the arena.
+    The rule's entry for such a directory says that it is unread. The
+    first lookup that passes the entry reads the directory and changes
+    the entry's flags once, by a compare-and-swap. The compare-and-swap
+    keeps the table of item 3 one its readers never lock: a thread, a
     nested handler or a `vfork` child that read beside the first takes
     the first's answer. A tree with more directories has the rest read
-    at the start, and so has one whose entries could be more than the
-    table's 256, since a placeholder takes no slot. A start then makes
-    thirty syscalls fewer and takes 15 µs less, the program after it
-    4 µs more, where its first path into `/etc` reads that directory,
-    and a spawn some 10 µs less of 265, in five alternated rounds, on
-    the reference machine's ZFS, where an empty
-    directory's read costs 1.8 µs. On the matrix's ext4, where it costs
-    little, a spawn's kernel instructions fall 6% and its cycles and
-    its time not measurably (16.4). What a late read needs, a
-    descriptor, is 13 item 64. Checks: `top_level_read_on_reach`, in
-    which threads and `vfork` children race to the first path and a
-    start under `strace` opens no directory it has no path into, and
-    `top_level_unread_without_descriptor`.
+    at the start. A tree whose entries could be more than the table's
+    256 has its directories read at the start too, since a placeholder
+    takes no slot.
+
+    The measured gain, in five alternated rounds on the reference
+    machine's ZFS, where an empty directory's read costs 1.8 µs:
+    - a start makes thirty syscalls fewer and takes 15 µs less;
+    - the program after it takes 4 µs more, where its first path into
+      `/etc` reads that directory;
+    - a spawn takes some 10 µs less of 265.
+
+    On the matrix's ext4, where the read costs little, a spawn's kernel
+    instructions fall 6%, and its cycles and its time not measurably
+    (16.4). What a late read needs, a descriptor, is 13 item 64.
+    Checks: `top_level_read_on_reach` and
+    `top_level_unread_without_descriptor`. In the first, threads and
+    `vfork` children race to the first path, and a start under `strace`
+    opens no directory it has no path into.
 
 12. **The start makes one mapping for the lock page, its first chunk
-    and the reserve.** The cache's lock page (7.4.4), the scratch
-    chunk the start holds (7.2) and the reserve (7.3) were three
-    mappings and, for the cache's first strings, an opening. They are
-    one span, mapped without access and without a reservation in one
-    call and opened in a second from its start, the lock page, the
-    chunk and the first 64 KB of the strings, which begin the reserve:
-    two calls where there were four, and three mappings in the
-    process where there were four. Where the span or its opening
-    cannot be had, under a limit on the address space or on data,
-    each of the three maps its own when it is needed, as a later
-    chunk does, so the limits a start runs under are as they were
-    (13 item 60). The three calls are 5 µs of a start (16.4). Check:
-    `start_maps_once`.
+    and the reserve.** The cache's lock page (7.4.4), the scratch chunk
+    the start holds (7.2) and the reserve (7.3) were three mappings,
+    and an opening for the cache's first strings. They are one span.
+    One call maps it without access and without a reservation.
+    A second opens it from its start: the lock page, the chunk and the
+    first 64 KB of the strings, which begin the reserve. That is two
+    calls where there were four, and three mappings in the process
+    where there were four. Under a limit on the address space or on
+    data, the span or its opening may not be had. Each of the three
+    then maps its own when it is needed, as a later chunk does, so the
+    limits a start runs under are as they were (13 item 60). The three
+    calls are 5 µs of a start (16.4). Check: `start_maps_once`.
 
-Items 4 and 7 are shortcuts past the walk, and a shortcut drops every
+Items 4 and 7 are shortcuts past the walk. A shortcut drops every
 question the walk asked, the ones nobody wrote down included. Each
-therefore asks the kernel what it actually reached: item 4 reads back
+therefore asks the kernel what it actually reached. Item 4 reads back
 the kernel's name for what it opened, about 0.7 µs per host chain, and
 item 7 makes its `faccessat`. That costs a small compile about a
 millisecond of CPU.
@@ -7166,52 +7250,60 @@ the pointer gives.
 - The one-step host check before 5.6, through an `O_PATH` open read
   back from `/proc/self/fd`: possible, and not built (16.6 item 4).
 - Deciding which identity files and directories are the host's at
-  each call rather than at startup (13 item 18): 20 syscalls of a start
-  on the reference machine, 10 µs of its 90 (16.4). The directories on
-  the way to one the host has are
-  directories to the walk whether or not the tree ships them (8.4), so
-  the walk would have to ask the host about the name at every such
-  directory, or treat them as directories for an absent one too, which
-  changes answers in a tree made by hand.
-- The handler's `.real/` question after a trapped `fstat` (8.3), one
+  each call rather than at startup (13 item 18). Deciding at startup
+  costs 20 syscalls of a start on the reference machine, part of the
+  16 µs of its 90 that 16.4 gives for them and the rule's table. The
+  directories on the way to one the host has are directories to the
+  walk whether or not the tree ships them (8.4). To decide at each
+  call, the walk would have to ask the host about the name at every
+  such directory, or else treat them as directories for an absent one
+  too, which changes answers in a tree made by hand.
+- The handler's `.real/` question after a trapped `fstat` (8.3): one
   `newfstatat` per `fstat` of a file, two per start of a dynamic
-  program: telling a directory from a file first needs the program's
+  program. Telling a directory from a file first needs the program's
   buffer read back, which is as many syscalls.
 
 A profile of thirty `gcc -O0 hello.c` through the gcc exclave,
-November 2026, finds no hot spot in the launcher's own code: it is 7%
-of the samples, the walk, the rule table, the cache and string copies,
-no function above 1.5%. Against native, the user's cycles rise 14%
-and the kernel's 85%, which is most of the overhead: the signal, the
-fixed calls of each trap, the walk's `lstat`s and process start. Of a
-compile's extra syscalls, 591 are the one-question check of the
-directories above the tree (16.6 item 7), one for each path spelt
-through the tree's real root, as gcc spells its own files.
+November 2026, finds no hot spot in the launcher's own code. That code
+is 7% of the samples: the walk, the rule table, the cache and string
+copies, with no function above 1.5%. Against native, the user's cycles
+rise 14% and the kernel's 85%. The kernel's rise is most of the
+overhead: the signal, the fixed calls of each trap, the walk's
+`lstat`s and process start. Of a compile's extra syscalls, 591 are the
+one-question check of the directories above the tree (16.6 item 7).
+That is one for each path spelt through the tree's real root, as gcc
+spells its own files.
 
 A profile of the spawn's kernel side with kernel symbols (16.4) finds
-the same: what an exclave adds to a spawn in the kernel is the start's
-own syscalls, two fifths of it, the launcher's mapping of the program
-and its loader and its page faults, about a sixth each, and the exec,
-the filter and
-the signals of the start's traps, about a fifteenth each. If overhead
-matters again, the next steps are fewer of the start's syscalls, the
-items above included, and the `readlinkat` of `/proc/self/exe`, whose
-lookup builds a new process's entries in `/proc`; fewer of the start's
-mappings, about 14 thousand cycles each; the exec's allocation of its
-new address space, which the profile charges the launcher's exec and
-not the native one, once it is understood; then glibc's `realpath`,
-which costs *n* traps for a path *n* deep.
+the same. What an exclave adds to a spawn in the kernel is:
+
+- the start's own syscalls, two fifths of it;
+- the launcher's mapping of the program and its loader, and its page
+  faults, about a sixth each;
+- the exec, the filter and the signals of the start's traps, about a
+  fifteenth each.
+
+If overhead matters again, the next steps are these:
+
+- fewer of the start's syscalls, the items above included, and the
+  `readlinkat` of `/proc/self/exe`, whose lookup builds a new process's
+  entries in `/proc`;
+- fewer of the start's mappings, about 14 thousand cycles each;
+- the exec's allocation of its new address space, which the profile
+  charges the launcher's exec and not the native one, once the reason
+  is understood;
+- then glibc's `realpath`, which costs *n* traps for a path *n* deep.
 
 ### 16.8 Measured results
 
-November 2026, the machine otherwise idle. The rows
-are from two runs of `test/bench.py --launcher`, each the best of
-three, the better of the two taken (the `sqlite3.c` row from the second,
-with `--sqlite`), from its working directory nine components deep, the
-compilers' temporary files in `/tmp`; each per-call row runs native
-and then the exclave in the same run, and the compile rows alternate
-native and exclave runs, so that both columns of a row see the same
-pace.
+The figures are from November 2026, with the machine otherwise idle.
+The rows are from two runs of `test/bench.py --launcher`, each the
+best of three, and the better of the two is taken (the `sqlite3.c` row
+from the second, with `--sqlite`). The runs work from a working
+directory nine components deep, with the compilers' temporary files in
+`/tmp`. Each per-call row runs native and then the exclave in the same
+run, and the compile rows alternate native and exclave runs. Both
+arrangements let the two columns of a row see the same pace.
 
 | Workload | native | exclave |
 |---|---|---|
@@ -7229,86 +7321,94 @@ pace.
 | syscalls for one `gcc -O0 hello.c`, all processes (`strace -f -c`) | 2 651 | 13 130 |
 
 Thirty small compiles, each a compile and a link, cost 8% more than
-natively, 16% in the other run, and the 61-file project, a compile to
-an object for each file, 41% more: 2 to 4 ms for each run of the
-compiler either way. The compute-bound compile runs within noise of
-native and produces an identical object, also on the kernels
-that would force the speculation mitigation (16.5). A `posix_spawn`
-costs twice native, from seven rounds of 2 000 spawns pinned to one
-CPU, alternating native, the launcher and one that places nothing
-(16.4); that row is not
-`test/bench.py`'s, and the syscall counts are its command's, run by
-hand. The syscall count moves with the depth of the
-compiler's temporary directory, since its temporary files are walked on
-the host, not with the working directory's.
+natively, and 16% in the other run. The 61-file project, a compile to
+an object for each file, costs 41% more. Either way that is 2 to 4 ms
+for each run of the compiler. The compute-bound compile runs within
+noise of native and produces an identical object, also on the kernels
+that would force the speculation mitigation (16.5).
+
+A `posix_spawn` costs twice native. That figure is from seven rounds of
+2 000 spawns pinned to one CPU, alternating native, the launcher and
+one that places nothing (16.4). The row is not `test/bench.py`'s, and
+the syscall counts come from the command the row names, run by hand.
+The syscall count moves with the depth of the compiler's temporary
+directory, not with the working directory's, since its temporary files
+are walked on the host.
+
 What is left of a small compile's overhead, by `strace` and
-`EXCLAVE_LOG`: about 900 traps at the 1.3 µs floor from a working
-directory nine deep, 335 of them glibc's `readlink`s of `realpath` (16.6
-item 8); five process starts, each more the kernel's exec, page faults
-and process creation than the launcher's code (16.4); and the launcher's
-own walk (16.7).
+`EXCLAVE_LOG`:
 
-**Real software.** `test/realsoft.py` builds zlib, Lua, SQLite, with
-autoconf and libtool, and re2c, with autotools and C++, each from its
-source by the host's toolchain and by a gcc exclave's through the
-exclave's own shell, and runs the project's own test or its result,
-which pass in both. Configure scripts, which spawn a process for each
-test, are where the exclave's builds cost most. Everything a build
-touched, `/tmp`, the source directory and the working directory,
-resolved without a manifest record being added.
+- about 900 traps at the 1.3 µs floor from a working directory nine
+  deep, under the conditions of 16.2, 335 of them glibc's `readlink`s
+  of `realpath` (16.6 item 8);
+- five process starts, each more the kernel's exec, page faults and
+  process creation than the launcher's code (16.4);
+- the launcher's own walk (16.7).
 
-**The command.** On the gate's gcc exclave (159 MB, 709 ELF files), best
-of five, November 2026, on this machine's 16 threads: `wrap` of the
-unwrapped tree 0.18 s, `check` 0.11 s and `hash` 0.05 s, the listing
-and the hashing on eight threads (10.5). On a tree of 105 204 files and
-links, the gcc exclave with 100 000 small files added in 100
-directories, `hash` takes 0.30 s, `check` 0.40 s, and `prune` to a log
-naming half of the added files 1.8 s, the kernel's unlinks and stats
-most of it; on that tree the kernel's opens, reads and stats are most
-of the hash too.
+**Real software.** `test/realsoft.py` builds zlib, Lua, SQLite (with
+autoconf and libtool) and re2c (with autotools and C++). It builds each
+from its source twice: by the host's toolchain, and by a gcc exclave's
+through the exclave's own shell. It then runs the project's own test or
+its result, which pass in both. Configure scripts, which spawn a
+process for each test, are where the exclave's builds cost most.
+Everything a build touched, `/tmp`, the source directory and the
+working directory, resolved without a manifest record being added.
+
+**The command.** These figures are for the gate's gcc exclave (159 MB,
+709 ELF files), best of five, November 2026, on this machine's 16
+threads. `wrap` of the unwrapped tree takes 0.18 s, `check` 0.11 s and
+`hash` 0.05 s. The listing and the hashing run on eight threads (10.5).
+
+A second tree has 105 204 files and links: the gcc exclave with
+100 000 small files added in 100 directories. On it `hash` takes
+0.30 s and `check` 0.40 s. `prune` to a log naming half of the added
+files takes 1.8 s, the kernel's unlinks and stats most of it. On that
+tree the kernel's opens, reads and stats are most of the hash too.
 
 ### 16.9 Reproducing
 
 - The reference machine's CPU, under the `powersave` governor, swings
-  about threefold in pace between runs, so a figure is taken in cycles
-  or instructions (`perf stat`), or from runs alternated so that both
-  sides see the same pace, never from one run's wall clock against
-  another's. A loop of spawns is also pinned to one CPU (`taskset`):
-  unpinned, one launcher's spawn took 502 to 514 µs on one day and 634
-  to 738 on the next, against a native 226 to 250 on both, the machine
-  idle each time.
+  about threefold in pace between runs. For that reason no figure
+  compares one run's wall clock with another's. A figure is taken in
+  cycles or instructions (`perf stat`), or from runs alternated so that
+  both sides see the same pace. A loop of spawns is also pinned to one
+  CPU (`taskset`). Unpinned, one launcher's spawn took 502 to 514 µs on
+  one day and 634 to 738 on the next, against a native 226 to 250 on
+  both, the machine idle each time.
 - `test/bench.py --exclave EXCLAVE [--sqlite PATH] [--launcher
   LAUNCHER]` prints the per-call and compile rows of 16.8, best of
-  three, native against a copy of the exclave relinked with the given
-  launcher (by default `build/launcher`). The exclave must contain
-  gcc-13; the host's `gcc-13`, else its `gcc`, gives the native column.
-  `--sqlite` names the `sqlite3.c` amalgamation `scripts/inputs`
-  extracts. To compare two launchers, run it once with each.
+  three. It measures native against a copy of the exclave relinked with
+  the given launcher (by default `build/launcher`). The exclave must
+  contain gcc-13. The host's `gcc-13`, else its `gcc`, gives the native
+  column. `--sqlite` names the `sqlite3.c` amalgamation
+  `scripts/inputs` extracts. To compare two launchers, run it once with
+  each.
 - `test/realsoft.py --exclave EXCLAVE --src INPUTS/src`, where `INPUTS`
   is the directory `scripts/inputs` filled, builds the projects of
   16.8.
 - `test/vm_run.py --script SH FILE...` runs a script beside the given
-  files on every x86-64 kernel of the matrix; a static program that
-  prints the `Speculation_Store_Bypass` line of `/proc/self/status`,
-  run natively and through `EXCLAVE/.exclave/launcher`, gives the
-  first table of 16.5.
+  files on every x86-64 kernel of the matrix. The first table of 16.5
+  comes from a static program that prints the
+  `Speculation_Store_Bypass` line of `/proc/self/status`, run natively
+  and through `EXCLAVE/.exclave/launcher`.
 - `EXCLAVE_LOG` (6.2) lists every trap of a workload with its path,
-  which is how the traps of 16.2 are counted; `strace -f -c` counts the
+  which is how the traps of 16.2 are counted. `strace -f -c` counts the
   syscalls.
 - `perf record` names the launcher's functions only when the exclave
-  carries an unstripped launcher; with the stripped `build/launcher`,
-  `perf` folds the launcher's code into `_start` or `sig_restorer`.
+  carries an unstripped launcher. With the stripped `build/launcher`,
+  `perf` folds the launcher's code into the few symbols it exports,
+  `_start` and `exclave_debug_hook` among them.
   Make the copy with
   `tree.fresh_exclave(SRC, DST, launcher="build/launcher.debug")`.
 - `scripts/profile-spawn --exclave EXCLAVE` gives the kernel's side of
-  16.4: it boots the ubuntu-26.10 row (`--row` names another), installs the
-  guest kernel's `perf`, lifts `kernel.kptr_restrict` and
-  `kernel.perf_event_paranoid` there, and runs `test/bench.py`'s spawn
-  loop natively and through the launcher in alternated rounds, plain,
-  under `perf stat` and under `perf record -g`; `build/profile/profile.md`
-  holds the conditions, the counts and each side's kernel functions
-  with their difference a spawn. `--local` runs the same on the host,
-  without kernel symbols where it withholds them.
+  16.4. It boots the ubuntu-26.10 row (`--row` names another), installs
+  the guest kernel's `perf`, and lifts `kernel.kptr_restrict` and
+  `kernel.perf_event_paranoid` there. It then runs `test/bench.py`'s
+  spawn loop natively and through the launcher in alternated rounds:
+  plain, under `perf stat` and under `perf record -g`.
+  `build/profile/profile.md` holds the conditions, the counts, and each
+  side's kernel functions with their difference a spawn. `--local` runs
+  the same on the host, without kernel symbols where it withholds them.
 
 ## 17. Testing
 
