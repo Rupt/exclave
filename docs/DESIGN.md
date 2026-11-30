@@ -7824,11 +7824,12 @@ line with its time and ok, SKIP or FAIL:
     shellcheck with its optional default-case and quoting checks,
     shfmt and taplo;
   - over the Go: gofmt, go fix, go vet, staticcheck with every check,
-    and deadcode;
+    deadcode, nilness and shadow;
   - over the C: clang-format (`.clang-format`), gcc's strict warnings
     as errors, gcc's analyser (`-fanalyzer`) on the same sources
     compiled at -O0, and clang-tidy with its static analyser on the
-    launcher and on the unit tests (`.clang-tidy`). The warnings take
+    launcher, on the unit tests and on the test programs
+    (`.clang-tidy`). The warnings take
     the flags `scripts/lib.sh` gives every C build: the launcher for
     each architecture, and the unit tests. At -O0 gcc's analyser
     follows the paths of the code as written: null and uninitialised
@@ -8471,57 +8472,66 @@ questions.
 
 1. **Exclaves of real packaged software.** Beyond the compilers, the
    example runs make exclaves of valgrind, poppler, Rust, CMake, a Java
-   JDK, Python, TeX Live and a contest's judging image, which rebuilds
-   an entry to the byte, and run them against the kernel (17); the JDK
-   closed three gaps, its alternatives (`java-jinfo`), its keystore
-   (`java-cacerts`) and the static check's refusal of a soname only a
-   prior `dlopen` by path provides (10.3), and TeX Live one, its
-   indexes and formats, which `exclave caches` makes in place (10.1).
+   JDK, Python, TeX Live and a contest's judging image, and run them
+   against the kernel (17). The judging image rebuilds an entry to the
+   byte. The JDK closed three gaps:
+   - its alternatives (`java-jinfo`);
+   - its keystore (`java-cacerts`);
+   - the static check's refusal of a soname that only a prior `dlopen`
+     by path provides (10.3).
+
+   TeX Live closed one, its indexes and formats, which `exclave caches`
+   makes in place (10.1).
+
    Further real software decides which of the tool's synthesis gaps
-   close next (10.1): `unpack` does not generate
-   locales or the caches `exclave caches` does not
-   make (10.1 lists those it makes), and a gap closes when a real exclave needs it, as a rule in the synthesis
+   close next (10.1). `unpack` does not generate locales, nor the
+   caches `exclave caches` does not make (10.1 lists those it makes). A
+   gap closes when a real exclave needs it, as a rule in the synthesis
    table rather than an option. `unpack`'s notes name the caches a tree
-   lacks from the packages' trigger interests, and failed opens in an
+   lacks, from the packages' trigger interests. Failed opens in an
    `EXCLAVE_LOG` show where an exclave misses one (10.1).
-2. **Releases.** There is no public release yet. A release has its
-   shape, `scripts/release` (10.5), its launcher built
-   inside a gcc exclave, and every build is named by the project's
-   version and its commit (7, 10). The first release is x86-64; an
-   aarch64 release comes later, made on an aarch64 machine, as its
-   exclaves are (10.1). The commit gate (17)
-   and the kernel matrix (12.1) run on the reference machine, and on
-   GitHub's hosted runners when a maintainer dispatches the workflow;
-   nothing runs at a push. No version promises to read what another
-   wrote until a point declared later (6.7).
+2. **Releases.** A release has its shape, `scripts/release` (10.5),
+   and its launcher is built inside a gcc exclave. Every build is named
+   by the project's version and its commit (7, 10). A release carries
+   x86-64's commands alone (13 item 66). An aarch64 release would be
+   made on an aarch64 machine, as its exclaves are (10.1).
+
+   The commit gate (17) and the kernel matrix (12.1) run on the
+   reference machine. They also run on GitHub's hosted runners when a
+   maintainer dispatches the workflow, and `scripts/release-publish`
+   waits for it to pass on a release's commit before it tags the
+   release (10.5). Nothing runs at a push. No
+   version promises to read what another wrote until a point declared
+   later (6.7).
 3. **aarch64 kernels with 16 KB or 64 KB pages.** The loader rounds to
-   the kernel's page size and the launcher's own segments are 64 KB
+   the kernel's page size, and the launcher's own segments are 64 KB
    aligned (13 item 43). The matrix's `noble-arm64-64k` row, on
    Ubuntu's `linux-image-generic-64k`, passes the suite and every
-   oracle (12.1); no 16 KB kernel has run it (13 item 43).
+   oracle (12.1). No 16 KB kernel has run it (13 item 43).
 4. **The emulated arm64 rows' speed.** The arm64 rows run under QEMU's
    TCG emulation at about a tenth of native speed (12.1), so they run
-   when asked rather than at every commit; the exclave they run is made
-   on the reference machine (10.1). On GitHub's aarch64 runner the gate
-   runs natively on the 4 KB-page kernel that row boots (17); the
+   when asked rather than at every commit. The exclave they run is made
+   on the reference machine (10.1).
+
+   On GitHub's aarch64 runner the gate runs natively, on a kernel with
+   4 KB pages like the one the `noble-arm64` row boots (17). The
    64 KB-page row would be emulated there too, since no hosted runner
-   boots such a kernel, so it has no job, and a lighter fixture is
-   what would shorten it.
-5. **Hosts the matrix has not covered.** Snap-confined terminals,
-   gVisor-based CI and WSL1 are listed as
-   untested in the portability envelope (12); each is a matrix row to
-   add, or a limitation to state.
+   boots such a kernel, and so it has no job. A lighter fixture is what
+   would shorten it.
+5. **Hosts the matrix has not covered.** The portability envelope (12)
+   lists snap-confined terminals, gVisor-based CI and WSL1 as untested.
+   Each is a matrix row to add, or a limitation to state.
 6. **The command's hashing.** The tree is listed once and hashed with
    BLAKE3, the largest file first and each large file on many cores
-   (10.5), so what is left of the tree hash on a tree of many small
-   files is the kernel's opens, reads and stats (16.8).
+   (10.5), so on a tree of many small files what is left of the tree
+   hash is the kernel's opens, reads and stats (16.8).
    `lukechampine.com/blake3` has assembly for x86-64 alone, so an
-   aarch64 machine hashes in Go, on as many cores, and slower per
-   core; how much slower is unmeasured.
+   aarch64 machine hashes in Go. It uses as many cores and is slower
+   per core. How much slower is unmeasured.
 
 ## 19. Design decisions
 
-These decisions are settled: each was weighed against alternatives,
+These decisions are settled. Each was weighed against alternatives,
 most of them tried or measured (14), and its reason still holds.
 Reopening one wants a measurement or a case the reason does not cover.
 Each line gives the decision, the reason in brief and where it is
@@ -8542,23 +8552,23 @@ specified.
   (8.1 rule 6).
 - **Each program's loader is its own `PT_INTERP`, the exclave's own
   file**: nothing names the loader twice (7.3, 10.3).
-- **One libc per exclave; a second enters only as a data directory**:
-  `dlopen` with computed names would make a mixed tree unverifiable
-  (9, 13 item 8).
-- **Shortcuts are symlinks; there are no `entry` or `env` records**: a
-  symlink or a wrapper script does both jobs (6.1).
+- **One libc per exclave, and a second enters only as a data
+  directory**: `dlopen` with computed names would make a mixed tree
+  unverifiable (9, 13 item 8).
+- **Shortcuts are symlinks, and there are no `entry` or `env`
+  records**: a symlink or a wrapper script does both jobs (6.1).
 - **A strict manifest grammar with one canonical spelling**, the output
   of `exclave format`: both parsers refuse anything else (6.2).
 - **What one build reads that another wrote is versioned, each part by
-  its own number; a reader refuses a version it does not know, and
+  its own number. A reader refuses a version it does not know, and
   anything an earlier reader would misread moves the version**: a
   build never reads another's files as its own. Versions are
   ordinals, and none promises to read what another wrote until a
   point declared later (6.7).
 - **Hashes are BLAKE3-256, and the hashes file records and never
   locates**: BLAKE3 hashes one file on many cores, and `b3sum` checks
-  a hash without the tool; locating belongs to the step before the tool
-  (6.4).
+  a hash without the tool. Locating belongs to the step before the
+  tool (6.4).
 - **No layers, no single-file form, no several roots per CPU level**:
   composition is a copy at build time, `tar` makes one file, and an
   exclave per CPU level is two exclaves (11, 6.6).
@@ -8578,99 +8588,109 @@ specified.
 - **A wrapper for every executable file, and the loader path for
   programs without one**: process identity is the kernel's, and
   originals stay byte-identical (7.4.5, 7.6).
-- **A program inside sees upstream's tree: no listing of the tree shows
-  `.real/`**, at the cost of a trap per listing call, which measures as
-  nothing beside a listing's `stat`s (8.3).
+- **A program inside sees upstream's tree, and no listing of the tree
+  shows `.real/`**: the cost is a trap per listing call, which measures
+  as nothing beside a listing's `stat`s (8.3).
 - **One world inside an exclave**: a host world for programs on host
   paths would break `make check` whenever the two libcs differ (7.4.5).
 - **Read-only by refusal, in the kernel's order of checks, not by
-  `chmod`**: careless copies lose modes; refusal depends on nothing
+  `chmod`**: careless copies lose modes, and refusal depends on nothing
   (8.2).
-- **Symlinks resolve in virtual space; identity files' host links, and
-  the links in identity directories, are followed by the kernel on the
-  host, at each call**: a host link into `/usr` must never reach the
-  host's `/usr` through the exclave's, and the names that describe the
+- **Symlinks resolve in virtual space. The kernel follows identity
+  files' host links, and the links in identity directories, on the
+  host at each call**: a host link into `/usr` must never reach the
+  host's `/usr` through the exclave's. The names that describe the
   host, the trust directory's certificates among them, reach what the
   host's links say (8.4).
-- **An identity directory is the host's directory at its name, its
-  links followed on the host at each call, as an identity file's chain
-  is, with `..` at its root climbing in the exclave; the identity files
-  the host lacks in it are the exclave's**: the trust set is the host's
-  through the bundle and the directory alike, and a union of the host's
-  entries and the tree's would answer no one's directory (8.1 rule 5,
-  8.4).
-- **The environment passes through, minus the loader and libc
-  variables that name host files and `TZ`, with three constants set at
-  the border**: locale data is bound to its libc, a zone name needs
-  data the exclave may lack while the host's `/etc/localtime` is data
-  any libc reads, and an allowlist would stop a user passing `CC` (6.2,
-  8.4).
+- **An identity directory is the host's directory at its name. The
+  kernel follows its links on the host at each call, as it follows an
+  identity file's chain, and `..` at its root climbs in the exclave.
+  The identity files the host lacks in it are the exclave's**: the
+  trust set is the host's through the bundle and the directory alike.
+  A union of the host's entries and the tree's would answer no one's
+  directory (8.1 rule 5, 8.4).
+- **The environment passes through, minus `TZ`, `PYTHONHOME` and the
+  loader and libc variables that name host files, with three constants
+  set at the border**: locale data is bound to its libc. A zone name
+  needs data the exclave may lack, while the host's `/etc/localtime` is
+  data any libc reads. An allowlist would stop a user passing `CC`
+  (6.2, 8.4).
 - **One run-time knob, `EXCLAVE_LOG`, an absolute host path outside the
-  exclave**; `EXCLAVE_EXEC`, `EXCLAVE_EXECFN`, `EXCLAVE_COMM`,
-  `EXCLAVE_TRACED` and `EXCLAVE_CWD` are the launcher's own protocol,
-  honoured by a wrapper only under an inherited filter (6.2, 7.4.5).
-- **What the launcher derives from the tree fails closed and loud**: a
-  tree it cannot read correctly is refused by name (6.3).
+  exclave.** `EXCLAVE_EXEC`, `EXCLAVE_EXECFN`, `EXCLAVE_COMM`,
+  `EXCLAVE_TRACED` and `EXCLAVE_CWD` are the launcher's own protocol.
+  A wrapper honours them only under an inherited filter (6.2, 7.4.5).
+- **What the launcher derives from the tree fails closed and loud**:
+  the launcher refuses by name a tree it cannot read correctly (6.3).
 - **A fixed syscall page at `0x7fe00000` identifies the launcher's own
-  syscalls**: the same in every process, above every linker's program
-  images; a bare syscall instruction appears in the launcher's text only
-  in the bootstrap and the version probe, and the restorer lies in the
-  page (7.4.2).
+  syscalls**: the page is the same in every process, above every
+  linker's program images. A bare syscall instruction appears in the
+  launcher's text only in the bootstrap and the version probe, and the
+  restorer lies in the page (7.4.2).
 - **The filter's trap set is versioned, and a launcher runs under an
-  inherited filter of its own version alone**: another version's it
-  refuses by name, so no call a launcher needs translated goes
-  untrapped and no trap reaches a handler that does not know it; one
-  the kernel adds later is `ENOSYS`, never re-issued (7.4.2, 13
-  item 45).
+  inherited filter of its own version alone**: it refuses another
+  version's by name, so no call a launcher needs translated goes
+  untrapped and no trap reaches a handler that does not know it. A
+  syscall the kernel adds later is `ENOSYS`, never re-issued (7.4.2,
+  13 item 45).
 - **The filter answers by number first and is installed with
   `SECCOMP_FILTER_FLAG_SPEC_ALLOW`**: the kernel's action cache allows
   most syscalls without running it, and an exclave is not a security
   boundary (7.4.2).
 - **`clone3` is refused with `ENOSYS`**: honouring it means copying the
-  signal frame and its FPU save area for the child, a dependence on the
-  kernel's frame layout on both architectures, to save a handful of traps
-  per spawn (7.5.5). A flag only `clone3` offers, which a library came to
-  need and so dropped its fallback to `clone`, would reopen it.
+  signal frame and its FPU save area for the child. That is a
+  dependence on the kernel's frame layout on both architectures, to
+  save a handful of traps per spawn (7.5.5). What would reopen it is a
+  flag only `clone3` offers, which a library came to need and so
+  dropped its fallback to `clone`.
 - **A program's own seccomp filter is honoured by the kernel, through a
   judge slot in the syscall page, for the actions `ALLOW`, `LOG`,
-  `ERRNO` and `KILL`, and refused with `ENOSYS` otherwise**: the handler
-  installs the program's filter with a prologue and an epilogue that
-  exempt the page but for that slot, and re-issues each trapped call
-  from the slot, which the launcher's filter answers with a mark that
-  any refusal of the program's outranks, so the kernel applies the
-  program's filters per thread, across `fork`, `exec` and `TSYNC`, as
-  natively, and no handler interprets them. A sandbox is never silently
-  weaker than natively for the program's own calls, and what cannot be
-  honoured fails visibly at install; it does not contain code that
-  jumps through the page (7.4.2, 13 item 5).
+  `ERRNO` and `KILL`, and refused with `ENOSYS` otherwise**: the
+  handler installs the program's filter with a prologue and an
+  epilogue that exempt the page but for that slot. It re-issues each
+  trapped call from the slot. The launcher's filter answers a call
+  from the slot with a mark that any refusal of the program's
+  outranks. The kernel then applies the program's filters as natively,
+  per thread and across `fork`, `exec` and `TSYNC`, and no handler
+  interprets them.
+
+  A sandbox is never silently weaker than natively for the program's
+  own calls, and what cannot be honoured fails visibly at install. The
+  program's sandbox does not contain code that jumps through the page
+  (7.4.2, 13 item 5).
 - **A program's handlers are installed behind the launcher's
   trampolines, and only installs trap**: a handler whose signal lands
-  during a trapped call finds the trap site's frame, and what it decides
-  there, a redirect, a mask, is what the program does; a query passes to
-  the kernel and returns the stub, which called directly runs the
-  program's handler, so that a query costs nothing and a spawn's child,
-  which queries every signal, traps no more than before (13 item 20). It is the handler doing one more of
-  the kernel's jobs, building the frame a handler sees, not a second
-  mechanism. The handler is called from the syscall page with its
-  return address at the restorer's own instructions and a frame of the
-  kernel's layout above it, so that unwinders and gdb walk from it into
-  the program's frames, and the filter answers that one `rt_sigreturn`
-  with an error so that the return comes back to the trampoline, which
-  ends the launcher's call as the kernel and the handler decided and
-  returns through the kernel's frame as the shadow stack expects. The
-  floating-point state is the program's, by pointer on x86-64 and by
-  the records' own lengths on aarch64, so nothing ties the launcher to
-  a save area's layout (7.5.7, 14.3, 13 item 58).
-- **A program lies where the kernel's exec would put it, its break
-  above it, and the kernel's record of the image is given the
-  program's by `PR_SET_MM_MAP`, without the auxiliary vector**: the
-  break is the record's to place, not `brk`'s, and the vector stays
-  the launcher's beside the launcher's file in `exe`, which a debugger
-  reads together (7.3, 13 items 59 and 62).
+  during a trapped call finds the trap site's frame. What it decides
+  there, a redirect or a mask, is what the program does. A query
+  passes to the kernel and returns the stub, which, called directly,
+  runs the program's handler. A query costs nothing that way, and a
+  spawn's child, which queries every signal, traps no more than before
+  (13 item 20).
+
+  This is the launcher's handler doing one more of the kernel's jobs,
+  building the frame a handler sees, not a second mechanism. The
+  trampoline calls the program's handler from the syscall page, with
+  its return address at the restorer's own instructions and a frame of
+  the kernel's layout above it. That lets unwinders and gdb walk from
+  it into the program's frames. The filter answers that one
+  `rt_sigreturn` with an error, so that the return comes back to the
+  trampoline. The
+  trampoline ends the launcher's call as the kernel and the handler
+  decided, and returns through the kernel's frame as the shadow stack
+  expects.
+
+  The floating-point state is the program's, by pointer on x86-64 and
+  by the records' own lengths on aarch64, so nothing ties the launcher
+  to a save area's layout (7.5.7, 14.3, 13 item 58).
+- **A program lies where the kernel's exec would put it, with its break
+  above it. The loader gives the kernel the program's record of the
+  image by `PR_SET_MM_MAP`, without the auxiliary vector**: the
+  break is the record's to place, not `brk`'s. The vector stays the
+  launcher's, beside the launcher's file in `exe`, and a debugger reads
+  the two together (7.3, 13 items 59 and 62).
 - **Handler memory comes from scratch chunks reclaimed by liveness,
   with no lock and a stack budget**: the handler runs on whatever
   alternate stack a program set up (7.5.4).
-- **A path the re-issue could not name is refused, never cut; a
+- **A path the re-issue could not name is refused, never cut, and a
   `rename` or `link` across the border is `EXDEV` first** (8.2).
 - **gdb is served by exported facts and a carried script**, not the JIT
   interface, which cannot relocate a position-independent program's
@@ -8684,87 +8704,94 @@ specified.
 - **The commands that make, check and ship an exclave never fetch**:
   `wrap`, `check`, `prune`, `hash`, `format`, `relink` and `unwrap`
   read the directory they are given and open no network connection, so
-  what they say of an exclave rests on its files alone, and `unpack`
-  reads only the package files it is given. Getting those files is the
-  step before them, with a trust argument of its own, the archive's keys
-  and sums; `exclave-fetch` is that step, a program of its own beside
-  the command, so that the command holds no network code at all, and a
-  defined part of a release (10, 10.1).
+  what they say of an exclave rests on its files alone. `unpack` reads
+  only the package files it is given. Getting those files is the step
+  before them, with a trust argument of its own, the archive's keys
+  and sums. `exclave-fetch` is that step. It is a program of its own
+  beside the command, so that the command holds no network code at
+  all, and it is a defined part of a release (10, 10.1).
 - **The tool's input is a directory holding `tree/`, and `unpack` is
-  the step before it**: what made the tree, package files, `tar` or a
-  build, is not the tool's concern, so `unpack` is a subcommand apart
-  from `wrap`, sharing with it only the layout and the hashes file (10,
-  10.1).
+  the step before it**: what made the tree, whether package files,
+  `tar` or a build, is not the tool's concern, so `unpack` is a
+  subcommand apart from `wrap`. The two share only the layout and the
+  hashes file (10, 10.1).
 - **The command is Go, one static file per architecture carrying its
   launcher, with `unpack` as its subcommand, and `exclave-fetch` a
-  second such file**: each runs with nothing beside it, and they are the
-  programs that read what comes from outside, package files, indexes
-  and the trees they make, so their parsers are a memory-safe
-  language's, and the delicate ones, tar, gzip, bzip2, XML, HTTP, TLS
-  and RSA, are Go's own standard library's, with xz, zstd and OpenPGP
-  from the pure-Go modules `go.mod` pins and no C compiled in; a static
-  file is what portability asks of every step from the repository to a
-  wrapped exclave; `wrap` takes the other architecture's launcher,
-  since the checks read the tree as the launcher's machine (10, 10.1,
-  10.5).
+  second such file**: each runs with nothing beside it. They are the
+  programs that read what comes from outside (package files, indexes
+  and the trees they make), so their parsers are a memory-safe
+  language's. The delicate ones, tar, gzip, bzip2, XML, HTTP, TLS and
+  RSA, are Go's own standard library's. The pure-Go modules `go.mod`
+  pins supply xz, zstd and OpenPGP, and no C is compiled in.
+
+  A static file is what portability asks of every step from the
+  repository to a wrapped exclave. `wrap` takes the other
+  architecture's launcher, since the checks read the tree as the
+  launcher's machine (10, 10.1, 10.5).
 - **exclave publishes two programs, and a new function is a subcommand
-  of one of them**: `exclave` works on the files it is given, and
-  `exclave-fetch` is the one program that trusts a repository and opens
-  a connection. The second name marks that property and not a verb, so
-  a script that runs only `exclave` touches no network, by its name
-  alone; a third program would want a property of its own to mark, and
-  a name for each verb is what the subcommands prevent. One name in
-  front of the two, a script or the command running the fetchers
-  beside it, would cost that reading, and one program would put the
-  network code in the command (10, 10.1).
+  of one of them**: `exclave` works on the files it is given.
+  `exclave-fetch` is the one program that trusts a repository and
+  opens a connection. The second name marks that property, not a verb,
+  so a script that runs only `exclave` touches no network, by its name
+  alone.
+
+  A third program would want a property of its own to mark. The
+  subcommands prevent a name for each verb. One name in front of the
+  two, whether a script or the command running the fetchers beside it,
+  would cost that reading. One program would put the network code in
+  the command (10, 10.1).
 - **Building software is the build system's job**: an exclave of built
   software is a staging directory plus runtime packages, with no
   recipes (10.2).
-- **Maintainer scripts are never run; their effects are synthesised
+- **Maintainer scripts are never run, and their effects are synthesised
   from one table every reader shares**: a tree whose scripts must run
   comes from outside and is wrapped (10.1).
 - **Package readers share one interface and are chosen by the file**
   (10.1).
 - **One pinned Python, never the machine's**, for the tests: uv, pinned
-  with a checksum per architecture in `scripts/install-uv`, installs the
-  version `.python-version` names into the checkout, and every script
+  with a checksum per architecture in `scripts/install-uv`, installs
+  the version `.python-version` names into the checkout. Every script
   and the matrix VMs run that one (10, 17).
 - **One pinned Go, never the machine's**, for the command:
-  `scripts/install-go` installs the toolchain `go.mod` names
-  into the checkout, checked the same way, with the modules `go.sum`
-  pins, the one time anything fetches them; every build is static, its
-  paths trimmed and its version-control stamp off, so the same sources
-  give the same bytes in a checkout or a copy (10, 17).
+  `scripts/install-go` installs the toolchain `go.mod` names into the
+  checkout, checked the same way. It also installs the modules
+  `go.sum` pins, the one time anything fetches them. Every build is
+  static, with its paths trimmed and its version-control stamp off, so
+  the same sources give the same bytes in a checkout or a copy (10,
+  17).
 - **The Python is ruff- and ty-clean**: `scripts/check` runs ruff, ty,
   shellcheck, shfmt and taplo from `uv.lock`, and an ignored rule or a
   suppression carries its reason (17).
-- **The Go is gofmt-, go vet-, staticcheck- and deadcode-clean**, with
-  `go fix`'s modernisations applied and no line over 120 columns, as
-  `scripts/check` checks through the pinned toolchain, the two tools
-  the versions `go.mod`'s tool directives pin; `go test` is a gate step
-  with `go mod verify`, and every parser of its own has a fuzz target
+- **The Go is gofmt-, go vet-, staticcheck-, deadcode-, nilness- and
+  shadow-clean**, with `go fix`'s modernisations applied and no line
+  over 120 columns. `scripts/check` checks this through the pinned
+  toolchain, with the four analysers at the versions `go.mod`'s tool
+  directives pin. `go test` is a gate step with `go mod verify`, and
+  every parser the command has of its own has a fuzz target that
   `scripts/extra` runs (17).
-- **The C is clang-formatted and clean under gcc's strict warnings and
-  clang-tidy**, the launcher for both architectures;
-  clang-format and clang-tidy come from `uv.lock`, gcc is the one that
-  builds them, and the build itself does not stop on a warning, since a
-  newer gcc may find something new. A check `.clang-tidy` turns off
-  carries its reason (17).
+- **The C is clang-formatted and clean under gcc's strict warnings,
+  gcc's analyser and clang-tidy**: the launcher for both
+  architectures, and the unit tests and test programs. clang-format
+  and clang-tidy come from `uv.lock`, and the gcc that checks is the
+  one that builds the launchers. The build itself does not stop on a
+  warning, since a newer gcc may find something new. A check
+  `.clang-tidy` turns off carries its reason (17).
 - **`wrap` checks before it touches the tree**: a refused exclave is
   left unwrapped (10.1, 10.3).
-- **Nothing of the tree runs during `unpack` or `wrap`**: the cache is
-  written as the tree's `ldconfig` would write it and the loader's
-  directories are read from the loader file, so an exclave of either
-  architecture is made on either, and a package's programs run only
-  inside an exclave (10.1, 10.3, 13 item 32).
+- **Nothing of the tree runs during `unpack` or `wrap`**: the tool
+  writes the cache as the tree's `ldconfig` would and reads the
+  loader's directories from the loader file, so an exclave of either
+  architecture is made on either. A package's programs run only inside
+  an exclave (10.1, 10.3, 13 item 32).
 - **The caches only a tree's own programs can make are made by
-  `exclave caches`, after `wrap`, inside the exclave**: Python's
-  bytecode, GSettings schemas, the MIME database, the GIO,
-  gdk-pixbuf, icon, desktop and font caches, graphviz's plugin
-  configuration and TeX Live's indexes and formats have no writer but their generators, and running them under the exclave's launcher keeps
-  a package's programs inside an exclave, while a command of its own
-  keeps `unpack` and `wrap` the same on every machine (10.1, 13 item
-  48).
+  `exclave caches`, after `wrap`, inside the exclave**: these caches
+  have no writer but their generators. They are Python's bytecode,
+  GSettings schemas, the MIME database, the GIO, gdk-pixbuf, icon,
+  desktop and font caches, graphviz's plugin configuration, and TeX
+  Live's indexes and formats. Running the generators under the
+  exclave's launcher keeps a package's programs inside an exclave. A
+  command of its own keeps `unpack` and `wrap` the same on every
+  machine (10.1, 13 item 48).
 - **The tool applies `host` records as the launcher does**, by longest
   prefix (10.3).
 - **A foreign ELF object is a warning, and a tree stays readable by its
@@ -8776,10 +8803,10 @@ specified.
   on carries the packages' terms (10.4, 13 item 47).
 - **Few options, as a preference for the least complexity rather than
   a law**: the commands that make an exclave take paths, and `format
-  --check` is their one flag today; the fetchers take the arguments a
+  --check` is their one flag today. The fetchers take the arguments a
   download needs. A flag, a mode or a manifest key is weighed against
   the rule that would make it unnecessary and against a stated
-  limitation, and added where it is the simpler answer (10).
+  limitation. It is added where it is the simpler answer (10).
 
 ### 19.4 Tests
 
@@ -8791,28 +8818,30 @@ specified.
   answer skips with its reason (17 item 4).
 - **The suite runs on its fixture, the exclave pruned to what it
   touches** (17).
-- **The commit gate is one script, and `scripts/build` only builds**; a step
-  that could not run is reported as SKIP (17).
+- **The commit gate is one script, and `scripts/build` only builds.**
+  The gate reports a step that could not run as SKIP (17).
 - **Every driver runs the build's launcher on a relinked copy of its
   own**: an exclave carries the launcher it was wrapped with (17).
-- **Tests take their inputs as paths**: only `scripts/inputs` fetches,
-  each third-party input pinned by its hash, and the VM drivers, which
-  download cloud images; the repository holds no third-party file but
-  the archive keys the fetchers carry (10.1, 17).
+- **Tests take their inputs as paths**: only `scripts/inputs` and the
+  VM drivers fetch. `scripts/inputs` pins each third-party input by its
+  hash, and the VM drivers download cloud images. The repository holds
+  no third-party file but the archive keys the fetchers carry (10.1,
+  17).
 - **Tests are independent**: any order, any single test, several suites
   at once (17).
-- **The emulated arm64 rows run when asked**, not at every commit (18);
-  the hosted workflow is dispatched by hand, never by a push (17).
+- **The emulated arm64 rows run when asked**, not at every commit (18).
+  The hosted workflow is dispatched, by a maintainer or by
+  `scripts/release-publish`, never by a push (17).
 
 ### 19.5 Scope
 
 - **Not a security sandbox**: the translation is bypassable by a
   program that wants to bypass it (3).
-- **Namespaces are not part of the design**; they are the test oracle
+- **Namespaces are not part of the design.** They are the test oracle
   where available (4.3).
-- **Little-endian 64-bit Linux only**, x86-64, and aarch64 as
-  experimental; no cross-architecture emulation and no 32-bit programs
-  (3, 12, 13 item 66).
+- **Little-endian 64-bit Linux only**: x86-64, and aarch64 as
+  experimental. There is no cross-architecture emulation, and no
+  support for 32-bit programs (3, 12, 13 item 66).
 - **No host drivers**: GPU and other host-driver software are out of
   scope (13).
 - **`noexec` media are not supported**: the kernel allows neither
