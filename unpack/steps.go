@@ -31,7 +31,10 @@ import (
 // mergedUsr are the directories Debian's and Fedora's merged /usr links into usr/.
 var mergedUsr = []string{"bin", "sbin", "lib", "lib32", "lib64", "libx32"}
 
-var aliasRe = regexp.MustCompile(`^(bin|sbin|lib|lib32|lib64|libx32)(/|$)`)
+var aliasRe = regexp.MustCompile("^(" + strings.Join(mergedUsr, "|") + ")(/|$)")
+
+// usrKey is the path rel names under a merged /usr, where /lib/x and /usr/lib/x are one file.
+func usrKey(rel string) string { return aliasRe.ReplaceAllString(rel, "usr/$1$2") }
 
 // refusing turns a tree that cannot hold what the packages ask into unpack's refusal.
 func refusing(err error) error {
@@ -121,7 +124,7 @@ func literalDiversion(line, name string) (key, to string, ok bool) {
 	if to, err = safeRel(to); err != nil || to == "" {
 		return "", "", false
 	}
-	return aliasRe.ReplaceAllString(key, "usr/$1$2"), to, true
+	return usrKey(key), to, true
 }
 
 // extractInto extracts into the open tree; owner, the package that owns each extracted path by
@@ -310,7 +313,7 @@ func scanAll(packages []*Package) []scan {
 	out := make([]scan, len(packages))
 	var next atomic.Int64
 	var wg sync.WaitGroup
-	for range min(runtime.GOMAXPROCS(0), 8, len(packages)) {
+	for range min(runtime.GOMAXPROCS(0), len(packages)) { // the command's cap on threads, main's
 		wg.Go(func() {
 			for {
 				i := int(next.Add(1) - 1)
@@ -373,10 +376,10 @@ func extractPackage(r *root.Root, t reader.Archive, name string, replaces map[st
 		if rel == "" {
 			continue
 		}
-		key := aliasRe.ReplaceAllString(rel, "usr/$1$2") // /lib/x and /usr/lib/x are one file
+		key := usrKey(rel)
 		if d, ok := literal[key]; ok && d.pkg != name && m.Kind != reader.Dir {
 			log(fmt.Sprintf("%s's /%s diverted to /%s by %s", name, rel, d.to, d.pkg))
-			rel, key = d.to, aliasRe.ReplaceAllString(d.to, "usr/$1$2") // another package's file: diverted
+			rel, key = d.to, usrKey(d.to) // another package's file: diverted
 		}
 		if m.Kind == reader.Dir {
 			if r.IsLink(rel) && r.IsDir(rel) {
@@ -437,7 +440,7 @@ func extractPackage(r *root.Root, t reader.Archive, name string, replaces map[st
 				return err
 			}
 			// the entry it names was diverted with it, as dpkg diverts a hard link's target
-			if d, ok := literal[aliasRe.ReplaceAllString(src, "usr/$1$2")]; ok && d.pkg != name {
+			if d, ok := literal[usrKey(src)]; ok && d.pkg != name {
 				src = d.to
 			}
 			*hardlinks = append(*hardlinks, pending{src, rel})

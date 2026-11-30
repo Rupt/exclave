@@ -11,6 +11,13 @@ import (
 	"exclave/tool/format"
 )
 
+// The launcher's PATH_MAX, which its buffers for a path hold (src/common.h; test/tables_test.py
+// holds the two equal), and the links a walk follows before ELOOP, the kernel's MAXSYMLINKS.
+const (
+	pathMax  = 4096
+	maxLinks = 40
+)
+
 // under reports whether v is prefix or lies below it.
 func under(v, prefix string) bool {
 	p := strings.TrimRight(prefix, "/")
@@ -108,7 +115,7 @@ func treeResolve(root, vpath string, followLast bool, links *[]string) string {
 		if isLnk(&st) && (pos < len(rest) || followLast) {
 			target, err := os.Readlink(treeReal(root, cur))
 			hops++
-			if err != nil || hops > 40 { // the kernel's limit, ELOOP
+			if err != nil || hops > maxLinks {
 				return ""
 			}
 			if links != nil {
@@ -154,7 +161,7 @@ func treeRealDir(root, d string) (string, string) {
 		}
 		keep := cur
 		cur += "/" + comp
-		if len(root)+len(cur)+1 >= 4096 { // the launcher's PATH_MAX
+		if len(root)+len(cur)+1 >= pathMax {
 			return "", "the path is too long"
 		}
 		st, err := lstat(treeReal(root, cur))
@@ -166,10 +173,10 @@ func treeRealDir(root, d string) (string, string) {
 		}
 		target, err := os.Readlink(treeReal(root, cur))
 		hops++
-		if err != nil || hops > 40 {
+		if err != nil || hops > maxLinks {
 			return "", "the links on the way to its directory loop or cannot be read"
 		}
-		if len(target)+1+len(rest)+1 >= 8192 { // the launcher's two PATH_MAX buffers
+		if len(target)+1+len(rest)+1 >= 2*pathMax { // the launcher's two PATH_MAX buffers
 			return "", "the path is too long"
 		}
 		rest = target + "/" + rest

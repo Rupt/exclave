@@ -150,11 +150,13 @@ def main() -> int:
             ),
         },
     )
+    go_path = re.search(r"\bpathMax += (\d+)", read("tool/paths.go"))
     same(
         "PATH_MAX",
         {
             "src/common.h": c_define("src/common.h", "PATH_MAX"),
             "test/cache_test.c": c_define("test/cache_test.c", "PATH_MAX_TEST"),
+            "tool/paths.go": go_path.group(1) if go_path else "",
         },
     )
     same(

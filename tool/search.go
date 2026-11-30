@@ -105,7 +105,7 @@ func searchDir(root, d, name string) string {
 
 func splitAdd(out *[]string, list, origin string) {
 	for part := range strings.SplitSeq(list, ":") {
-		if part != "" && len(part) <= 4095 { // a part longer than a path can be names no directory
+		if part != "" && len(part) < pathMax { // a part longer than a path can be names no directory
 			*out = append(*out, expand(part, origin))
 		}
 	}

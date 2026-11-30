@@ -235,10 +235,6 @@ func cmdRelink(args []string) int {
 
 // ---------------------------------------------------------------- wrap
 
-// The conventional top-level names, shipped as empty directories (8.1, 6.1).
-var placeholderDirs = []string{"proc", "dev", "sys", "tmp", "run", "var/tmp", "home", "root", "boot", "mnt", "media",
-	"opt", "srv"}
-
 // The host identity files (8.4): shipped empty, the host's at run time. The trust bundles and Java's
 // keystores come in pairs, Debian's path and Red Hat's.
 var identityFiles = []string{
@@ -276,7 +272,12 @@ func makeDirs(p string) {
 // placeholders makes the conventional names as empty directories and the identity files as empty
 // files, where the tree lacks them.
 func placeholders(root string) {
-	for _, name := range placeholderDirs {
+	// the volatile directories and the other conventional top-level names (8.1, 6.1)
+	names := []string{"home", "root", "boot", "mnt", "media", "opt", "srv"}
+	for _, d := range format.VolatileDirs {
+		names = append(names, strings.TrimPrefix(d, "/"))
+	}
+	for _, name := range names {
 		if p := pathJoin(root, name); !lexists(p) {
 			makeDirs(p)
 		}
@@ -287,7 +288,7 @@ func placeholders(root string) {
 		rd, why := treeRealDir(root, dirnameOf(f))
 		dir := treeReal(root, rd)
 		p := pathJoin(dir, basenameOf(f))
-		if why == "" && len(p) >= 4096 { // the launcher's PATH_MAX for the copy's real path
+		if why == "" && len(p) >= pathMax { // the copy's real path
 			why = "the path is too long"
 		}
 		if why != "" {
