@@ -39,16 +39,21 @@ import (
 	"time"
 )
 
-var (
-	debMirrors = map[string]string{
-		"ubuntu": "http://archive.ubuntu.com/ubuntu", "debian": "http://deb.debian.org/debian",
-	}
-	snapshotBase = map[string]string{
-		"ubuntu": "https://snapshot.ubuntu.com/ubuntu", "debian": "https://snapshot.debian.org/archive/debian",
-	}
-	debSuites  = map[string][]string{"ubuntu": {"noble", "noble-updates", "noble-security"}, "debian": {"bookworm"}}
-	priorities = map[string]int{"required": 0, "important": 1, "standard": 2, "optional": 3, "extra": 4}
-)
+// debDistro is what a fetch from a Debian-family distribution starts from: its archive, its
+// snapshot service and the suites fetched without --suite; its keyring is carried (keys.go).
+type debDistro struct {
+	mirror, snapshot string
+	suites           []string
+}
+
+// debDistros are the distributions debs fetches from, by the name --distro takes.
+var debDistros = map[string]debDistro{
+	"ubuntu": {"http://archive.ubuntu.com/ubuntu", "https://snapshot.ubuntu.com/ubuntu",
+		[]string{"noble", "noble-updates", "noble-security"}},
+	"debian": {"http://deb.debian.org/debian", "https://snapshot.debian.org/archive/debian", []string{"bookworm"}},
+}
+
+var priorities = map[string]int{"required": 0, "important": 1, "standard": 2, "optional": 3, "extra": 4}
 
 // stanza is a Packages stanza, field name to value, with `_suite` added for the suite it came from.
 type stanza map[string]string
@@ -78,10 +83,10 @@ func newDebRepo(distro string, suites []string, arch string, components []string
 		if !strings.Contains(snapshot, "T") {
 			stamp = strings.ReplaceAll(snapshot, "-", "") + "T000000Z"
 		}
-		mirror = snapshotBase[distro] + "/" + stamp
+		mirror = debDistros[distro].snapshot + "/" + stamp
 	}
 	if mirror == "" {
-		mirror = debMirrors[distro]
+		mirror = debDistros[distro].mirror
 	}
 	c, err := newCache(cacheDir, 120*time.Second, 0)
 	if err != nil {
@@ -465,9 +470,9 @@ func fetchDebs(args []string) error {
 	does := "Fills DIR with the .deb files of the packages named and of everything they depend on, the\n" +
 		"Essential set with them, each checked against an index a key of the distribution's archive\n" +
 		"keyring signed, which this program carries.\n" +
-		"Without --suite the suites are " + strings.Join(debSuites["ubuntu"], ", ") + " for ubuntu and " +
-		strings.Join(debSuites["debian"], ", ") + "\nfor debian; without --mirror the archive is " +
-		debMirrors["ubuntu"] + " or\n" + debMirrors["debian"] + "."
+		"Without --suite the suites are " + strings.Join(debDistros["ubuntu"].suites, ", ") + " for ubuntu and " +
+		strings.Join(debDistros["debian"].suites, ", ") + "\nfor debian; without --mirror the archive is " +
+		debDistros["ubuntu"].mirror + " or\n" + debDistros["debian"].mirror + "."
 	packages, err := parseArgs(fs, debsSynopsis, does, args)
 	if err != nil {
 		return err
@@ -475,7 +480,7 @@ func fetchDebs(args []string) error {
 	switch {
 	case len(packages) == 0 || *out == "":
 		return &usageError{"--out and at least one PACKAGE are required"}
-	case *distro != "ubuntu" && *distro != "debian":
+	case debDistros[*distro].mirror == "":
 		return &usageError{"--distro takes ubuntu or debian"}
 	case *mirror != "" && *snapshot != "":
 		return &usageError{"--mirror and --snapshot exclude each other"}
@@ -485,7 +490,7 @@ func fetchDebs(args []string) error {
 		suiteList = append(suiteList, strings.Split(s, ",")...)
 	}
 	if len(suiteList) == 0 {
-		suiteList = debSuites[*distro]
+		suiteList = debDistros[*distro].suites
 	}
 	// the keyrings given are the whole statement of trust; without one, the distribution's own
 	var keys *keyring

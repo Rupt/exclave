@@ -44,10 +44,6 @@ import (
 	"time"
 )
 
-const apkMirror = "https://dl-cdn.alpinelinux.org/alpine"
-
-var apkBase = []string{"alpine-baselayout", "busybox"}
-
 // apkRepo is the APKINDEX of each repository of an Alpine branch, and the resolver that reads
 // them.
 type apkRepo struct {
@@ -294,7 +290,7 @@ func (r *apkRepo) resolve(wanted []string, base bool) (map[string]stanza, error)
 		queue = append(queue, queued{name: n, why: "requested"})
 	}
 	if base {
-		for _, n := range apkBase {
+		for _, n := range []string{"alpine-baselayout", "busybox"} {
 			queue = append(queue, queued{name: n, why: "base"})
 		}
 	}
@@ -412,7 +408,7 @@ func fetchApks(args []string) error {
 	branch := fs.String("branch", "", "the branch, `NAME`, such as v3.21 or edge; required")
 	repos := fs.String("repos", "main,community", "the repositories, `LIST`, separated by commas")
 	arch := fs.String("arch", "x86_64", "the architecture, `ARCH`, as apk names it")
-	mirror := fs.String("mirror", apkMirror, "the mirror's `URL`")
+	mirror := fs.String("mirror", "https://dl-cdn.alpinelinux.org/alpine", "the mirror's `URL`")
 	cacheDir := fs.String("cache", "", "a `DIR` to keep indexes and packages in between runs; "+
 		"without it nothing is kept")
 	noBase := fs.Bool("no-base", false, "leave the base set out")

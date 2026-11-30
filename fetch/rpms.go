@@ -50,11 +50,6 @@ import (
 	"time"
 )
 
-var (
-	rpmBase  = []string{"setup", "filesystem", "basesystem", "bash"}
-	rpmFlags = map[string]string{"EQ": "=", "LT": "<", "GT": ">", "LE": "<=", "GE": ">="}
-)
-
 // rpmPackage is a package of primary.xml, as the resolver reads it.
 type rpmPackage struct {
 	name     string
@@ -260,6 +255,8 @@ func (r *rpmRepo) primary(u string) (io.ReadCloser, error) {
 
 // loadIndex reads the primary index of every repository.
 func (r *rpmRepo) loadIndex() error {
+	// primary.xml's comparison flags as the operators rpm's version comparison takes
+	ops := map[string]string{"EQ": "=", "LT": "<", "GT": ">", "LE": "<=", "GE": ">="}
 	for _, u := range r.urls {
 		stream, err := r.primary(u)
 		if err != nil {
@@ -313,7 +310,7 @@ func (r *rpmRepo) loadIndex() error {
 			for _, e := range p.Format.Requires {
 				d := reader.Dep{Name: e.Name}
 				if e.Flags != "" {
-					d.Op, d.Version = rpmFlags[e.Flags], evr(e.Epoch, e.Ver, e.Rel)
+					d.Op, d.Version = ops[e.Flags], evr(e.Epoch, e.Ver, e.Rel)
 				}
 				pkg.requires = append(pkg.requires, d)
 			}
@@ -422,7 +419,7 @@ func (r *rpmRepo) resolve(wanted []string, base bool, choose map[string]string) 
 		queue = append(queue, queued{name: n, why: "requested"})
 	}
 	if base {
-		for _, n := range rpmBase {
+		for _, n := range []string{"setup", "filesystem", "basesystem", "bash"} {
 			queue = append(queue, queued{name: n, why: "base"})
 		}
 	}

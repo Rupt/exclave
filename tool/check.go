@@ -68,13 +68,12 @@ type scan struct {
 	dangling                     []string // each link that leads nowhere in the tree, and its text
 }
 
-// danglingShown is how many dangling links a report names one by one: packages ship them by the
-// dozen, to files of packages a tree leaves out, and beyond a few the count says as much.
-const danglingShown = 5
-
 // reportDangling warns of the links the scan found dangling: each by name while they are few,
 // else the first of them and how many there are in all.
 func (s *scan) reportDangling() {
+	// packages ship dangling links by the dozen, to files of packages a tree leaves out, and beyond
+	// a few the count says as much
+	const danglingShown = 5
 	shown := s.dangling
 	if len(shown) > danglingShown {
 		shown = shown[:danglingShown-1]
