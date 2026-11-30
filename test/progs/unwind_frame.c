@@ -63,7 +63,7 @@ static void on_alarm(int sig)
     (void)sig;
     static struct _Unwind_Exception e;
     memset(&e, 0, sizeof e);
-    _Unwind_ForcedUnwind(&e, stop, 0);
+    _Unwind_ForcedUnwind(&e, stop, 0); /* NOLINT(bugprone-signal-handler) unwinding out of a handler is the case */
     (void)!write(report[1], "returned\n", 9);
     _exit(1);
 }

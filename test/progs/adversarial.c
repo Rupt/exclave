@@ -205,7 +205,7 @@ static int interp_to_dir(const char *path, const char *dir)
     memcpy(&phnum, eh + 56, 2);
     for (unsigned i = 0; i < phnum; i++) {
         unsigned char ph[56];
-        if (pread(fd, ph, 56, (off_t)(phoff + i * phentsize)) != 56) break;
+        if (pread(fd, ph, 56, (off_t)(phoff + (uint64_t)i * phentsize)) != 56) break;
         uint32_t type;
         uint64_t off, filesz;
         memcpy(&type, ph, 4);
@@ -213,7 +213,7 @@ static int interp_to_dir(const char *path, const char *dir)
         memcpy(&filesz, ph + 32, 8);
         if (type == 3 && filesz > strlen(dir) + 1) {
             char *z = calloc(1, filesz);
-            memcpy(z, dir, strlen(dir));
+            memcpy(z, dir, strlen(dir) + 1);
             if (pwrite(fd, z, filesz, (off_t)off) != (ssize_t)filesz) {
                 perror("interp to dir");
                 exit(2);
@@ -226,9 +226,20 @@ static int interp_to_dir(const char *path, const char *dir)
     close(fd);
     return -1;
 }
+/* the path of true in the directory of the shell sh */
+static void true_beside(char *out, size_t n, const char *sh)
+{
+    snprintf(out, n, "%s", sh);
+    char *s = strrchr(out, '/');
+    if (s && (size_t)(s - out) + sizeof "/true" <= n) memcpy(s, "/true", sizeof "/true");
+}
 static void script(const char *path, const char *text)
 {
     FILE *f = fopen(path, "w");
+    if (!f) {
+        perror(path);
+        exit(2);
+    }
     fputs(text, f);
     fclose(f);
     chmod(path, 0755);
@@ -251,7 +262,10 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: adversarial HOSTDIR [SHORTDIR]\n");
         return 2;
     }
-    const char *hd = argv[1], *sh = getenv("SH") ? getenv("SH") : "/usr/bin/sh";
+    /* a copy, held for the program's life: a setenv below may move the environment's strings */
+    static char *shell;
+    shell = strdup(getenv("SH") ? getenv("SH") : "/usr/bin/sh");
+    const char *hd = argv[1], *sh = shell;
     /* short: a #! line holds 255 bytes, which a deep work directory outgrows */
     const char *sd = argc > 2 ? argv[2] : hd;
     char p[4096], q[4096], buf[64];
@@ -379,9 +393,7 @@ int main(int argc, char **argv)
                      {"no fd left: exec host script", 0}};
         char tp[4096], sp[4096], ep[4096];
         /* the exclave's true beside its sh */
-        snprintf(tp, sizeof tp, "%s", sh);
-        char *s = strrchr(tp, '/');
-        strcpy(s + 1, "true");
+        true_beside(tp, sizeof tp, sh);
         snprintf(sp, sizeof sp, "%s/s.sh", hd);
         script(sp, "#!/bin/sh\nexit 0\n");
         snprintf(ep, sizeof ep, "%s/self", hd);
@@ -412,11 +424,13 @@ int main(int argc, char **argv)
             mkdir(q, 0755);
             printf("unshare user+mount: %s\n", u ? en(u) : "ok");
             P("mount tmpfs inside", mount("none", q, "tmpfs", 0, ""));
+            /* NOLINTBEGIN(clang-analyzer-unix.Chroot) the root changed and the cwd left outside it, on purpose */
             P("chroot inside", chroot(hd));
             P("open_tree", syscall(428, AT_FDCWD, hd, 0));
             P("mount_setattr", syscall(SYS_mount_setattr, AT_FDCWD, hd, 0, 0, 0));
             fflush(stdout);
             _exit(0);
+            /* NOLINTEND(clang-analyzer-unix.Chroot) */
         }
         waitpid(c, 0, 0);
     }
@@ -504,9 +518,7 @@ int main(int argc, char **argv)
     /* 9. an exec with the standard descriptors closed, and traps with them closed: the launcher owns none of 0, 1, 2 */
     {
         char tp[4096];
-        snprintf(tp, sizeof tp, "%s", sh);
-        *strrchr(tp, '/') = 0;
-        strcat(tp, "/true");
+        true_beside(tp, sizeof tp, sh);
         char *const av[] = {"true", 0};
         {
             struct ex x = {tp, av, 3, 0, 0};
@@ -615,7 +627,7 @@ int main(int argc, char **argv)
           stat("/proc/self/root/usr/share/exclave-test-marker", &st));
         char slashes[4200];
         memset(slashes, '/', 4000);
-        strcpy(slashes + 4000, "usr/share/exclave-test-marker");
+        memcpy(slashes + 4000, "usr/share/exclave-test-marker", sizeof "usr/share/exclave-test-marker");
         P("a path of 4000 slashes then an exclave file", stat(slashes, &st));
     }
     /* 12. the read-only rule from other angles: a device node, a read-only descriptor asked to write, a shared writable
@@ -679,15 +691,14 @@ int main(int argc, char **argv)
     }
     {
         char tp[4096];
-        snprintf(tp, sizeof tp, "%s", sh);
-        *strrchr(tp, '/') = 0;
-        strcat(tp, "/true");
+        true_beside(tp, sizeof tp, sh);
         char *const av[] = {"true", 0};
         struct ex x = {tp, av, 0, prep_linux32, 0};
         printf("PER_LINUX32 then exec of a wrapper: %s\n", exec_answer(&x));
     }
     {
         fflush(stdout);
+        /* NOLINTNEXTLINE(bugprone-unsafe-functions,clang-analyzer-security.insecureAPI.vfork) vfork is the case */
         pid_t c = vfork();
         if (c == 0) {
             int r0 = stat("/usr/share/exclave-test-marker", &st);
@@ -747,9 +758,7 @@ int main(int argc, char **argv)
     }
     {
         char tp[4096];
-        snprintf(tp, sizeof tp, "%s", sh);
-        *strrchr(tp, '/') = 0;
-        strcat(tp, "/true");
+        true_beside(tp, sizeof tp, sh);
         char *const av[] = {"true", 0};
         static char *big[50002];
         static char strs[50000][12];
@@ -764,9 +773,7 @@ int main(int argc, char **argv)
     }
     {
         char tp[4096];
-        snprintf(tp, sizeof tp, "%s", sh);
-        *strrchr(tp, '/') = 0;
-        strcat(tp, "/true");
+        true_beside(tp, sizeof tp, sh);
         char *const av[] = {"true", (char *)0x10, 0};
         struct ex x = {tp, av, 0, 0, 0};
         printf("exec with a bad pointer among argv: %s\n", exec_answer(&x));
@@ -809,7 +816,7 @@ int main(int argc, char **argv)
     /* the interpreter is relative to the cwd the child sets */
     {
         char *const av[] = {"rel.sh", 0};
-        strcpy(prep_dir, hd);
+        snprintf(prep_dir, sizeof prep_dir, "%s", hd);
         struct ex x = {p, av, 0, prep_chdir, 0};
         printf("exec of a script whose interpreter is relative: %s\n", exec_answer(&x));
     }
@@ -856,9 +863,7 @@ int main(int argc, char **argv)
             printf("on Rust's alternate stack, exec of a chain of 5 scripts: %s\n", exec_answer(&x));
         }
         char tp[4096];
-        snprintf(tp, sizeof tp, "%s", sh);
-        *strrchr(tp, '/') = 0;
-        strcat(tp, "/true");
+        true_beside(tp, sizeof tp, sh);
         char *const av[] = {"true", 0};
         pid_t c;
         int e = posix_spawn(&c, tp, 0, 0, av, environ), st2 = -1;

@@ -196,7 +196,7 @@ int main(int argc, char **argv)
     script("leading blanks", text);
     /* a NUL in the line: the name ends there */
     int k = snprintf(text, sizeof text, "#!%s", self);
-    memcpy(text + k, "\0 interp\n", 9);
+    memcpy(text + k, "\0 interp\n", 10);
     ex("nul in line", AT_FDCWD, mk("nul", text, (size_t)k + 9, 0755), av, 0);
     script("empty interpreter", "#!");
     script("blank interpreter", "#! \t ");

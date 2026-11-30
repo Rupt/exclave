@@ -109,7 +109,7 @@ static int break_interp(const char *path)
     memcpy(&phnum, eh + 56, 2);
     for (unsigned i = 0; i < phnum; i++) {
         unsigned char ph[56];
-        if (pread(fd, ph, 56, (off_t)(phoff + i * phentsize)) != 56) break;
+        if (pread(fd, ph, 56, (off_t)(phoff + (uint64_t)i * phentsize)) != 56) break;
         uint32_t type;
         uint64_t off, filesz;
         memcpy(&type, ph, 4);
@@ -171,6 +171,10 @@ int main(int argc, char **argv)
     snprintf(p, sizeof p, "%s/s.sh", hd);
     {
         FILE *f = fopen(p, "w");
+        if (!f) {
+            perror(p);
+            return 2;
+        }
         fputs("#!/bin/sh\necho \"$L argv0: $0\"\nread c < /proc/self/comm\necho \"$L comm: $c\"\n", f);
         fclose(f);
         chmod(p, 0755);

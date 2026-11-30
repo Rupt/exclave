@@ -31,11 +31,8 @@ static volatile unsigned inner_flags;
 static const char *flags_name(unsigned f, char b[64])
 {
     if (f == 0) return "0";
-    b[0] = 0;
-    if (f & SS_ONSTACK) strcat(b, "SS_ONSTACK ");
-    if (f & SS_DISABLE) strcat(b, "SS_DISABLE ");
-    if (f & SS_AUTODISARM) strcat(b, "SS_AUTODISARM ");
-    if (f & ~(SS_ONSTACK | SS_DISABLE | SS_AUTODISARM)) strcat(b, "other ");
+    snprintf(b, 64, "%s%s%s%s", f & SS_ONSTACK ? "SS_ONSTACK " : "", f & SS_DISABLE ? "SS_DISABLE " : "",
+             f & SS_AUTODISARM ? "SS_AUTODISARM " : "", f & ~(SS_ONSTACK | SS_DISABLE | SS_AUTODISARM) ? "other " : "");
     b[strlen(b) - 1] = 0;
     return b;
 }

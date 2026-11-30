@@ -191,6 +191,7 @@ int main(int argc, char **argv)
                     dup2(o[1], 1);
                     close(o[0]);
                     close(o[1]);
+                    /* NOLINTNEXTLINE(clang-analyzer-core.NonNullParamChecker) a null argv is one of the cases */
                     execve(argv[t], cases[i].av, cases[i].ev);
                     _exit(errno == EFAULT ? 77 : 78);
                 }

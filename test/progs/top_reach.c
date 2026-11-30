@@ -83,11 +83,14 @@ static int race(int rounds)
             if (r & 1) {
                 /* a vfork child asks first, in its parent's memory, and the parent after it */
                 for (int k = 0; k < npaths; k++) {
+                    /* a vfork child asking in its parent's memory is the case */
+                    /* NOLINTBEGIN(bugprone-unsafe-functions,*.vfork,*.Vfork) */
                     pid_t v = vfork();
                     if (v == 0) {
                         note(seen->vfork, k, ask(paths[k]));
                         _exit(0);
                     }
+                    /* NOLINTEND(bugprone-unsafe-functions,*.vfork,*.Vfork) */
                     if (v > 0) waitpid(v, 0, 0);
                     note(seen->vfork, k, ask(paths[k]));
                 }
@@ -97,7 +100,7 @@ static int race(int rounds)
             pthread_t th[2 * MAX_PATHS];
             pthread_attr_t at;
             pthread_attr_init(&at);
-            pthread_attr_setstacksize(&at, 128 * 1024);
+            pthread_attr_setstacksize(&at, 128UL * 1024);
             pthread_barrier_init(&gate, 0, (unsigned)n);
             for (int i = 0; i < n; i++)
                 if (pthread_create(&th[i], &at, racer, (void *)(long)i)) _exit(3);

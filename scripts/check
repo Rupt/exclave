@@ -88,7 +88,8 @@ run "$UV" run --quiet ty check --quiet
 # gcc's warnings as errors and its analyser, nothing kept: the launcher's
 # sources for each architecture there is a compiler for, and the unit tests'
 # for the host (lib.sh's flags). Then
-# clang-tidy (.clang-tidy) on the launcher and on the unit tests. The
+# clang-tidy (.clang-tidy) on the launcher and on the unit tests, and on the test programs
+# (test/progs/.clang-tidy). The
 # warnings are asked for every source on every architecture, since the
 # headers' types and numbers differ by architecture; the analyser's and
 # clang-tidy's paths on aarch64 only for a source that holds aarch64's own
@@ -115,7 +116,7 @@ quiet() { # quiet CMD...: CMD's output only when it fails
 # what every C check reads besides its own file
 inputs=$(
     {
-        cat src/*.h test/*.h scripts/lib.sh scripts/check .clang-tidy
+        cat src/*.h test/*.h scripts/lib.sh scripts/check .clang-tidy test/progs/.clang-tidy
         "${CC:-gcc}" --version
         ! command -v aarch64-linux-gnu-gcc >/dev/null || aarch64-linux-gnu-gcc --version
         .venv/bin/clang-tidy --version
@@ -174,6 +175,10 @@ if $c; then
     done
     for f in test/*_test.c test/sanitize.c test/fuzz.c test/*_fuzz.c; do
         run recorded "$f" quiet .venv/bin/clang-tidy --quiet "$f" -- -std=gnu11 -DHOST_TEST
+    done
+    # but for execstack.c, whose nested function clang does not compile
+    for f in test/progs/*.c; do
+        [ "$f" = test/progs/execstack.c ] || run recorded "$f" quiet .venv/bin/clang-tidy --quiet "$f" -- -std=gnu11 -pthread
     done
     # no C line over 120 columns, a table between clang-format off and on aside:
     # clang-format leaves comments as written, so it does not hold them to it

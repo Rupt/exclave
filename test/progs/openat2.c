@@ -39,8 +39,9 @@ static long o2(int dfd, const char *path, unsigned long flags, unsigned long mod
         int e_ = errno;                                                                                                \
         if ((want) == 0 ? r_ < 0 : !(r_ < 0 && e_ == (want))) {                                                        \
             fails++;                                                                                                   \
-            printf("FAIL %s: got %ld errno %d (%s), wanted %s\n", #expr, r_, e_, strerror(e_),                         \
-                   (want) == 0 ? "success" : strerror(want));                                                          \
+            /* one strerror per call: a second may reuse the first's buffer */                                         \
+            printf("FAIL %s: got %ld errno %d (%s), ", #expr, r_, e_, strerror(e_));                                   \
+            printf("wanted %s\n", (want) == 0 ? "success" : strerror(want));                                           \
         } else if (r_ >= 0) close((int)r_);                                                                            \
     } while (0)
 

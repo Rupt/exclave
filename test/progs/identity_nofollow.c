@@ -137,7 +137,7 @@ static void one(const char *hostdir, int i)
     {
         const char *v = "v";
         unsigned long sz = 1;
-        memcpy(xa, &v, sizeof v);
+        memcpy(xa, &v, sizeof v); /* NOLINT(bugprone-sizeof-expression) the pointer, as struct xattr_args holds it */
         memcpy(xa + 8, &sz, 4);
         errno = 0;
         say("setxattrat_nofollow", syscall(SYS_SETXATTRAT, AT_FDCWD, path, AT_SYMLINK_NOFOLLOW, "user.probe", xa, 16),

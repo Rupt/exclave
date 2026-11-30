@@ -683,11 +683,13 @@ int main(int argc, char **argv)
                    ? "installed"
                    : "not one installed");
         install(SIGUSR1, on_one, 0);
+        /* NOLINTBEGIN(bugprone-unsafe-functions,*.vfork,*.Vfork) a vfork child's disposition change is the case */
         pid_t c = vfork();
         if (c == 0) {
             signal(SIGUSR1, SIG_IGN);
             _exit(0);
         }
+        /* NOLINTEND(bugprone-unsafe-functions,*.vfork,*.Vfork) */
         waitpid(c, 0, 0);
         replaced(SIGUSR1, &old);
         printf("an install in a vfork child: the parent's action %s\n",

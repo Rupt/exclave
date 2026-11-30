@@ -57,6 +57,7 @@ int main(int argc, char **argv)
     }
     /* the exclave's gcc, by the test */
     snprintf(cmd, sizeof cmd, "%s --version >/dev/null", argc > 1 ? argv[1] : "/usr/bin/x86_64-linux-gnu-gcc-13");
+    /* NOLINTNEXTLINE(bugprone-command-processor) system() is one of the spawn paths under test */
     if (system(cmd) != 0) {
         fails++;
         printf("FAIL system(gcc --version)\n");

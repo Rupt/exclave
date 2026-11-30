@@ -124,7 +124,7 @@ static int heap_holds(uintptr_t a, uintptr_t *first)
 
 static void report(const char *label)
 {
-    uintptr_t ilo, ihi, slo, shi, llo = 0, lhi = 0;
+    uintptr_t ilo = 0, ihi = 0, slo = 0, shi = 0, llo = 0, lhi = 0;
     image_span(&ilo, &ihi);
     /* the break by the call itself, which answers where the break is: musl's sbrk grows nothing */
     uintptr_t brk0 = (uintptr_t)syscall(SYS_brk, 0);

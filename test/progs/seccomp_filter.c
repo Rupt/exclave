@@ -241,11 +241,13 @@ static void forked(void)
 static void vforked(void)
 {
     volatile long r = 0;
+    /* NOLINTBEGIN(bugprone-unsafe-functions,*.vfork,*.Vfork) a filter installed by a vfork child is the case */
     pid_t p = vfork();
     if (p == 0) {
         r = install_nr(SYS_openat, SECCOMP_RET_ERRNO | EDOM, 0);
         _exit(0);
     }
+    /* NOLINTEND(bugprone-unsafe-functions,*.vfork,*.Vfork) */
     waitpid(p, 0, 0);
     line("vfork child install", r ? "fails" : "ok");
     line("vfork parent openat", res(open_close(exfile)));

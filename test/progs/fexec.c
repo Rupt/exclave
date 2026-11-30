@@ -71,7 +71,9 @@ static char *slurp(const char *path, size_t *n)
         len += (size_t)r;
         if (len == cap) {
             cap *= 2;
-            b = realloc(b, cap);
+            char *grown = realloc(b, cap);
+            if (!grown) break;
+            b = grown;
         }
     }
     close(fd);

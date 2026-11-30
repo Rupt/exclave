@@ -70,8 +70,10 @@ static void child(int how)
 static int tracer(const char *name, int use_vfork, int how, int count)
 {
     char label[96];
+    /* NOLINTBEGIN(bugprone-unsafe-functions,*.vfork,*.Vfork) a traced vfork child is one of the cases */
     pid_t p = use_vfork ? vfork() : fork();
     if (p == 0) child(how);
+    /* NOLINTEND(bugprone-unsafe-functions,*.vfork,*.Vfork) */
     if (how == 1)
         printf("%s requests: %ld, %ld %s\n", name, r1, r2, r2 < 0 ? (e2 == EPERM ? "EPERM" : strerror(e2)) : "-");
     int st, n = 0, shown = 1, traps = 0;

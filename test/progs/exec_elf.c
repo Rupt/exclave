@@ -154,11 +154,13 @@ static void built(const char *name, const char *flags)
     const char *cc = getenv("CC") ? getenv("CC") : "cc";
     snprintf(cmd, sizeof cmd, "%s %s -o '%s/%s' '%s/hello.c' >/dev/null 2>&1", cc, flags, hd, name, hd);
     fflush(stdout);
+    /* NOLINTNEXTLINE(bugprone-command-processor) a shell command line, the same in both worlds */
     if (system(cmd)) {
         printf("%s: compile failed\n", name);
         return;
     }
     snprintf(cmd, sizeof cmd, "'%s/%s'", hd, name);
+    /* NOLINTNEXTLINE(bugprone-command-processor) a shell command line, the same in both worlds */
     int st = system(cmd);
     if (st == -1) printf("%s: system failed\n", name);
     else if (WIFSIGNALED(st)) printf("%s: signal=%d\n", name, WTERMSIG(st));

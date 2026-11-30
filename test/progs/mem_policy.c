@@ -56,6 +56,7 @@ int main(void)
     if (got < 0) printf("the policy read back: %s\n", strerror(errno));
     else printf("the policy read back: %d\n", got);
 
+    /* NOLINTNEXTLINE(clang-analyzer-security.MmapWriteExec) what the policy refuses is the case */
     void *p = mmap(0, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     printf("a writable and executable mapping: %s\n", answer(p == MAP_FAILED));
     p = mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

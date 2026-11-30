@@ -155,14 +155,14 @@ static void report(const char *L, int argc, char **argv)
     printf("%s AT_EXECFN last component: %s\n", L, fn ? (b ? b + 1 : fn) : "none");
     const unsigned char *rnd = (const unsigned char *)aux_pointer(AT_RANDOM);
     char hex[40] = "";
-    for (int i = 0; rnd && i < 16; i++) snprintf(hex + 2 * i, 3, "%02x", rnd[i]);
+    for (size_t i = 0; rnd && i < 16; i++) snprintf(hex + 2 * i, 3, "%02x", rnd[i]);
     const char *parent = getenv("EXEC_AUXV_PARENT_RANDOM");
     printf("%s AT_RANDOM fresh: %s\n", L, parent ? yes_no(strcmp(parent, hex) != 0) : "no parent");
     /* placement: the strings above the vectors, argv ascending and contiguous, envp after them, AT_EXECFN the top
      * string, the platform string and the random bytes below the strings (create_elf_tables) */
     uintptr_t slo, shi;
     stack_bounds(&slo, &shi);
-    uintptr_t a0 = (uintptr_t)argv[0], top = (uintptr_t)fn + strlen(fn) + 1;
+    uintptr_t a0 = (uintptr_t)argv[0], top = fn ? (uintptr_t)fn + strlen(fn) + 1 : 0;
     printf("%s vectors on the stack mapping: %s\n", L, yes_no((uintptr_t)sp >= slo && (uintptr_t)sp < shi));
     printf("%s strings on the stack mapping: %s\n", L, yes_no(a0 >= slo && a0 < shi));
     printf("%s strings above the vectors: %s\n", L, yes_no(a0 > (uintptr_t)auxv));
@@ -181,7 +181,7 @@ static void report(const char *L, int argc, char **argv)
     printf("%s AT_PLATFORM below argv[0]: %s\n", L, yes_no((uintptr_t)plat < a0 && (uintptr_t)plat > (uintptr_t)auxv));
     printf("%s AT_RANDOM below AT_PLATFORM: %s\n", L,
            yes_no((uintptr_t)rnd < (uintptr_t)plat && (uintptr_t)rnd > (uintptr_t)auxv));
-    printf("%s AT_PLATFORM just below argv[0]: %s\n", L, yes_no((uintptr_t)plat + strlen(plat) + 1 == a0));
+    printf("%s AT_PLATFORM just below argv[0]: %s\n", L, yes_no(plat && (uintptr_t)plat + strlen(plat) + 1 == a0));
     printf("%s AT_RANDOM just below AT_PLATFORM: %s\n", L, yes_no((uintptr_t)rnd + 16 == (uintptr_t)plat));
     /* /proc/self/stat: startcode..endcode hold main, startstack is the initial sp, arg_start the argv strings,
      * env_start the envp strings, env_end the last string's end */
@@ -347,6 +347,7 @@ int main(int argc, char **argv)
     /* the compiler's complaint is not the program's: a tree without a static libc gets the line below in its place */
     snprintf(cmd, sizeof cmd, "%s -static -o %s/fds %s/fds.c 2>/dev/null", getenv("CC") ? getenv("CC") : "cc", hd, hd);
     fflush(stdout);
+    /* NOLINTNEXTLINE(bugprone-command-processor) a shell command line, the same in both worlds */
     if (system(cmd)) {
         printf("fds: cannot build the static program\n");
         return 0;

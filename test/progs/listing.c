@@ -133,8 +133,10 @@ int main(int argc, char **argv)
         for (;;) {
             got = syscall(SYS_getdents64, fd, buf, 4096);
             if (got <= 0) break;
-            for (long o = 0; o < got; o += *(unsigned short *)(buf + o + 16))
-                ok &= m2 < rest && strcmp(buf + o + 19, after[m2++]) == 0;
+            for (long o = 0; o < got; o += *(unsigned short *)(buf + o + 16)) {
+                ok &= m2 < rest && strcmp(buf + o + 19, after[m2]) == 0;
+                m2++;
+            }
         }
         ok &= m2 == rest;
         close(fd);

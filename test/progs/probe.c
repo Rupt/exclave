@@ -77,12 +77,13 @@ struct arg {
     size_t maplen;
 };
 
+/* the bytes the hex digits at h spell, to a ':' or ',' or the first pair that is not hex */
 static int unhex(const char *h, char *out)
 {
     int n = 0;
     for (; h[0] && h[1] && h[0] != ':' && h[0] != ','; h += 2) {
         unsigned b;
-        if (sscanf(h, "%2x", &b) != 1) return -1;
+        if (sscanf(h, "%2x", &b) != 1) break;
         out[n++] = (char)b;
     }
     return n;

@@ -134,7 +134,7 @@ static void h_exit_group(int s) { _exit(s == SIGALRM ? 7 : 8); }
 static void h_pthread_exit(int s)
 {
     (void)s;
-    pthread_exit((void *)3);
+    pthread_exit((void *)3); /* NOLINT(bugprone-signal-handler) a thread ending in its handler is the case */
 }
 static void release(void)
 {
@@ -151,11 +151,13 @@ int main(int argc, char **argv)
     mkfifo(fifo, 0600);
     /* 1. a vfork child trapping before it exits */
     memset(answers, 0, sizeof answers);
+    /* NOLINTBEGIN(bugprone-unsafe-functions,*.vfork,*.Vfork) a vfork child trapping is the case */
     pid_t c = vfork();
     if (c == 0) {
         child_traps();
         _exit(0);
     }
+    /* NOLINTEND(bugprone-unsafe-functions,*.vfork,*.Vfork) */
     int st = 0;
     waitpid(c, &st, 0);
     printf("vfork child's traps: %s, %s\n", three(), status(st));

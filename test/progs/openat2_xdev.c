@@ -82,9 +82,10 @@ int main(int argc, char **argv)
     show("no_xdev host fd to /dev/null (absolute)", o2(hd, "/dev/null", O_RDONLY, RESOLVE_NO_XDEV));
     /* .. from the host directory up to the root, which is the tree's; under no_xdev the last step crosses */
     char ups[2048] = "";
-    for (const char *q = host; *q; q++)
-        if (*q == '/') strcat(ups, "../");
-    strcat(ups, ".");
+    size_t u = 0;
+    for (const char *q = host; *q && u + 4 < sizeof ups; q++)
+        if (*q == '/') u += (size_t)snprintf(ups + u, sizeof ups - u, "../");
+    snprintf(ups + u, sizeof ups - u, ".");
     {
         struct how h = {O_RDONLY | O_DIRECTORY, 0, 0};
         struct stat a, b;

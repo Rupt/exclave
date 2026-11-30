@@ -1,0 +1,31 @@
+# clang-tidy for the test programs, run by scripts/check on the host's architecture.
+#
+# The programs do on purpose what a program should not, vfork, chroot without a chdir, memory both
+# writable and executable, system(): each is excepted where it is done, NOLINT(check) with its
+# reason. A check is off here only where the programs' design is what it flags, with the reason.
+InheritParentConfig: false
+Checks:
+  - -*
+  - bugprone-*
+  - clang-analyzer-*
+  # As the launcher's (../../.clang-tidy): parameters in the kernel's order, `if ((fd = open(...)) < 0)`,
+  # flags or'd together as ints, and the kernel's own reserved spellings.
+  - -bugprone-easily-swappable-parameters
+  - -bugprone-assignment-in-if-condition
+  - -bugprone-assignment-in-selection-statement
+  - -bugprone-signed-bitwise
+  - -bugprone-reserved-identifier
+  # C11's _s functions are not glibc's.
+  - -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+  # `!strcmp(a, b)` is how the programs compare strings, and memcpy takes a vector of pointers as C
+  # takes any pointer, as void *.
+  - -bugprone-suspicious-string-compare
+  - -bugprone-multi-level-implicit-pointer-conversion
+  # A program's arguments are the test driver's: atoi reads its numbers, and a path from argv is
+  # what the program is run to open.
+  - -bugprone-unchecked-string-to-number-conversion
+  - -clang-analyzer-optin.taint.*
+  # A call's failure is part of the answer a program prints: a descriptor that failed to open makes
+  # the next call fail as it would under the kernel, and the line shows it.
+  - -clang-analyzer-unix.StdCLibraryFunctions
+WarningsAsErrors: "*"
