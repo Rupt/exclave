@@ -63,6 +63,27 @@ func (k Kind) name() string {
 	return "exclave"
 }
 
+// version is the version every file's first record names, by which a reader refuses another (6.7).
+const version = "1"
+
+// Header is the record a file of kind k begins with: its kind and the version.
+func Header(k Kind) Record { return Rec(k.name(), T(version)) }
+
+// KindOf is the kind of the file data, told by its first record, comments and empty lines aside.
+func KindOf(data []byte) Kind {
+	for len(data) > 0 && (data[0] == '\n' || data[0] == '#') {
+		lf := bytes.IndexByte(data, '\n')
+		if lf < 0 {
+			return Manifest
+		}
+		data = data[lf+1:]
+	}
+	if bytes.HasPrefix(data, []byte(Hashes.name()+" ")) {
+		return Hashes
+	}
+	return Manifest
+}
+
 // A Field is a string (s), whose value may hold any byte, or a bare token (t).
 type Field struct {
 	Typ byte
@@ -442,8 +463,8 @@ func Parse(data []byte, k Kind) ([]Record, error) {
 		}
 		out = append(out, r)
 		// each record's errors in the file's order, as the launcher meets them, so the two name the same line
-		if len(out) == 1 && (r.Key != k.name() || len(r.F) < 1 || r.F[0].V != "1") {
-			return nil, &Error{line, 1, "first Record must be " + k.name() + " 1"}
+		if len(out) == 1 && (r.Key != k.name() || len(r.F) < 1 || r.F[0].V != version) {
+			return nil, &Error{line, 1, "first Record must be " + k.name() + " " + version}
 		}
 		if schema[schemaOf(r.Key, k)].once {
 			for _, p := range out[:len(out)-1] {

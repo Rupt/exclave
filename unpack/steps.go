@@ -604,7 +604,7 @@ func dependencyReport(packages []*Package, rd reader.Reader, rootPath string) ([
 // the file's control data and the file's BLAKE3-256. `exclave wrap` keeps the records and adds
 // its own. A field that is not printable ASCII, which no package format allows, is refused.
 func writeRecords(out string, packages []*Package) error {
-	records := []format.Record{format.Rec("hashes", format.T("1"))}
+	records := []format.Record{format.Header(format.Hashes)}
 	for _, p := range packages {
 		f, err := os.Open(p.Path)
 		if err != nil {

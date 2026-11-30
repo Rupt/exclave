@@ -257,19 +257,7 @@ func cmdFormat(args []string) int {
 	rc := 0
 	for _, path := range files {
 		data := readFile(path)
-		first := data // the first line that is neither empty nor a comment
-		for len(first) > 0 && (first[0] == '\n' || first[0] == '#') {
-			lf := bytes.IndexByte(first, '\n')
-			if lf < 0 {
-				first = nil
-				break
-			}
-			first = first[lf+1:]
-		}
-		k := format.Manifest
-		if bytes.HasPrefix(first, []byte("hashes ")) {
-			k = format.Hashes
-		}
+		k := format.KindOf(data)
 		rs, err := format.Parse(data, k)
 		if err != nil {
 			fmt.Fprintf(out, "%s: %s\n", path, err)

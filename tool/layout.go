@@ -78,7 +78,7 @@ func writeHashes(ex string, manifestHash *string, tree bool) {
 	if lexists(p) {
 		old = loadHashes(p)
 	}
-	rs := []format.Record{format.Rec("hashes", format.T("1")), format.Rec("tool", format.S(version))}
+	rs := []format.Record{format.Header(format.Hashes), format.Rec("tool", format.S(version))}
 	if manifestHash != nil || tree {
 		rs = append(rs, format.Rec("launcher", format.S(format.HashText(readFile(ld)))))
 	}
@@ -375,7 +375,7 @@ func cmdWrap(args []string) int {
 	}
 	placeholders(root)
 	if _, err := os.Stat(mp); err != nil {
-		writeFile(mp, []byte("exclave 1\n"), 0o666)
+		writeFile(mp, format.Dump([]format.Record{format.Header(format.Manifest)}, format.Manifest), 0o666)
 	}
 	mdata := readFile(mp)
 	rs, err := format.Parse(mdata, format.Manifest)
