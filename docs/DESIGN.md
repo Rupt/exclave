@@ -6648,9 +6648,11 @@ The steps run two at a time, or `--jobs N`, so that the machine stays
 usable, each with its own log under `build/gate/`, one line each with
 its time, ok, SKIP or FAIL:
 
-- the code checks, `scripts/check`: ruff, ty, shellcheck, shfmt and
-  taplo over the Python, the shell scripts and the TOML; gofmt, go fix,
-  go vet, staticcheck and deadcode over the Go; over the C,
+- the code checks, `scripts/check`: ruff with every rule, its preview's
+  among them, ty with every rule an error, shellcheck with its optional
+  default-case and quoting checks, shfmt and taplo over the Python, the
+  shell scripts and the TOML; gofmt, go fix, go vet, staticcheck with
+  every check and deadcode over the Go; over the C,
   clang-format (`.clang-format`), gcc's strict warnings as errors (the
   flags `scripts/lib.sh` gives every C build: the launcher for each
   architecture, and the unit tests), gcc's

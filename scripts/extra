@@ -26,7 +26,7 @@ while :; do
     esac
     shift
 done
-case $jobs in '' | *[!0-9]* | 0) jobs=0 ;; esac
+case $jobs in '' | *[!0-9]* | 0) jobs=0 ;; *) ;; esac
 [ $# -ge 1 ] && [ "$jobs" -gt 0 ] || {
     echo "usage: scripts/extra [--jobs N] EXCLAVE..." >&2
     exit 2

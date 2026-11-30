@@ -153,5 +153,5 @@ if [ -n "$gobuilds" ]; then
 else
     echo "build: no Go at $GO (scripts/install-go): build/exclave not built"
 fi
-[ $status = 0 ] && touch "$stamp" && printf '%s\n' "$version" >build/.version
-exit $status
+[ "$status" = 0 ] && touch "$stamp" && printf '%s\n' "$version" >build/.version
+exit "$status"

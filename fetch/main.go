@@ -1,4 +1,4 @@
-// exclave-fetch, the program: a package closure resolved from a distribution's repository, every
+// Package fetch is exclave-fetch, the program: a package closure resolved from a distribution's repository, every
 // file checked against the repository's signatures, and downloaded (DESIGN.md 10.1):
 //
 //	exclave-fetch debs ...    a Debian or Ubuntu closure, from an archive's Packages indexes

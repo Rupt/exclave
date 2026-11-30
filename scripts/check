@@ -25,7 +25,7 @@ reaches() {
     for p in $paths; do
         for pat; do
             # shellcheck disable=SC2254  # the pattern is meant to match
-            case $p in $pat) return 0 ;; esac
+            case $p in $pat) return 0 ;; *) ;; esac
         done
     done
     return 1
@@ -53,6 +53,7 @@ set -- scripts/lib.sh scripts/steps.sh
 for path in scripts/*; do
     case "$(head -n 1 "$path")" in
     '#!/bin/sh'*) set -- "$@" "$path" ;;
+    *) ;;
     esac
 done
 
@@ -76,7 +77,7 @@ fi
 # on an aarch64 machine neither is installed (pyproject.toml): the shell and the TOML are checked on x86-64
 [ -x .venv/bin/taplo ] || echo "check: no taplo for $(uname -m); pyproject.toml's format unchecked here"
 if [ -x .venv/bin/shellcheck ]; then
-    run "$UV" run --quiet shellcheck --severity=style --shell=sh \
+    run "$UV" run --quiet shellcheck --severity=style --shell=sh --enable=add-default-case,quote-safe-variables \
         --external-sources --source-path=SCRIPTDIR "$@"
 else
     echo "check: no shellcheck for $(uname -m); the shell scripts unchecked here"
@@ -169,7 +170,7 @@ if $c; then
     for target in x86_64 aarch64; do
         for f in src/*.c; do
             if own "$f" "$target"; then
-                run recorded "$f" quiet .venv/bin/clang-tidy --quiet "$f" -- --target=$target-linux-gnu -std=gnu11 -ffreestanding -fno-builtin -nostdlib
+                run recorded "$f" quiet .venv/bin/clang-tidy --quiet "$f" -- --target="$target"-linux-gnu -std=gnu11 -ffreestanding -fno-builtin -nostdlib
             fi
         done
     done
@@ -186,7 +187,7 @@ if $c; then
 fi
 
 # The Go, the command's packages (go.mod; copies under build/ are left out): gofmt's layout
-# simplified, go fix's modernisations, then go vet, staticcheck and deadcode, the last two the
+# simplified, go fix's modernisations, then go vet, staticcheck with every check and deadcode, the last two the
 # versions go.mod's tool directives pin, run through the pinned toolchain. Each runs one after
 # the other. A line over 120 columns, a tab counted as four, is held to the C's rule. The
 # command embeds the launcher scripts/build copies to tool/, so the Go is checked after a build.
@@ -214,7 +215,7 @@ elif [ -e "tool/launcher-$(uname -m)" ]; then
     # shellcheck disable=SC2086  # the packages, one word each
     run quiet "$GO" vet $gopkgs
     # shellcheck disable=SC2086  # the packages, one word each
-    run quiet "$GO" tool staticcheck $gopkgs
+    run quiet "$GO" tool staticcheck -checks all $gopkgs
     # shellcheck disable=SC2086  # the packages, one word each
     run quiet "$GO" tool deadcode -test $gopkgs
     if awk '{ gsub(/\t/, "    ") } length > 120 { print FILENAME ":" FNR ": over 120 columns"; bad = 1 } END { exit bad }' \
@@ -235,4 +236,4 @@ if ! "$UV" run --quiet python test/figures.py --check; then
     echo "check: a document quotes a figure the tree does not give" >&2
     status=1
 fi
-exit $status
+exit "$status"

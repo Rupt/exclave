@@ -34,6 +34,7 @@ if [ -z "${EXCLAVE_RELEASE_UNCOMMITTED:-}" ] && git -C "$ROOT" rev-parse --git-d
         echo "release: the tree has changes its commit does not hold; a release is of a commit" >&2
         exit 1
         ;;
+    *) ;;
     esac
     # shellcheck disable=SC2086  # the sources, one word each
     stray=$(git -C "$ROOT" status --porcelain -- $REPRODUCED)

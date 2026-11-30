@@ -257,6 +257,10 @@ launcher_cc() {
     # trap's record (7.5.7); no BTI property, whatever the compiler's
     # default, since the trampolines' stubs carry no landing instruction
     aarch64) set -- -mgeneral-regs-only -mno-outline-atomics -ffixed-x28 -ffixed-x18 -ffixed-x27 -mbranch-protection=none "$@" ;;
+    *)
+        echo "launcher_cc: no launcher for $arch" >&2
+        return 2
+        ;;
     esac
     c_compile "$compiler" -O2 -g -nostdlib -nostartfiles -ffreestanding -fno-stack-protector -fno-builtin -fno-strict-aliasing \
         -fPIC -fvisibility=hidden -fno-plt -fno-asynchronous-unwind-tables -fno-tree-loop-distribute-patterns "$@"
@@ -291,6 +295,7 @@ release_head() {
         echo "release: N is the release's number, a whole number above 0, not '$1'" >&2
         return 2
         ;;
+    *) ;;
     esac
     [ "$(uname -m)" = x86_64 ] || {
         echo "release: a release is made on x86-64, and this machine is $(uname -m)" >&2

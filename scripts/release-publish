@@ -58,7 +58,7 @@ if [ -z "$run" ]; then
     tries=0
     while run=$(newest) && { [ -z "$run" ] || [ "$run" = "$old" ]; }; do
         tries=$((tries + 1))
-        [ $tries -le 30 ] || {
+        [ "$tries" -le 30 ] || {
             echo "release-publish: the dispatched run did not appear within five minutes" >&2
             exit 1
         }

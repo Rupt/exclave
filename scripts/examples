@@ -29,4 +29,4 @@ run() {
 [ -n "${EXCLAVE_TEST_INPUTS:-}" ] && run workloads py "$here/workloads.py" --inputs "$EXCLAVE_TEST_INPUTS" || echo "workloads: EXCLAVE_TEST_INPUTS not set"
 [ -e "$ex/tree/usr/bin/python3" ] && run bytecode py "$here/bytecode.py" --exclave "$ex" || echo "bytecode: no python3 in the exclave"
 [ -n "${EXCLAVE_TEST_ARM64:-}" ] && run arm64 py "$here/matrix.py" --exclave "$ex" --exclave "$EXCLAVE_TEST_ARM64" --only noble-arm64 ${EXCLAVE_TEST_DOCKER:+--docker-profile "$EXCLAVE_TEST_DOCKER"} || echo "arm64 row: EXCLAVE_TEST_ARM64 not set"
-exit $fails
+exit "$fails"

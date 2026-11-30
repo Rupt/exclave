@@ -4,6 +4,7 @@
 // package under the names apk gives them. A --keyring or --key given takes their place whole, so that the keys named
 // are the whole statement of trust, as they must be for a repository that is not the distribution's. No rpm key is
 // carried: one signs a single release of a single distribution, and an rpm repository is the caller's to name.
+
 package fetch
 
 import (

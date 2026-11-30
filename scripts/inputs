@@ -207,11 +207,11 @@ counted
 file "$CENTOS7_REPO/$CENTOS7_KEY" "$CENTOS7_KEY" "$CENTOS7_KEY_B3"
 item both realsoft debs-realsoft debs gcc g++ make libc6-dev python3
 item fetch el7 rpms --keyring "$dir/src/$CENTOS7_KEY" --repo "$CENTOS7_REPO" --no-base glibc glibc-devel glibc-headers kernel-headers libgcc
-item both valgrind debs-valgrind-gcc debs --mirror $mirror valgrind gcc libc6-dev
-item both poppler debs-poppler debs --mirror $mirror poppler-utils poppler-data fonts-urw-base35
-item both rust debs-rust debs --mirror $mirror cargo rustc gcc libc6-dev
-item both cmake debs-cmake debs --mirror $mirror cmake ninja-build gcc g++ libc6-dev
-item both java debs-java debs --mirror $mirror openjdk-17-jdk-headless ca-certificates-java libfreetype6 libharfbuzz0b libasound2t64
+item both valgrind debs-valgrind-gcc debs --mirror "$mirror" valgrind gcc libc6-dev
+item both poppler debs-poppler debs --mirror "$mirror" poppler-utils poppler-data fonts-urw-base35
+item both rust debs-rust debs --mirror "$mirror" cargo rustc gcc libc6-dev
+item both cmake debs-cmake debs --mirror "$mirror" cmake ninja-build gcc g++ libc6-dev
+item both java debs-java debs --mirror "$mirror" openjdk-17-jdk-headless ca-certificates-java libfreetype6 libharfbuzz0b libasound2t64
 # TeX Live, whose indexes and formats exclave caches makes (13 item 56), once
 tex() {
     both tex debs-tex debs --mirror "$mirror" texlive-latex-base texlive-latex-recommended texlive-fonts-recommended &&

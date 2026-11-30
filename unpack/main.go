@@ -1,4 +1,4 @@
-// The unpack command line (DESIGN.md 10.1):
+// Package unpack is the unpack command line (DESIGN.md 10.1):
 //
 //	exclave unpack OUT PKG...      Make the unwrapped exclave OUT from package files: extract,
 //	                               synthesise what maintainer scripts would have done, strip the
