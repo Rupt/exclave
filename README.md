@@ -70,9 +70,10 @@ tex.exclave/tree/usr/bin/pdflatex paper.tex        # run it by path, from this d
 - **Testing.** Named tests pass on gcc, clang, Alpine and Fedora
   exclaves. So do oracles that compare the launcher's answers with the
   kernel's under a read-only bind mount, and a probe that compares the
-  launcher's answer to every trapped syscall with the kernel's. Exclaves run under Docker's default seccomp profile.
-  The gcc exclave passes the suite in virtual machines from CentOS 7 at
-  kernel 3.10 to Ubuntu 26.10 at kernel 7.3.
+  launcher's answer to every trapped syscall with the kernel's.
+  Exclaves run under Docker's default seccomp profile. The gcc exclave
+  passes the suite in virtual machines from CentOS 7 at kernel 3.10 to
+  a current Ubuntu; `docs/DESIGN.md` 12.1 lists them.
 
 Figures here and in `docs/DESIGN.md` come from the reference machine: an
 AMD Ryzen AI 7 350 (8 cores, 16 threads), Ubuntu 24.04, kernel 7.0,

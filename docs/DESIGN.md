@@ -215,8 +215,8 @@ How it is tested (17):
   namespaces, is reported as SKIP, not as passing (17).
 - **The kernel matrix**: the gcc exclave passes the suite in QEMU
   virtual machines of distributions from CentOS 7 at kernel 3.10 to
-  Ubuntu 26.10 at 7.3. Alpine 3.20's musl userland and Fedora's
-  enforcing SELinux are among them. On experimental aarch64 (13 item
+  a current Ubuntu. Alpine's musl userland and Fedora's enforcing
+  SELinux are among them. On experimental aarch64 (13 item
   66), an arm64 gcc exclave passes the suite in an emulated arm64
   Ubuntu 24.04. Every oracle a row's kernel can run passes. CentOS 7,
   without user namespaces, runs none (12.1).
@@ -252,7 +252,7 @@ Goals:
    of exclave, one code path. The same exclave behaves the same on
    every host and every medium. The launcher has one run-time knob,
    `EXCLAVE_LOG`, which only logs. The tool's commands take paths, and
-   `format --check` is their one flag. `exclave-fetch`, the step before
+   flags only where a rule cannot do without one, as `format --check`. `exclave-fetch`, the step before
    the tool, takes the arguments a download needs.
 8. **Verifiability.** Isolation and libc homogeneity are checkable by
    the tool, statically and by trace.
@@ -3729,7 +3729,7 @@ same way from `fetch/`, so that the command holds no network code.
 
 The tests are Python, run by the pinned Python. The uv that
 `scripts/install-uv` puts in `.uv/` installs the version that
-`.python-version` names (3.15) into the checkout. Every script runs
+`.python-version` names into the checkout. Every script runs
 through it (`scripts/lib.sh`), so nothing the machine has installed
 decides which Go or Python runs.
 
@@ -5151,8 +5151,8 @@ found. By what they concern:
     `exclave check` names the package a module lacks.
 
     Debian's `libnss-systemd` and `libnss-ldapd` depend on the daemons
-    themselves. Their closures are 38 and 51 packages on Ubuntu 24.04,
-    as `exclave-fetch debs --no-essential` resolves them, and `prune`
+    themselves. Their closures run to dozens of packages, as
+    `exclave-fetch debs --no-essential` resolves them, and `prune`
     removes them again. `libnss-sss` needs only libc. A musl exclave
     loads no modules and finds the users only where the host runs
     `nscd`.
@@ -7617,7 +7617,7 @@ each opening with its name in bold:
    which the unpack tests share.
 5. **Kernel matrix.** Docker's default seccomp profile stands for the
    environment where user namespaces are blocked. VMs run the kernels
-   of 12.1, from 3.10 to 7.3. An emulated aarch64 row runs 6.8, and a
+   of 12.1, from 3.10 up. An emulated aarch64 row runs 6.8, and a
    second emulated row the 64 KB-page build of 6.8 (13 item 43). The
    results are in 12.1. Beside the handler code that follows a rule, a
    comment cites the kernel source the rule follows, so a breakage can
@@ -8001,8 +8001,8 @@ copies are keyed by the input's hashes file and relinked whenever the
 build has changed, and the oracles make anew only what they add. The
 copies are kept between runs, so a run does not copy the tree again.
 
-Each test has a budget of 30 s, against a slowest test of about 5 s
-on the fixture, so a test that crawls fails instead of stalling the
+Each test has a budget of 30 s, well above what any test takes on
+the fixture, so a test that crawls fails instead of stalling the
 gate. Every program a test runs starts in a session of its own, and
 its timeout is cut to what is left of the budget. When the budget runs
 out, the harness kills the program's whole process group, a
@@ -8193,9 +8193,9 @@ links emptied by the first `truncate`.
 Each group's run must also exit 0 with nothing on stderr in every
 world, as must the resolution oracle's run and the read-only matrix
 under `bwrap`. A diagnostic or a crash after the last answer then fails
-too. A run of the oracles that goes past 60 s, a few hundred times the
-slowest's 0.2 s, is killed with its process group and fails by its
-group's name.
+too. A run of the oracles that goes past 60 s, far beyond what any
+run takes, is killed with its process group and fails by its group's
+name.
 
 A difference fails unless the list `EXPECTED` names its reason:
 
@@ -8802,8 +8802,8 @@ specified.
 - **`prune` keeps the packages' licence texts**: a pruned exclave passed
   on carries the packages' terms (10.4, 13 item 47).
 - **Few options, as a preference for the least complexity rather than
-  a law**: the commands that make an exclave take paths, and `format
-  --check` is their one flag today. The fetchers take the arguments a
+  a law**: the commands that make an exclave take paths, and flags only
+  where a rule cannot do without one, as `format --check`. The fetchers take the arguments a
   download needs. A flag, a mode or a manifest key is weighed against
   the rule that would make it unnecessary and against a stated
   limitation. It is added where it is the simpler answer (10).

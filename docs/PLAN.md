@@ -124,7 +124,7 @@ documents, gate, one commit per item. Status is in brackets.
       returns the stub. Called directly, as Go's forwarding and a chain
       of handlers call it, the stub runs the program's handler (13 item
       20 states what a query reports).
-    - Filter version 11, the page generation unchanged (7.5.7).
+    - The filter's version moved; the page generation did not (7.5.7).
     - A deferred `pthread_cancel` of a thread blocked in a trapped open
       now acts on musl and glibc 2.41.
 10. **The positional entry's spellings** [done]. `.exclave/launcher
