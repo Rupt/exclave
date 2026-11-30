@@ -1,4 +1,4 @@
-/* exec_elf.c — what execve makes of ELF images the loader must judge (fs/binfmt_elf.c; DESIGN.md 7.3, 7.4.5, 17.4):
+/* exec_elf.c — what execve makes of ELF images the loader must judge (fs/binfmt_elf.c; DESIGN.md 7.3, 7.4.5, 17 item 4):
  * a hand-made static ELF of one segment whose entry exits 42, then its variants:
  * - the stack: PT_GNU_STACK absent, with PF_X and without;
  * - segments: no PT_LOAD, overlapping and unordered PT_LOADs, p_memsz below p_filesz, a p_vaddr and p_offset that

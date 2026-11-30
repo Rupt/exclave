@@ -1,4 +1,4 @@
-/* spawn_threads.c — the handler under concurrency (DESIGN.md 7.5.4, 17.4), in two parts:
+/* spawn_threads.c — the handler under concurrency (DESIGN.md 7.5.4, 17 item 4), in two parts:
  * 1. threads trapping while another thread posix_spawns. A vfork child's handler runs beside the parent's, and the
  *    copies from program memory must stay each thread's own.
  * 2. a forked child whose traps nest: a timer's handler traps inside a trapped stat. Threads blocked in the parent hold

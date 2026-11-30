@@ -1,4 +1,4 @@
-"""Run the regression suite: the part of DESIGN.md 17.4 that a single machine can run.
+"""Run the regression suite: the part of DESIGN.md 17 item 4 that a single machine can run.
 
     scripts/test [--tree DIR | --exclave EXCLAVE] [--work DIR] [--keep] [-k NAME|SUBSTRING]
                  [--launcher FILE] [--budget SECONDS] [--fixture DIR] [--kernel]

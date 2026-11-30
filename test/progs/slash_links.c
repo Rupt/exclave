@@ -1,5 +1,5 @@
 /* slash_links.c — a trailing slash after a final symlink, for the calls that look the last name up in its parent
- * (DESIGN.md 7.4.3, 17.4). A create, a delete, a rename and link's new name walk the parent and look the last name up
+ * (DESIGN.md 7.4.3, 17 item 4). A create, a delete, a rename and link's new name walk the parent and look the last name up
  * in it (filename_parentat), never following a symlink there. The slash is the call's own to judge:
  * - EEXIST for a create of what exists;
  * - ENOENT for a non-directory create of what does not;

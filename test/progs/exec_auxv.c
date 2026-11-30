@@ -1,5 +1,5 @@
 /* exec_auxv.c — the initial stack and the auxiliary vector a program gets (fs/binfmt_elf.c's create_elf_tables;
- * DESIGN.md 7.3, 17.4), from its own run and from an exec of itself:
+ * DESIGN.md 7.3, 17 item 4), from its own run and from an exec of itself:
  * - each AT_ entry against the program's own header, entry and loader;
  * - AT_RANDOM's place and freshness;
  * - the order and placement of argc, argv, envp, the auxiliary vector and the strings;

@@ -499,7 +499,7 @@ def kill_sys(ctx: Ctx) -> None:
 
 @test
 def adversarial(ctx: Ctx) -> None:
-    """17.4: what a hostile program or a fuzzer would try, each case answered in microseconds.
+    """17 item 4: what a hostile program or a fuzzer would try, each case answered in microseconds.
 
     The first batch:
     - arguments with bits above the word where the kernel takes an int, the probe comparing the

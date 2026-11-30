@@ -949,7 +949,7 @@ def main() -> int:
             log(name, suite)
             for f in fails:
                 log(name, f[:200])
-            # 12, 17.4: a noexec mount, made as root. Natively the shell answers EACCES. The
+            # 12, 17 item 4: a noexec mount, made as root. Natively the shell answers EACCES. The
             # launcher's loader cannot map a program there and says so. An exclave's shell answers
             # EACCES as the kernel would (7.4.5).
             _rc, out = vm.ssh(

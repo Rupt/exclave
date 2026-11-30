@@ -902,7 +902,7 @@ def kept_worlds(src: str, driver: str) -> tuple[str, str]:
     return os.path.join(kept, "exclave"), os.path.join(kept, "bare", "tree")
 
 
-# the Go regression's programs (17.4), as go links them for the machine
+# the Go regression's programs (17 item 4), as go links them for the machine
 GO_BUILDS: tuple[tuple[str, list[str]], ...] = (("go_paths", []),)
 GOARCH = {name: m.deb for name, m in machines.TABLE.items()}
 

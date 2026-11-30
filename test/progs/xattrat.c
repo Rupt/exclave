@@ -1,4 +1,4 @@
-/* xattrat.c — listxattrat, one of the *at xattr syscalls Linux 6.13 added (DESIGN.md 17.4), on a host identity file and
+/* xattrat.c — listxattrat, one of the *at xattr syscalls Linux 6.13 added (DESIGN.md 17 item 4), on a host identity file and
  * on a file of the tree. usage: xattrat; prints "<return> <errno>" for /etc/hostname, then for
  * /usr/share/exclave-test-marker. Exit 0 always. */
 #define _GNU_SOURCE

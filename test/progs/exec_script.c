@@ -1,5 +1,5 @@
 /* exec_script.c — what execve makes of a #! line and of a file that is no program (fs/binfmt_script.c, fs/exec.c;
- * DESIGN.md 7.4.5, 17.4):
+ * DESIGN.md 7.4.5, 17 item 4):
  * - lines of 127, 128, 255 and 256 bytes, with and without a newline;
  * - trailing blanks, an argument with spaces, a NUL in the line, an empty interpreter, a script of nothing but "#!";
  * - interpreter chains of three, four, five and six scripts, the program itself at the end;

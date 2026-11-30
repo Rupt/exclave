@@ -748,7 +748,7 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
         }
         if (kind != CK_LINK) {
             /* An intermediate component must be a directory. The kernel says so before it looks further, and a
-             * textual ".." must not hide that (oracle 17.2). The final component is the kernel's business. A
+             * textual ".." must not hide that (oracle 17 item 2). The final component is the kernel's business. A
              * directory the exclave lacks on the way to a host identity file is the host's (8.4). */
             if (!last) {
                 if (kind == CK_NONE) return err;

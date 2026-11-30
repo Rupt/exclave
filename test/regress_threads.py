@@ -265,7 +265,7 @@ def spawn_threads(ctx: Ctx) -> str:
 
 @test
 def go_paths(ctx: Ctx) -> str | None:
-    """17.4: a Go program doing path syscalls from goroutines.
+    """17 item 4: a Go program doing path syscalls from goroutines.
 
     Go issues syscalls raw, makes threads with clone, and installs its own handler for every
     signal, SIGSYS included (7.5.2). It runs on small stacks beside a goroutine collecting garbage,

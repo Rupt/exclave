@@ -189,14 +189,14 @@ static int as_given(const struct scratch *S) { return !S->touched_exclave && S->
  * - follow is canon's rule for the last component: WALK_FOLLOW, WALK_PARENT, or 0 for a lookup that stops at a link.
  * - allow_empty 1 accepts the empty string. 2 also accepts a NULL path, as getname_maybe_null does under AT_EMPTY_PATH
  *   for newfstatat and statx (6.11+), the *xattrat calls, file_getattr and file_setattr. Every other syscall answers
- *   EFAULT for NULL, AT_EMPTY_PATH or not (oracle 17.7). */
+ *   EFAULT for NULL, AT_EMPTY_PATH or not (oracle 17 item 7). */
 static long resolve(struct scratch *S, long *a, int pi, int di, int follow, int allow_empty)
 {
     S->follow_end = 0;
     S->touched_exclave = 0;
     /* The descriptor is recorded before the empty-path answers. A call on the descriptor's own file is then re-issued
      * through it as given (7.4.3), and the kernel applies its own rule for AT_EMPTY_PATH, such as linkat's
-     * CAP_DAC_READ_SEARCH check before 6.10 (oracle 17.7). */
+     * CAP_DAC_READ_SEARCH check before 6.10 (oracle 17 item 7). */
     int dfd = di < 0 ? AT_FDCWD : (int)a[di];
     S->dfd = dfd;
     if (!a[pi] && allow_empty == 2) return 1;
@@ -204,7 +204,7 @@ static long resolve(struct scratch *S, long *a, int pi, int di, int follow, int 
     if (r < 0) return r;
     if (S->given[0] == 0) return allow_empty ? 1 : -ENOENT;
     /* a relative path starts with the kernel's search check on the directory it starts from (link_path_walk):
-     * EACCES, ENOTDIR or EBADF before any lookup. The absolute re-issue would otherwise skip it (oracle 17.7). */
+     * EACCES, ENOTDIR or EBADF before any lookup. The absolute re-issue would otherwise skip it (oracle 17 item 7). */
     if (S->given[0] != '/') {
         r = sys_faccessat(dfd, ".", X_OK);
         if (r < 0) return r;
@@ -255,7 +255,7 @@ static int last_special(const char *p) /* 0: a name; 1: "."; 2: ".."; 3: the roo
     return 0;
 }
 
-/* 8.2: the kernel-matching answers for a read-only exclave, in the kernel's order (oracle 17.7). ro_create, ro_attr
+/* 8.2: the kernel-matching answers for a read-only exclave, in the kernel's order (oracle 17 item 7). ro_create, ro_attr
  * and ro_delete each return 0 to re-issue on S->real, which they set, or -errno. A create (filename_create) looks the
  * name up first. EEXIST for what exists and the name's own error therefore come before EROFS. A trailing slash on
  * something that is not a directory being made is ENOENT. */
@@ -286,7 +286,7 @@ static long ro_attr(struct scratch *S, const char *v)
 }
 /* an overlong last component of a delete. do_unlinkat and do_rmdir take the write lock on the parent before they look
  * the name up, so an exclave parent answers EROFS first. An overlong earlier component fails in the walk
- * (oracle 17.7). */
+ * (oracle 17 item 7). */
 static long delete_overlong(struct scratch *S, int dfd)
 {
     char *p = S->given;
@@ -820,7 +820,7 @@ static long do_execve(struct scratch *S, long *a)
 {
     long r, flags = a[4];
     char **argv = (char **)a[2], **envp = (char **)a[3];
-    /* execveat answers EINVAL for a flag the kernel does not know, before the name is read (oracle 17.7) */
+    /* execveat answers EINVAL for a flag the kernel does not know, before the name is read (oracle 17 item 7) */
     if (flags & ~(long)(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH | AT_EXECVE_CHECK)) return -EINVAL;
     r = resolve(S, a, 1, 0, !(flags & AT_SYMLINK_NOFOLLOW), (flags & AT_EMPTY_PATH) != 0);
     if (r < 0) return r;
@@ -1136,7 +1136,7 @@ static long fd_exclave(struct scratch *S, int fd)
 /* ---------- bind and connect (7.4.3, 13 item 31) ---------- */
 /* A sockaddr_un's path is a path like any other, under the visibility rule. The kernel reads the family and the path
  * out of the structure. The handler does the same, and answers for an exclave path what the kernel answers on a
- * read-only bind mount (oracle 17.7).
+ * read-only bind mount (oracle 17 item 7).
  * - bind is a create (unix_bind_bsd). The name is looked up first, EEXIST read as EADDRINUSE, then EROFS.
  * - connect looks the name up (unix_find_bsd) and needs write permission on what it finds. It finds no listener behind
  *   a file in the tree, ECONNREFUSED, since nothing can bind there.
@@ -1174,7 +1174,7 @@ static long do_sockaddr(struct scratch *S, int nr, long *a)
          * directory of any depth, and getsockname answers the program's own name. */
         if (!S->touched_exclave) return RE5(nr, a[0], S->extra, len, 0, 0);
         /* otherwise the kernel gets the resolved real path, as for every other syscall. An exclave symlink or a
-         * rewritten magic link may have led here (oracle 17.7). */
+         * rewritten magic link may have led here (oracle 17 item 7). */
         to_real(S->v, S->real, S->tmp);
         size_t rl = xstrlen(S->real), gl = xstrlen(S->given);
         /* a trailing slash is the kernel's to judge (filename_create) */
@@ -1493,12 +1493,12 @@ static long do_rename(struct scratch *S, int nr, long *a)
     int nsp = last_special(S->given);
     int new_given = as_given(S), ndfd = S->dfd;
     if ((nsp == 1 || nsp == 2) && (r = parent_kept(S, S->given, ndfd, nsp, S->v, S->real)) < 0) return r;
-    /* The kernel's order (do_renameat2, oracles 17.1 and 17.7):
+    /* The kernel's order (do_renameat2, oracles 17 item 1 and 17 item 7):
      * - different mounts first, the exclave's against the host's;
      * - then, for two names the exclave owns, a last component that is "." or "..";
      * - then the write check.
      * Two names the host owns are the kernel's own, the special last component kept. The host's mounts may differ among
-     * themselves, which the kernel sees before the name (oracle 17.7). */
+     * themselves, which the kernel sees before the name (oracle 17 item 7). */
     int oc = is_exclave_path(S->v2), nc = is_exclave_path(S->v);
     if (oc != nc) return -EXDEV;
     if (oc) {
@@ -1529,7 +1529,7 @@ static long do_link(struct scratch *S, long *a)
         /* A descriptor whose file has no path names nothing the exclave owns: a pipe, a socket, an anonymous inode, an
          * unlinked file or directory. The old name is the descriptor's own. The kernel links or refuses it through
          * the descriptor as given: EPERM for a directory, EXDEV across mounts, or the link itself, since 6.10 allowed
-         * AT_EMPTY_PATH under the opener's credentials (oracle 17.7). */
+         * AT_EMPTY_PATH under the opener's credentials (oracle 17 item 7). */
         if (r == -ENOENT || (r == 0 && S->v[0] != '/')) pathless = 1;
         else if (r < 0) return r;
     }

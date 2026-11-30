@@ -1,5 +1,5 @@
 /* exec_state.c — what a process keeps and loses across an exec (fs/exec.c's begin_new_exec, kernel/signal.c's
- * flush_signal_handlers; DESIGN.md 7.4.5, 17.4):
+ * flush_signal_handlers; DESIGN.md 7.4.5, 17 item 4):
  * - the signal mask, ignored and handled dispositions, pending signals, the alternate stack;
  * - interval timers and a POSIX timer;
  * - the umask, the working directory and root, nice, the CPU affinity;

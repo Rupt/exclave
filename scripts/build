@@ -10,7 +10,7 @@
 #                   keeps the symbols, and launcher.debug-*.ci the call graph
 #                   and frames test/stackcheck.py reads
 #   launcher-old    the same sources under another filter version, 1, for
-#                   the regression of 17.4: launchers of different
+#                   the regression of 17 item 4: launchers of different
 #                   versions refuse to nest, either way round
 #   launcher-debug  with gcc's undefined-behaviour checks, each a trap
 #                   instruction, since the launcher links no runtime to report

@@ -1,4 +1,4 @@
-/* fexec.c — exec of a descriptor that has no path (DESIGN.md 13 item 25, 17.4). The descriptors are a memfd
+/* fexec.c — exec of a descriptor that has no path (DESIGN.md 13 item 25, 17 item 4). The descriptors are a memfd
  * holding an ELF, an unlinked file and a script in a memfd, with and without close-on-exec. usage: fexec HOSTDIR, or
  * "fexec child" as the program it re-executes. Prints one line per case,
  * "<case>: ret=<r> errno=<e> status=<s> out=<first line>", the same in every world, so the kernel under bwrap is the

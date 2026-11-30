@@ -221,7 +221,7 @@ def main() -> None:
             ),
         ]
     )
-    # 17.4: 100 000 spawns from one process, RSS before and after, one run
+    # 17 item 4: 100 000 spawns from one process, RSS before and after, one run
     spawn100k = os.path.join(work, "spawn100k")
     rows.append(
         (

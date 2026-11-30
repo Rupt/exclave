@@ -1,4 +1,4 @@
-/* adversarial.c — what a hostile program or a fuzzer would try (DESIGN.md 17.4), in numbered sections:
+/* adversarial.c — what a hostile program or a fuzzer would try (DESIGN.md 17 item 4), in numbered sections:
  * 1. arguments with their upper 32 bits set where the kernel takes an int, the program's buffer checked past the count;
  * 2. the launcher's own variables set before an exec;
  * 3. a working directory deleted under the program;

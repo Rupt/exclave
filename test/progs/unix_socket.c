@@ -1,4 +1,4 @@
-/* unix_socket.c — sockaddr_un paths under the visibility rule (DESIGN.md 13 item 31, 17.4): bind, connect and sendto
+/* unix_socket.c — sockaddr_un paths under the visibility rule (DESIGN.md 13 item 31, 17 item 4): bind, connect and sendto
  * with a path of every class.
  *
  * usage: unix_socket HOSTDIR [EXDIR EXFILE EXSOCK [CWDDIR]]:

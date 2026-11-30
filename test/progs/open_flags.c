@@ -1,5 +1,5 @@
 /* open_flags.c — the open flags the kernel judges before the walk and the directory it wants before the read-only
- * rules (DESIGN.md 7.4.3, 17.4):
+ * rules (DESIGN.md 7.4.3, 17 item 4):
  * - build_open_flags refuses O_DIRECTORY with O_CREAT, and O_TMPFILE without O_DIRECTORY or write access, before
  *   getname, in open and openat as in openat2;
  * - open's O_PATH drops every companion but its own;

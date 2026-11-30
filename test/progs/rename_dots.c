@@ -1,4 +1,4 @@
-/* rename_dots.c — a rename whose last name is "." or "..", in do_renameat2's order (DESIGN.md 7.4.3, 17.4):
+/* rename_dots.c — a rename whose last name is "." or "..", in do_renameat2's order (DESIGN.md 7.4.3, 17 item 4):
  * 1. the parents are looked up;
  * 2. the two mounts are compared (EXDEV);
  * 3. such a name is refused (EBUSY, or EEXIST for the new name under RENAME_NOREPLACE);

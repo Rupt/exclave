@@ -1,5 +1,5 @@
 /* identity_nofollow.c — every call that does not follow the last component, and the follow calls beside them, on the
- * paths given, meant for the host identity files (DESIGN.md 8.4, 17.4). The calls: lstat, statx, open with
+ * paths given, meant for the host identity files (DESIGN.md 8.4, 17 item 4). The calls: lstat, statx, open with
  * O_NOFOLLOW, readlinkat, faccessat2, lchown, fchownat, utimensat, fchmodat2, the l* and *at xattr calls,
  * inotify_add_watch IN_DONT_FOLLOW, fanotify_mark with FAN_MARK_DONT_FOLLOW, linkat of the path as the old name,
  * renameat of it (renamed back when it succeeds), and unlink last.

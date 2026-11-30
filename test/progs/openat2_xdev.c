@@ -1,4 +1,4 @@
-/* openat2_xdev.c — openat2's resolve flags on walks that never touch the exclave (DESIGN.md 13 item 22, 17.4):
+/* openat2_xdev.c — openat2's resolve flags on walks that never touch the exclave (DESIGN.md 13 item 22, 17 item 4):
  * RESOLVE_NO_XDEV across the host's own mount boundaries, and the other flags on host-only walks.
  * usage: openat2_xdev HOSTDIR. Prints one line per case, "<case>: ret=<r> errno=<e>", the same in every world, so the
  * kernel is the oracle. The regression replays these cases natively, since bwrap rebuilds /dev and cannot answer for
