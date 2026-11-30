@@ -1,5 +1,5 @@
-/* unix_socket.c — sockaddr_un paths under the visibility rule (DESIGN.md 13 item 31, 17 item 4): bind, connect and sendto
- * with a path of every class.
+/* unix_socket.c — sockaddr_un paths under the visibility rule (DESIGN.md 13 item 31, 17 item 4): bind, connect and
+ * sendto with a path of every class.
  *
  * usage: unix_socket HOSTDIR [EXDIR EXFILE EXSOCK [CWDDIR]]:
  * - EXDIR: a directory the exclave owns (default /usr/share);

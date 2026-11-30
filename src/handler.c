@@ -255,10 +255,10 @@ static int last_special(const char *p) /* 0: a name; 1: "."; 2: ".."; 3: the roo
     return 0;
 }
 
-/* 8.2: the kernel-matching answers for a read-only exclave, in the kernel's order (oracle 17 item 7). ro_create, ro_attr
- * and ro_delete each return 0 to re-issue on S->real, which they set, or -errno. A create (filename_create) looks the
- * name up first. EEXIST for what exists and the name's own error therefore come before EROFS. A trailing slash on
- * something that is not a directory being made is ENOENT. */
+/* 8.2: the kernel-matching answers for a read-only exclave, in the kernel's order (oracle 17 item 7). ro_create,
+ * ro_attr and ro_delete each return 0 to re-issue on S->real, which they set, or -errno. A create (filename_create)
+ * looks the name up first. EEXIST for what exists and the name's own error therefore come before EROFS. A trailing
+ * slash on something that is not a directory being made is ENOENT. */
 static long ro_create(struct scratch *S, const char *v, int is_dir)
 {
     if (!is_exclave_path(v)) {

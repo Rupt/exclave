@@ -1,5 +1,5 @@
-/* exec_identity.c — the identity a program exec'd from inside gets (DESIGN.md 7.4.5, 7.6, 17 item 4): comm, AT_EXECFN and a
- * script's $0 as the kernel spells them. The cases:
+/* exec_identity.c — the identity a program exec'd from inside gets (DESIGN.md 7.4.5, 7.6, 17 item 4): comm,
+ * AT_EXECFN and a script's $0 as the kernel spells them. The cases:
  * - a host ELF exec'd by an absolute and by a relative path, argv[0] renamed;
  * - a host script exec'd relative to a descriptor and through a descriptor alone (/dev/fd/N/name and /dev/fd/N);
  * - a host ELF through a descriptor;
