@@ -278,13 +278,13 @@ func pythonBytecode(c *cacheRun, root string) []cache {
 }
 
 // generatorsHeld names the programs of the tree that exclave caches would run, one for each
-// generator below but graphviz's, for wrap's last line. A tree that holds one was packaged for what it makes. What
+// generator below, for wrap's last line. A tree that holds one was packaged for what it makes. What
 // else a generator needs, and whether its cache is there already, the generator settles as it runs.
 func generatorsHeld(root string) []string {
 	var held []string
 	for _, n := range []string{"/usr/bin/python3", "/usr/bin/glib-compile-schemas", "/usr/bin/update-mime-database",
 		"/usr/bin/gio-querymodules", "/usr/bin/gdk-pixbuf-query-loaders", "/usr/bin/gtk-update-icon-cache",
-		"/usr/bin/update-desktop-database", "/usr/bin/fc-cache", "/usr/bin/fmtutil"} {
+		"/usr/bin/update-desktop-database", "/usr/bin/fc-cache", "/usr/bin/fmtutil", "/usr/bin/dot"} {
 		if findTool(root, n) != "" {
 			held = append(held, n[strings.LastIndexByte(n, '/')+1:])
 		}
