@@ -1,5 +1,5 @@
-/* str.c — string, number and arena helpers, and the parsers of a #! line and of a status file's head. No syscalls but
- * the reserve's mapping, so that the unit tests and the fuzz target link it for the host. */
+/* str.c — string, number and arena helpers, and the parsers of a #! line and of a status file's head. It makes no
+ * syscalls but the reserve's mapping, so that the unit tests and the fuzz target link it for the host. */
 #include "common.h"
 
 void *memcpy(void *d, const void *s, size_t n) { return xmemcpy(d, s, n); }
@@ -61,11 +61,13 @@ int starts_dir(const char *s, const char *pfx)
     return xstrncmp(s, pfx, l) == 0 && (s[l] == '/' || s[l] == 0);
 }
 
-/* The reserve: one span mapped without access at the first need, the cache's strings, its full table and the arena's
- * rest, each opened for writing as it fills (13 item 60), since the kernel charges writable memory to RLIMIT_DATA
- * from the exec on and an image that carried the most a manifest could ask would be killed by its exec under a limit
- * a program runs within. It is made at startup, which is one thread, or under the cache's lock, and never freed. Each
- * part's offset and the step a part is opened by are multiples of every page size the kernel uses. */
+/* The reserve: one span mapped without access at the first need. It holds the cache's strings, its full table and the
+ * arena's rest, each opened for writing as it fills (13 item 60). The kernel charges writable memory to RLIMIT_DATA
+ * from the exec on, and an image that carried the most a manifest could ask would be killed by its exec under a limit
+ * a program runs within.
+ *
+ * The reserve is made at startup, which is one thread, or under the cache's lock, and is never freed. Each part's
+ * offset and the step a part is opened by are multiples of every page size the kernel uses. */
 #define ARENA_FIRST 32768
 /* the reserve's base beside the arena's counts and its first block (below), so that a start touches one page of the
  * image for all of them (16.4) */
@@ -76,8 +78,8 @@ static struct {
     char first[ARENA_FIRST] __attribute__((aligned(16)));
 } arena;
 #ifdef HOST_TEST
-/* the unit tests and the fuzzer have no syscall page; test/cache_test.c sets reserve_test_fail to make every opening
- * fail as an mprotect under RLIMIT_DATA does */
+/* The unit tests and the fuzzer have no syscall page. test/cache_test.c sets reserve_test_fail to make every opening
+ * fail, as an mprotect under RLIMIT_DATA does. */
 int reserve_test_fail;
 static char reserve_bytes[RESERVE_SIZE] __attribute__((aligned(RESERVE_STEP)));
 char *reserve_base(long *err)
@@ -109,12 +111,14 @@ long reserve_open(char *at, size_t n)
     long r = sys_mprotect(at, n, PROT_READ | PROT_WRITE);
     return r < 0 ? r : 0;
 }
-/* The start's mapping (16.6 item 12): the cache's lock page, the first scratch chunk and the reserve as one span,
- * mapped without access by one call and opened by a second from the lock page through the cache's first strings,
- * which begin the reserve, where each had a mapping of its own and the strings an opening besides: two calls where
- * there were four. chunk is the chunk's size. Returns the lock page, which the chunk follows at the next page, or 0
- * where the span or its opening cannot be had, under a limit on the address space or on data: each of the three then
- * maps its own when it comes to need it, as it does in a process that has used them up. */
+/* The start's mapping (16.6 item 12): the cache's lock page, the first scratch chunk and the reserve as one span. One
+ * call maps it without access. A second opens it from the lock page through the cache's first strings, which begin the
+ * reserve. That is two calls, where a mapping for each of the three and an opening for the strings would be four.
+ * chunk is the chunk's size.
+ *
+ * Returns the lock page, which the chunk follows at the next page. Returns 0 where the span or its opening cannot be
+ * had, under a limit on the address space or on data. Each of the three then maps its own when it comes to need it,
+ * as it does in a process that has used them up. */
 _Static_assert(RESERVE_STRINGS_AT == 0, "the cache's strings begin the reserve");
 char *start_map(size_t chunk)
 {
@@ -131,18 +135,24 @@ char *start_map(size_t chunk)
 }
 #endif
 
-/* arena: the manifest's strings, the ownership and host tables, the entry's buffers; never freed. It holds the most
- * the limits allow (common.h), so that "arena full" is a broken invariant and never an input's doing: every field of
- * the records a manifest keeps, the exclave and cpu records with them, and of the record that fails (6.2); a name for
- * each top-level entry of the tree, the real path of each top-level directory whose reading waits (MAX_UNREAD_TOP)
- * and the real path of each identity directory that is a host link and of each
- * identity file's copy and own'd path the rule maps (vis.c); the border's three fixed variables, the positional entry's
- * three buffers, the #! line, script and interpreter of each of the six levels of an interpreter chain, and the
- * exclave's own paths (launcher.c, struct exclave). Each block is rounded up to 16 bytes. An array as long as the
- * environment or the arguments is mapped instead, since nothing bounds it here. The first ARENA_FIRST bytes are the
- * image's, which an ordinary start does not outgrow, so that it opens nothing; a block that does not fit there comes
- * from the reserve's arena, which holds the whole of ARENA_SIZE by itself, so that the one bound, on both parts
- * together, is the whole arena's. Only startup allocates. */
+/* The arena: the manifest's strings, the ownership and host tables and the entry's buffers, never freed. It holds the
+ * most the limits allow (common.h), so that "arena full" is a broken invariant and never an input's doing:
+ * - every field of the records a manifest keeps, the exclave and cpu records with them, and of the record that fails
+ *   (6.2);
+ * - a name for each top-level entry of the tree;
+ * - the real path of each top-level directory whose reading waits (MAX_UNREAD_TOP);
+ * - the real path of each identity directory that is a host link, and of each identity file's copy and own'd path the
+ *   rule maps (vis.c);
+ * - the border's three fixed variables and the positional entry's three buffers;
+ * - the #! line, script and interpreter of each of the six levels of an interpreter chain;
+ * - the exclave's own paths (launcher.c, struct exclave).
+ *
+ * Each block is rounded up to 16 bytes. An array as long as the environment or the arguments is mapped instead, since
+ * nothing bounds it here.
+ *
+ * The first ARENA_FIRST bytes are the image's. An ordinary start does not outgrow them, so that it opens nothing. A
+ * block that does not fit there comes from the reserve's arena, which holds the whole of ARENA_SIZE by itself. The one
+ * bound, on both parts together, is then the whole arena's. Only startup allocates. */
 void *arena_alloc(size_t n)
 {
     n = (n + 15) & ~(size_t)15;
@@ -178,12 +188,15 @@ void arena_reset(void) { arena.first_used = arena.rest_used = 0; }
 
 static int blank(char c) { return c == ' ' || c == '\t'; }
 
-/* Build the kernel's argv for a "#!" script, interp [arg] script args..., as fs/binfmt_script.c's load_script does
+/* Builds the kernel's argv for a "#!" script, interp [arg] script args..., as fs/binfmt_script.c's load_script does
  * from the first n bytes of the file (n at most BINPRM_BUF_SIZE). line holds them and one byte more, is modified in
- * place and must outlive nargv. With no newline in the buffer, the line is its first BINPRM_BUF_SIZE - 1 bytes, and
- * an interpreter path that no blank or NUL ends within them is refused rather than cut short; the argument may be
- * cut. Returns the new argc, -ENOEXEC (not a #! line, no interpreter, or one the buffer cuts), or -E2BIG if nargv
- * (cap entries) is too small. */
+ * place and must outlive nargv.
+ *
+ * With no newline in the buffer, the line is its first BINPRM_BUF_SIZE - 1 bytes. An interpreter path that no blank
+ * or NUL ends within them is refused rather than cut short, though the argument may be cut.
+ *
+ * Returns the new argc, -ENOEXEC (not a #! line, no interpreter, or one the buffer cuts), or -E2BIG if nargv (cap
+ * entries) is too small. */
 long shebang_argv(char *line, long n, char *script, char **argv, long argc, char **nargv, long cap)
 {
     if (n < 2 || line[0] != '#' || line[1] != '!') return -ENOEXEC;
@@ -236,7 +249,7 @@ int internal_var(const char *s, long n)
     return 0;
 }
 
-/* The TracerPid field of a status file's head, buf of n bytes: the pid, or 0 where the line is absent or cut short */
+/* The TracerPid field of a status file's head, buf of n bytes: the pid, or 0 where the line is absent or cut short. */
 long status_tracer(const char *buf, long n)
 {
     static const char key[] = "\nTracerPid:\t";

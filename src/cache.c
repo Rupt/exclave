@@ -1,13 +1,16 @@
 /* cache.c — the canonicalisation cache (DESIGN.md 7.4.4).
  *
- * Exclave paths are never modified by anything inside an exclave, so what a
- * component is (a directory, a symlink and its text, absent, a plain file,
- * a wrapper) is stable for the life of the process and is remembered here.
- * Host-owned paths are never cached. The table is per process, copied by
- * fork, shared by threads; entries are written once and published with a
- * release barrier, readers never lock, and an insert that cannot take the
- * lock is simply skipped, so a nested signal handler cannot deadlock on it.
- * The lock lives on a page of its own, wiped at fork: a child forked while
+ * Nothing inside an exclave modifies an exclave path, so what a component
+ * is (a directory, a symlink and its text, absent, a plain file, a wrapper)
+ * is stable for the life of the process. The cache remembers it. Host-owned
+ * paths are never cached.
+ *
+ * The table is per process, copied by fork and shared by threads. Entries
+ * are written once and published with a release barrier, and readers never
+ * lock. An insert that cannot take the lock is skipped, so a nested signal
+ * handler cannot deadlock on it.
+ *
+ * The lock lives on a page of its own, wiped at fork. A child forked while
  * another thread held the lock starts with it free, where an inherited copy
  * would hold it for the child's life.
  */
@@ -23,13 +26,16 @@ struct slot {
 _Static_assert(sizeof(struct slot) == 16, "the reserve's table part holds CACHE_SLOTS slots of 16 bytes");
 _Static_assert(RESERVE_ARENA_AT - RESERVE_TABLE_AT == CACHE_SLOTS * sizeof(struct slot),
                "the table's part is the table");
-/* A process starts with the first table, 4 KB, one page for a short-lived program's few dozen entries,
- * where the full table's 256 KB would fault in a page for nearly every entry. The insert that would fill the first
- * past its share copies its entries into the full table and then publishes that (16.6 item 9). A reader uses the
- * table it loaded: the live one, or one replaced while it looked, which is never written again, so a lookup racing
- * the copy at worst misses and asks the kernel. The strings and the full table are parts of the reserve (str.c),
- * the strings opened for writing as they fill and the full table when the first fills, since the kernel charges
- * writable memory to RLIMIT_DATA (13 item 60); an opening that fails stops the inserts, which is never wrong. */
+/* A process starts with the first table, 4 KB, one page for a short-lived program's few dozen entries, where the full
+ * table's 256 KB would fault in a page for nearly every entry. The insert that would fill the first past its share
+ * copies its entries into the full table and then publishes that (16.6 item 9).
+ *
+ * A reader uses the table it loaded: the live one, or one replaced while it looked, which is never written again. A
+ * lookup racing the copy at worst misses and asks the kernel.
+ *
+ * The strings and the full table are parts of the reserve (str.c). The strings are opened for writing as they fill,
+ * and the full table when the first fills, since the kernel charges writable memory to RLIMIT_DATA (13 item 60). An
+ * opening that fails stops the inserts, which is never wrong. */
 struct table {
     struct slot *slot;
     unsigned mask;
@@ -50,11 +56,11 @@ static volatile int no_owner;
 static volatile int *owner = &no_owner;
 static volatile int full;
 
-/* The lock on a page that reads as zero in a fork child (MADV_WIPEONFORK, 4.14+), since the holder's release never
- * reaches a copy; a vfork child shares the page, and the parent's release does reach it. On a kernel without the
- * advice the lock is inherited as a copy, held until the child execs: inserts are skipped there, never wrong. The
- * same page holds the pid the launcher started as, which tells a vfork child (7.5.4). page: the page, where the start
- * mapped it with the first chunk and the reserve (str.c's start_map), or 0. */
+/* The lock sits on a page that reads as zero in a fork child (MADV_WIPEONFORK, 4.14+), since the holder's release
+ * never reaches a copy. A vfork child shares the page, and the parent's release does reach it. On a kernel without the
+ * advice the lock is inherited as a copy, held until the child execs, so inserts are skipped there, which is never
+ * wrong. The same page holds the pid the launcher started as, which tells a vfork child (7.5.4). page is the page,
+ * where the start mapped it with the first chunk and the reserve (str.c's start_map), or 0. */
 void cache_init(pid_t pid, void *page)
 {
     long m = (long)page;
@@ -69,10 +75,12 @@ void cache_init(pid_t pid, void *page)
 }
 
 /* Whether the caller, pid, child of ppid, is a vfork child: one that shares its parent's memory. The kernel answers
- * by kcmp, comparing the two address spaces, where it can (CONFIG_KCMP; Docker's default profile refuses it without
- * CAP_SYS_PTRACE). Elsewhere the page answers: a vfork child reads its parent's pid there, a fork child zero, and so
- * does a vfork child of a fork child that has not exec'd since, which is taken for a fork child (13 item 54); a thread
- * reads its own process's. A process made by clone with CLONE_VM and without CLONE_VFORK reads as a vfork child. */
+ * by kcmp, comparing the two address spaces, where it can (CONFIG_KCMP). Docker's default profile refuses kcmp without
+ * CAP_SYS_PTRACE.
+ *
+ * Elsewhere the page answers. A vfork child reads its parent's pid there, and a fork child zero. A vfork child of a
+ * fork child that has not exec'd since reads zero too, and is taken for a fork child (13 item 54). A thread reads its
+ * own process's pid. A process made by clone with CLONE_VM and without CLONE_VFORK reads as a vfork child. */
 int vfork_child(pid_t pid, pid_t ppid)
 {
     long k = SC5(NR_kcmp, pid, ppid, KCMP_VM, 0, 0);
@@ -115,7 +123,7 @@ int cache_get(const char *v, char *link_out)
     return 0;
 }
 
-/* the slot of t for hash h: the empty one a probe for it ends at, or the one holding v; under the lock */
+/* The slot of t for hash h: the empty one a probe for it ends at, or the one holding v. Called under the lock. */
 static unsigned slot_for(const struct table *t, unsigned long h, const char *v)
 {
     unsigned i = (unsigned)h & t->mask;
@@ -124,8 +132,8 @@ static unsigned slot_for(const struct table *t, unsigned long h, const char *v)
     return i;
 }
 
-/* under the lock: the first table's entries copied into the full one, opened now, which then becomes the live table;
- * 0 where the opening fails */
+/* Under the lock: copies the first table's entries into the full one, opened now, which then becomes the live table.
+ * Answers 0 where the opening fails. */
 static int grow(void)
 {
     long err = 0;
@@ -145,7 +153,7 @@ static int grow(void)
     return 1;
 }
 
-/* under the lock: the strings opened for writing up to n bytes; 0 where the opening fails */
+/* Under the lock: opens the strings for writing up to n bytes. Answers 0 where the opening fails. */
 static int strings_reach(size_t n)
 {
     long err = 0;
@@ -195,8 +203,8 @@ void cache_put(const char *v, int kind, const char *link)
     __sync_lock_release(lock);
 }
 
-/* classify an exclave path (a virtual path) by one lstat, one more for a wrapper's original, and remember it;
- * real is its real path, tmp is PATH_MAX. No path buffer lives on the stack here: the handler runs on whatever
+/* Classifies an exclave path (a virtual path) by one lstat, one more for a wrapper's original, and remembers it. real
+ * is its real path, and tmp is PATH_MAX. No path buffer lives on the stack here, since the handler runs on whatever
  * alternate stack the program set up. */
 int cache_classify(const char *v, const char *real, char *tmp)
 {

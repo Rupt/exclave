@@ -1,9 +1,9 @@
 /* sys.h — freestanding Linux syscall layer for the launcher.
  *
- * The launcher is built with -nostdlib -ffreestanding: it links against
- * nothing at all, so it can be dropped into any exclave and run on any
- * Linux of the same architecture regardless of what libc the host has.
- * Everything it needs from the OS is a raw syscall defined here.
+ * The launcher is built with -nostdlib -ffreestanding and links against
+ * nothing at all. It can be dropped into any exclave and run on any Linux
+ * of the same architecture, whatever libc the host has. Everything it
+ * needs from the OS is a raw syscall defined here.
  */
 #pragma once
 #include <stddef.h>
@@ -18,22 +18,28 @@ typedef unsigned int mode_t;
 /* ---------- architecture: syscall instruction + numbers ---------- */
 /* The syscall page (DESIGN.md 7.4.2): one page at a fixed address holding the syscall instruction and a return.
  * Every syscall the launcher makes goes through it, and the filter allows a syscall by that instruction address alone.
- * The address is the same in every process, so one filter serves the whole tree. The page is mapped by page_init()
- * before anything else runs; only the bootstrap and the filter probe (7.4.2) use a raw instruction, and the signal
- * restorer lies in the page. It lies high in the low 2 GB, above program images, which every linker starts low and
- * grows upward (Go's on aarch64 from 0x10000, 13 item 24), and below 0x7fff8000, where ASan's shadow begins on
- * x86-64; 64K-aligned for kernels with 64K pages. */
+ * The address is the same in every process, so one filter serves the whole tree.
+ *
+ * page_init() maps the page before anything else runs. Only the bootstrap and the filter probe (7.4.2) use a raw
+ * instruction, and the signal restorer lies in the page.
+ *
+ * The page lies high in the low 2 GB. It is above program images, which every linker starts low and grows upward
+ * (Go's on aarch64 from 0x10000, 13 item 24). It is below 0x7fff8000, where ASan's shadow begins on x86-64. It is
+ * 64K-aligned for kernels with 64K pages. */
 #define SC_PAGE 0x7fe00000UL
-/* The page's layout (7.4.2): at 0 the launcher's syscall and a return; at 16 the judge slot, the same two
- * instructions, from which the handler re-issues a trapped call for the kernel to judge by the program's own filters,
- * and which the filter answers rather than allows; at 32 the signal restorer, rt_sigreturn, jumped
- * to and never called, since the kernel reads the frame from the stack; at 48 the handler-call slot, 32 bytes, from
- * which a trampoline calls a program's handler with its return address at the restorer's own two instructions, whose
- * rt_sigreturn the filter answers with an error from that one address, SC_HCALL_RET, before a jump back into the
- * trampoline (7.5.7); at 80 the re-issue slot, 32 bytes, through which the handler makes the program's call: it makes
- * none when the trap's record says a program's handler redirected the program, and stores the answer in the record
- * (7.5.7). A call's instruction pointer, the address after its syscall instruction, lies in its slot on both
- * architectures. The filter names SC_HCALL_RET, so the handler-call slot's layout is fixed for the filter version. */
+/* The page's layout (7.4.2):
+ * - 0: the launcher's syscall and a return.
+ * - 16: the judge slot, the same two instructions. From it the handler re-issues a trapped call for the kernel to
+ *   judge by the program's own filters. The filter answers a call from it rather than allows it.
+ * - 32: the signal restorer, rt_sigreturn, jumped to and never called, since the kernel reads the frame from the stack.
+ * - 48: the handler-call slot, 32 bytes. From it a trampoline calls a program's handler, with its return address at the
+ *   restorer's own two instructions. The filter answers their rt_sigreturn with an error from that one address,
+ *   SC_HCALL_RET, before a jump back into the trampoline (7.5.7).
+ * - 80: the re-issue slot, 32 bytes, through which the handler makes the program's call. It makes none when the trap's
+ *   record says a program's handler redirected the program, and it stores the answer in the record (7.5.7).
+ *
+ * A call's instruction pointer, the address after its syscall instruction, lies in its slot on both architectures.
+ * The filter names SC_HCALL_RET, so the handler-call slot's layout is fixed for the filter version. */
 #define SC_JUDGE (SC_PAGE + 16)
 #define SC_RESTORER (SC_PAGE + 32)
 #define SC_HCALL (SC_PAGE + 48)
@@ -112,8 +118,8 @@ static inline long __sc6_reissue(long n, long a, long b, long c, long d, long e,
     return ret;
 }
 #endif
-/* the syscall numbers, laid out as a table, which test/syscalls.py checks against the kernel's, every one, this
- * architecture's and the other's */
+/* the syscall numbers, laid out as a table, which test/syscalls.py checks against the kernel's: every one, for this
+ * architecture and the other */
 /* clang-format off */
 enum {
     NR_read = 0, NR_write = 1, NR_close = 3, NR_fstat = 5,
@@ -152,9 +158,10 @@ enum {
 #define ARCH_NAME "x86_64"
 #define ARCH_ISA_DEFAULT "x86-64"
 #define TASK_SIZE 0x7ffffffff000UL /* the kernel's bound on a segment (load_elf_binary) */
-/* where the kernel lays a new image out (7.3), from the end of the stack it gave: the stack's end without
- * randomization (STACK_TOP), the base of a program that names a loader (ELF_ET_DYN_BASE, two thirds of the address
- * space) and the width of the random offset added to it (arch_mmap_rnd, 28 bits of pages by default) */
+/* where the kernel lays a new image out (7.3), from the end of the stack it gave:
+ * - the stack's end without randomization (STACK_TOP);
+ * - the base of a program that names a loader (ELF_ET_DYN_BASE, two thirds of the address space);
+ * - the width of the random offset added to it (arch_mmap_rnd, 28 bits of pages by default). */
 #define STACK_TOP(end) 0x7ffffffff000UL
 #define ET_DYN_BASE(end) 0x555555554000UL
 #define MMAP_RND_SPAN (1UL << 40)
@@ -164,8 +171,9 @@ enum {
 #define O_DIRECTORY 0200000
 #define O_NOFOLLOW 0400000
 #elif defined(__aarch64__)
-/* svc #0 with the number in x8 and the arguments in x0 to x5; the result in x0. Through the page: a branch with
- * link to the page, whose svc executes with the program counter inside it, which is what the filter checks. */
+/* svc #0 takes the number in x8 and the arguments in x0 to x5, and leaves the result in x0. A call through the page
+ * is a branch with link to the page, whose svc executes with the program counter inside it. That is what the filter
+ * checks. */
 #ifndef __ANALYZER__
 static inline long __sc6(long n, long a, long b, long c, long d, long e, long f)
 {
@@ -231,7 +239,7 @@ static inline long __sc6_reissue(long n, long a, long b, long c, long d, long e,
 }
 #endif
 /* clang-format off */
-enum {   /* asm-generic/unistd.h: the *at forms only; the legacy forms are absent */
+enum {   /* asm-generic/unistd.h: the *at forms only, the legacy forms absent */
     NR_read = 63, NR_write = 64, NR_close = 57, NR_fstat = 80,
     NR_mmap = 222, NR_munmap = 215, NR_ioctl = 29, NR_pread64 = 67,
     NR_getpid = 172, NR_execve = 221,
@@ -267,10 +275,11 @@ enum {   /* asm-generic/unistd.h: the *at forms only; the legacy forms are absen
 /* clang-format on */
 #define ARCH_NAME "aarch64"
 #define ARCH_ISA_DEFAULT "aarch64"
-#define TASK_SIZE (1UL << 52) /* the widest arm64 address space; a tighter kernel refuses the mapping itself */
-/* where the kernel lays a new image out (7.3), as on x86-64. The address space is the kernel's choice, 39 to 48 bits
- * (DEFAULT_MAP_WINDOW_64), and the stack ends at its top, less a random distance under half of it: the power of two
- * the stack's end rounds up to. The random offset is 18 bits of 4 KB pages by default, 1 GB at every page size */
+#define TASK_SIZE (1UL << 52) /* the widest arm64 address space. A tighter kernel refuses the mapping itself. */
+/* Where the kernel lays a new image out (7.3), as on x86-64. The address space is the kernel's choice, 39 to 48 bits
+ * (DEFAULT_MAP_WINDOW_64). The stack ends at its top, less a random distance under half of it, so the top is the power
+ * of two the stack's end rounds up to. The random offset is 18 bits of 4 KB pages by default, 1 GB at every page
+ * size. */
 #define STACK_TOP(end) (1UL << (64 - __builtin_clzl((end) - 1)))
 #define ET_DYN_BASE(end) (2 * STACK_TOP(end) / 3)
 #define MMAP_RND_SPAN (1UL << 30)
@@ -286,7 +295,7 @@ enum {   /* asm-generic/unistd.h: the *at forms only; the legacy forms are absen
 /* MAGIC marks the filter probe (uname with MAGIC as its argument, 7.4.2); nothing else. */
 #define MAGIC 0xC0DEC0DE5CA1AB1EUL
 /* The static analyser cannot see what a syscall's assembly writes through its arguments, and would report every
- * buffer a syscall fills as uninitialised: to it, a syscall is a call to a function it cannot see. */
+ * buffer a syscall fills as uninitialised. To it, a syscall is a call to a function it cannot see. */
 #ifdef __clang_analyzer__
 long __sc6_opaque(long n, long a, long b, long c, long d, long e, long f);
 #define __sc6 __sc6_opaque
@@ -432,9 +441,10 @@ long __sc6_judge_opaque(long n, long a, long b, long c, long d, long e, long f);
 #define SECCOMP_RET_LOG 0x7ffc0000U
 #define SECCOMP_RET_ACTION_FULL 0xffff0000U
 #define BPF_MAXINSNS 4096
-/* 7.4.2: the judge's answers, errnos a program's filter is not let give (one of 4095 or below, which the kernel
- * returns unclamped): MARK_NONE, the launcher filter's to a call from the judge slot, and MARK_PRESENT, a program
- * filter's prologue's to the probe from it */
+/* 7.4.2: the judge's answers. Each is an errno a program's filter is not let give, of 4095 or below, which the kernel
+ * returns unclamped:
+ * - MARK_NONE, the launcher filter's answer to a call from the judge slot;
+ * - MARK_PRESENT, a program filter's prologue's answer to the probe from it. */
 #define MARK_NONE 4094
 #define MARK_PRESENT 4093
 /* the filter's answer to an rt_sigreturn from the handler-call slot, so that a program's handler returns into the
@@ -455,11 +465,11 @@ long __sc6_judge_opaque(long n, long a, long b, long c, long d, long e, long f);
 #define MAP_FIXED 0x10
 #define MAP_ANONYMOUS 0x20
 #define MAP_NORESERVE 0x4000
-#define MADV_WIPEONFORK 18 /* 4.14+: the range reads as zero in a fork child; a vfork child shares it */
+#define MADV_WIPEONFORK 18 /* 4.14+: the range reads as zero in a fork child, and a vfork child shares it */
 #define MAP_FIXED_NOREPLACE 0x100000
 #define MREMAP_MAYMOVE 1
 #define MREMAP_FIXED 2
-#define MREMAP_DONTUNMAP 4 /* 5.7; of a mapping that is not anonymous, 5.13 */
+#define MREMAP_DONTUNMAP 4 /* 5.7, and 5.13 for a mapping that is not anonymous */
 
 /* the ptrace request the filter traps (7.4.2): a vfork child's is deferred to its exec (7.4.5) */
 #define PTRACE_TRACEME 0
@@ -484,17 +494,18 @@ long __sc6_judge_opaque(long n, long a, long b, long c, long d, long e, long f);
 #define AT_HWCAP 16
 
 /* ---------- the signal frame (rt_sigframe), by architecture ----------
- * x86-64: uc_mcontext.gregs at +40 from the ucontext, uc_sigmask at +296; verified against a real frame. The names
- * index the argument registers of the syscall convention and the result register.
+ * x86-64: uc_mcontext.gregs is at +40 from the ucontext and uc_sigmask at +296, verified against a real frame. The
+ * names index the argument registers of the syscall convention and the result register.
+ *
  * aarch64: the ucontext is uc_flags, uc_link, uc_stack (24), uc_sigmask (8) at +40, 120 unused bytes, then
  * struct sigcontext at +176: fault_address, regs[31] from +184, sp, pc, pstate. The arguments are x0 to x5, the
- * number x8, the result x0, which is also the first argument: the handler copies the arguments before it writes. */
+ * number x8 and the result x0. x0 is also the first argument, so the handler copies the arguments before it writes. */
 #if defined(__x86_64__)
 #define UC_GREGS_OFF 40
 #define UC_SIGMASK_OFF 296
-/* the XSAVE area the kernel saved, which uc_mcontext.fpregs at +224 points to: the software bytes at +464 begin with
- * FP_XSTATE_MAGIC1 and hold the frame's features at +472, and the XSAVE header at +512 those in use; a component is at
- * the offset cpuid leaf 0xd gives it, in the standard format a signal frame always uses */
+/* The XSAVE area the kernel saved, which uc_mcontext.fpregs at +224 points to. The software bytes at +464 begin with
+ * FP_XSTATE_MAGIC1 and hold the frame's features at +472. The XSAVE header at +512 holds those in use. A component is
+ * at the offset cpuid leaf 0xd gives it, in the standard format a signal frame always uses. */
 #define UC_FPREGS_OFF 224
 #define FP_XSTATE_MAGIC1 0x46505853U
 #define XFEATURE_PKRU 9
@@ -768,8 +779,8 @@ static inline int xmemcmp(const void *a, const void *b, size_t n)
     return 0;
 }
 
-/* gcc may emit calls to these even in freestanding mode; a unit test built for the host includes libc's string.h
- * beside this, which declares them too */
+/* gcc may emit calls to these even in freestanding mode. A unit test built for the host includes libc's string.h
+ * beside this, which declares them too. */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wredundant-decls"
 void *memcpy(void *d, const void *s, size_t n);
@@ -802,8 +813,8 @@ static inline struct cpuid cpuid(unsigned leaf, unsigned sub)
     __asm__ volatile("cpuid" : "=a"(r.a), "=b"(r.b), "=c"(r.c), "=d"(r.d) : "a"(leaf), "c"(sub));
     return r;
 }
-/* PKRU, two bits a key, access and write disabled, which the kernel checks a thread's access to memory against, its
- * own copies included; rdpkru and wrpkru spelt as bytes, for assemblers without them */
+/* PKRU: two bits a key, access and write disabled, which the kernel checks a thread's access to memory against, its
+ * own copies included. rdpkru and wrpkru are spelt as bytes, for assemblers without them. */
 static inline unsigned rdpkru(void)
 {
     unsigned v;

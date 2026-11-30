@@ -1,14 +1,18 @@
 /* launcher.c — entry point (DESIGN.md 7.2, 7.4.5, 7.6).
  *
- * The launcher is an ET_DYN object with no interpreter: it relocates itself, finds its exclave from its own path, reads
- * the manifest, decides whether it is at the border (no filter inherited) and prepares the environment accordingly,
- * installs the handler and, at the border, the filter, then loads the program it
- * stands for: the original of the wrapper it was run as, or the EXCLAVE_EXEC target when re-exec'd in loader mode, by
- * a handler or by its own positional entry.
+ * The launcher is an ET_DYN object with no interpreter. It:
+ * - relocates itself;
+ * - finds its exclave from its own path and reads the manifest;
+ * - decides whether it is at the border, with no filter inherited, and prepares the environment to match;
+ * - installs the handler and, at the border alone, the filter;
+ * - loads the program it stands for.
+ *
+ * That program is the original of the wrapper the launcher was run as. In loader mode it is the EXCLAVE_EXEC target,
+ * when a handler or the launcher's own positional entry re-exec'd it.
  */
 #include "common.h"
 
-/* The exclave's run-time state (7.2), which the start fills: at a page's start, so that what a start writes of it is
+/* The exclave's run-time state (7.2), which the start fills. It starts a page, so that what a start writes of it is
  * one page (common.h). */
 struct exclave C __attribute__((aligned(4096)));
 
@@ -22,22 +26,23 @@ __asm__(".text\n.globl _start\n.type _start,@function\n_start:\n"
 __asm__(".text\n.globl _start\n.type _start,%function\n_start:\n"
         " mov x0, sp\n bl start_c\n brk #0\n");
 #endif
-/* 7, 7.4.5: the note by which a launcher recognises another in a file; its word is FILTER_VERSION, for a person to
- * read (readelf -n): a launcher learns another's version from the filter it finds, not from a file (7.4.2) */
+/* 7, 7.4.5: the note by which a launcher recognises another in a file. Its word is FILTER_VERSION, for a person to
+ * read with readelf -n. A launcher learns another's version from the filter it finds, not from a file (7.4.2). */
 /* clang-format off */
 __asm__(".section .note.exclave,\"a\"\n .balign 4\n"
         " .long " ASM_STR(NOTE_NAME_SIZE) "\n .long 4\n .long 1\n .asciz \"" NOTE_NAME "\"\n .balign 4\n"
         " .long " ASM_STR(FILTER_VERSION) "\n .text\n");
 /* clang-format on */
 
-/* the launcher is the part of exclave every exclave holds, so it carries the licence's text, which the MIT licence asks
- * to go with every copy; not loaded, and kept by the strip (scripts/build). readelf -p .exclave.license shows it */
+/* Every exclave holds the launcher, so the launcher carries the licence's text, which the MIT licence asks to go with
+ * every copy. The section is not loaded, and the strip keeps it (scripts/build). readelf -p .exclave.license shows
+ * it. */
 __asm__(".pushsection .exclave.license,\"\",@progbits\n"
         " .incbin \"LICENSE\"\n"
         " .byte 0\n"
         ".popsection\n");
-/* the build the launcher is from (7): the project's version and the commit, as `exclave version` prints it;
- * scripts/build defines it, and readelf -p .exclave.version shows it */
+/* The build the launcher is from (7): the project's version and the commit, as `exclave version` prints it.
+ * scripts/build defines it, and readelf -p .exclave.version shows it. */
 #ifndef EXCLAVE_VERSION
 #define EXCLAVE_VERSION "unversioned" /* a compile outside scripts/build, as scripts/check makes */
 #endif
@@ -45,18 +50,21 @@ __asm__(".pushsection .exclave.version,\"\",@progbits\n"
         " .asciz \"exclave " EXCLAVE_VERSION "\"\n"
         ".popsection\n");
 
-/* before the page and the version check: a message and an exit, raw, as nothing else is allowed yet */
+/* Before the page and the version check: a message and an exit by raw syscalls, as nothing else is allowed yet. */
 static __attribute__((noreturn)) void raw_fatal(const char *msg, long len)
 {
     __sc6_raw(NR_write, 2, (long)msg, len, 0, 0, 0);
     for (;;) __sc6_raw(NR_exit_group, 127, 0, 0, 0, 0, 0);
 }
 
-/* 7.4.2: the syscall page's bytes, a block of the launcher's own text that holds nothing else, as large and as aligned
- * as the architecture's largest page, so that the kernel's page at its start is the block's alone whatever the
- * kernel's page size. page_init moves that page to SC_PAGE: memory the kernel mapped from the launcher's file and that
- * was never writable, which a policy against memory made executable has nothing to refuse (PR_SET_MDWE, SELinux's
- * execmem). The slots lie at the offsets sys.h names, zeros between them, each spelled as its bytes, since an unwinder
+/* 7.4.2: the syscall page's bytes. They are a block of the launcher's own text that holds nothing else, as large and
+ * as aligned as the architecture's largest page. The kernel's page at its start is then the block's alone, whatever the
+ * kernel's page size.
+ *
+ * page_init moves that page to SC_PAGE. The kernel mapped it from the launcher's file and it was never writable, so a
+ * policy against memory made executable has nothing to refuse (PR_SET_MDWE, SELinux's execmem).
+ *
+ * The slots lie at the offsets sys.h names, with zeros between them. Each is spelled as its bytes, since an unwinder
  * knows the restorer's. */
 _Static_assert(SC_JUDGE - SC_PAGE == 16 && SC_RESTORER - SC_PAGE == 32 && SC_HCALL - SC_PAGE == 48 &&
                    SC_HCALL_RET - SC_PAGE == 60 && SC_REISSUE - SC_PAGE == 80,
@@ -75,9 +83,11 @@ __asm__(".pushsection .exclave.page,\"ax\",@progbits\n"
         /* the restorer (sys.h): mov $15, %eax; syscall */
         " .org exclave_page + 32, 0\n"
         " .byte 0xb8, 15, 0, 0, 0, 0x0f, 0x05\n"
-        /* the handler-call slot (7.5.7): call *%r11; mov $15, %rax; syscall, the restorer's bytes an unwinder knows,
-         * whose rt_sigreturn the filter refuses from SC_HCALL_RET; jmp *TRAMP_PRESENTED(%rsp), the trampoline's
-         * re-entry, kept in its block above the presented frame */
+        /* the handler-call slot (7.5.7):
+         * - call *%r11;
+         * - mov $15, %rax; syscall: the restorer's bytes an unwinder knows, whose rt_sigreturn the filter refuses
+         *   from SC_HCALL_RET;
+         * - jmp *TRAMP_PRESENTED(%rsp): the trampoline's re-entry, kept in its block above the presented frame. */
         " .org exclave_page + 48, 0\n"
         " .byte 0x41, 0xff, 0xd3, 0x48, 0xc7, 0xc0, 0x0f, 0, 0, 0, 0x0f, 0x05, 0xff, 0xa4, 0x24\n"
         " .long " ASM_STR(TRAMP_PRESENTED) "\n"
@@ -105,9 +115,12 @@ __asm__(".pushsection .exclave.page,\"ax\",@progbits\n"
         /* the restorer (sys.h): mov x8, #139; svc #0 */
         " .org exclave_page + 32, 0\n"
         " .inst 0xd2801168, 0xd4000001\n"
-        /* the handler-call slot (7.5.7): blr x16; mov x8, #139; svc #0, the restorer's words an unwinder knows, whose
-         * rt_sigreturn the filter refuses from SC_HCALL_RET; ldr x16, [sp, #TRAMP_PRESENTED + 8]; br x16, the
-         * trampoline's re-entry, kept in its block above the presented frame */
+        /* the handler-call slot (7.5.7):
+         * - blr x16;
+         * - mov x8, #139; svc #0: the restorer's words an unwinder knows, whose rt_sigreturn the filter refuses from
+         *   SC_HCALL_RET;
+         * - ldr x16, [sp, #TRAMP_PRESENTED + 8]; br x16: the trampoline's re-entry, kept in its block above the
+         *   presented frame. */
         " .org exclave_page + 48, 0\n"
         " .inst 0xd63f0200, 0xd2801168, 0xd4000001\n"
         " .inst 0xf94003f0 | (((" ASM_STR(TRAMP_PRESENTED) " + 8) / 8) << 10), 0xd61f0200\n"
@@ -126,9 +139,9 @@ __asm__(".pushsection .exclave.page,\"ax\",@progbits\n"
 /* clang-format on */
 extern const char exclave_page[] __attribute__((visibility("hidden")));
 
-/* 7.4.2: put the syscall page in place. Raw syscalls only: nothing else may run before this. The address is held
- * first, by a mapping of no access, so that one already there is found, which a move would replace; then the page of
- * the launcher's text that holds the slots is moved over it. */
+/* 7.4.2: puts the syscall page in place, by raw syscalls alone, since nothing else may run before this. A mapping of
+ * no access first holds the address, so that a mapping already there is found rather than replaced by the move. Then
+ * the page of the launcher's text that holds the slots moves over it. */
 static void page_init(void)
 {
     long m =
@@ -140,10 +153,10 @@ static void page_init(void)
         if (m == -EEXIST) raw_fatal(busy, sizeof busy - 1);
         raw_fatal(msg, sizeof msg - 1);
     }
-    /* one page of the kernel's, whatever its size: the kernel rounds both lengths up to it. The launcher's text stays
-     * one range of addresses no other mapping enters, so that an instruction pointer in it is the launcher's
-     * (handler.c, tramp.c): the kernel leaves the page mapped where it was as well, or, where it cannot (EINVAL
-     * before 5.13 for a file's mapping), the place the page left is held by a mapping of no access */
+    /* One page of the kernel's, whatever its size, since the kernel rounds both lengths up to it. The launcher's text
+     * stays one range of addresses that no other mapping enters, so that an instruction pointer in it is the
+     * launcher's (handler.c, tramp.c). The kernel leaves the page mapped where it was as well. Where it cannot (EINVAL
+     * before 5.13 for a file's mapping), a mapping of no access holds the place the page left. */
     m = __sc6_raw(NR_mremap, (long)exclave_page, 4096, 4096, MREMAP_MAYMOVE | MREMAP_FIXED | MREMAP_DONTUNMAP,
                   (long)SC_PAGE, 0);
     if (m == -EINVAL) {
@@ -182,8 +195,8 @@ static void reloc_self(void)
     }
 }
 
-/* the value of the last variable named name: a launcher's own variables come after the program's (exec_env), so the
- * last of a name is the one a launcher set, where a copy the handler could not read to drop stayed before it */
+/* The value of the last variable named name. A launcher's own variables come after the program's (exec_env), so the
+ * last of a name is the one a launcher set. A copy the handler could not read to drop stays before it. */
 static const char *find_env(char **envp, const char *name)
 {
     size_t l = xstrlen(name);
@@ -193,20 +206,22 @@ static const char *find_env(char **envp, const char *name)
     return v;
 }
 
-/* 6.2: at the border the host's environment passes through minus the variables that would rebind the loader, the libc,
- * the compiler or Python's own library to the host; minus three that name what the exclave decides for itself, the
- * search path, the locale and the shell, set to the same values in every exclave on every host, what a reproducible
- * build fixes by hand; and minus TZ, since a zone name in it selects data under /usr/share/zoneinfo that the exclave
- * may lack, where the host's /etc/localtime, an identity file (8.4), is read by any libc with TZ unset. What an exclave
- * wants on PATH lives in its own /usr/local/bin, and an exclave that wants another locale ships the data and a wrapper
- * script. */
-/* which of the launcher's own variables a string of the environment is (internal_var), 0 for none */
+/* Which of the launcher's own variables a string of the environment is (internal_var), or 0 for none. */
 static int own_var(const char *e)
 {
     long n = 0;
     while (n < VAR_HEAD && e[n]) n++;
     return internal_var(e, n);
 }
+/* 6.2: at the border the host's environment passes through, minus:
+ * - the variables that would rebind the loader, the libc, the compiler or Python's own library to the host;
+ * - three that name what the exclave decides for itself: the search path, the locale and the shell. They take the same
+ *   values in every exclave on every host, as a reproducible build fixes them by hand;
+ * - TZ, since a zone name in it selects data under /usr/share/zoneinfo that the exclave may lack. With TZ unset, any
+ *   libc reads the host's /etc/localtime, an identity file (8.4).
+ *
+ * What an exclave wants on PATH lives in its own /usr/local/bin. An exclave that wants another locale ships the data
+ * and a wrapper script. */
 static int env_denied(const char *e)
 {
     /* clang-format off */
@@ -223,15 +238,16 @@ static int env_denied(const char *e)
     }
     return 0;
 }
-/* an array of n pointers, mapped: as long as the environment or the arguments, which no limit of the arena's bounds */
+/* An array of n pointers, mapped, since it is as long as the environment or the arguments, which the arena's limits
+ * do not bound. */
 static char **pointers(long n)
 {
     long m = sys_mmap(0, VEC_BYTES(n), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (map_failed(m)) die("out of memory", 0, ENOMEM);
     return (char **)m;
 }
-/* The program's environment: inside, the kernel's vector closed up in place over the launcher's own variables, which
- * takes no memory; at the border, where the fixed variables are added, a vector of its own. */
+/* The program's environment. Inside, it is the kernel's vector closed up in place over the launcher's own variables,
+ * which takes no memory. At the border, where the fixed variables are added, it is a vector of its own. */
 static char **env_prepare(char **envp, int boundary)
 {
     static const char *const fixed[] = {"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "SHELL=/bin/sh", 0};
@@ -250,10 +266,10 @@ static char **env_prepare(char **envp, int boundary)
     return out;
 }
 
-/* a program at its descriptor limit may still exec, since the kernel's exec needs no descriptor (7.4.5): the launcher's
- * own opens, the manifest, the tree's top level, the program and its loader, borrow under the hard limit, the soft one
- * raised to it since the lowest free number may lie anywhere above a limit the program lowered below its open
- * descriptors, and given back in loader_run before the program runs. C.rlim holds the program's limits */
+/* A program at its descriptor limit may still exec, since the kernel's exec needs no descriptor (7.4.5). The launcher's
+ * own opens (the manifest, the tree's top level, the program and its loader) borrow under the hard limit. The soft
+ * limit is raised to the hard one, since the lowest free number may lie anywhere above a limit the program lowered
+ * below its open descriptors. loader_run gives it back before the program runs. C.rlim holds the program's limits. */
 static void borrow(void)
 {
     if (C.rlim[0] < 16 && C.rlim[0] < C.rlim[1]) {
@@ -261,8 +277,8 @@ static void borrow(void)
         C.borrowed = sys_prlimit(RLIMIT_NOFILE, more, 0) == 0;
     }
 }
-/* the descriptor room borrowed at startup, given back before the launcher execs another launcher, which borrows for
- * itself */
+/* Gives back the descriptor room borrowed at startup, before the launcher execs another launcher, which borrows for
+ * itself. */
 static void unborrow(void)
 {
     if (C.borrowed) {
@@ -271,13 +287,16 @@ static void unborrow(void)
     }
 }
 
-/* 7.6: a process a handler's exec has left newly traced, by a vfork child's deferred PTRACE_TRACEME, as a debugger
- * starts its program, execs the file the kernel ran, by its real path, once more with the same arguments and the
- * marker's value 2, which that launcher takes for the second exec and gdb's script reads. A debugger counts the
- * execs its start expects, the shell's and the program's, and takes the program's image for the file it was given; it
- * reads /proc/<pid>/exe only at an exec past that count, where it reads the launcher (7.6), loads its symbols and the
- * script it carries. Nothing when no tracer remains, a request the kernel refused or a tracer gone since; an exec that
- * fails runs the program without the second. */
+/* 7.6: a debugger starts its program by a vfork child's deferred PTRACE_TRACEME, so a handler's exec leaves the
+ * process newly traced. Such a process execs the file the kernel ran once more, by its real path, with the same
+ * arguments and the marker's value 2. That launcher takes the value for the second exec, and gdb's script reads it.
+ *
+ * A debugger counts the execs its start expects, the shell's and the program's, and takes the program's image for the
+ * file it was given. It reads /proc/<pid>/exe only at an exec past that count. There it reads the launcher (7.6) and
+ * loads its symbols and the script it carries.
+ *
+ * Nothing happens when no tracer remains: a request the kernel refused, or a tracer gone since. An exec that fails
+ * runs the program without the second. */
 static void retrace(const char *exe, char **argv, char **envp)
 {
     if (!tracer_of("/proc/self/status")) return;
@@ -290,12 +309,12 @@ static void retrace(const char *exe, char **argv, char **envp)
     int had = C.borrowed;
     unborrow();
     sys_execve(exe, argv, env);
-    /* the exec failed: the room borrowed again for the launcher's own opens, the vector given back */
+    /* the exec failed: borrow the room again for the launcher's own opens, and give the vector back */
     if (had) borrow();
     sys_munmap(env, VEC_BYTES(k + 1));
 }
 
-/* a path kept for the life of the process, in the arena: s, cut as a PATH_MAX buffer would cut it */
+/* A path kept in the arena for the life of the process: s, cut as a PATH_MAX buffer would cut it. */
 static char *keep_path(const char *s)
 {
     size_t l = xstrlen(s);
@@ -303,7 +322,7 @@ static char *keep_path(const char *s)
 }
 
 /* Finds the exclave above the launcher's own path and returns its manifest, open, or the error of its open. S->cur is
- * the directory in hand and S->tmp a name in it */
+ * the directory in hand and S->tmp a name in it. */
 static long find_exclave(struct scratch *S, const char *exe)
 {
     char *d = S->cur, *p = S->tmp;
@@ -318,8 +337,8 @@ static long find_exclave(struct scratch *S, const char *exe)
         *s = 0;
         scpy(p, d, PATH_MAX);
         scat(p, "/.exclave/manifest", PATH_MAX);
-        /* opened where it is found, for read_manifest; one that fails to open for another reason than its absence
-         * is still found, and read_manifest says why it cannot be read */
+        /* Opened where it is found, for read_manifest. A manifest that fails to open for a reason other than its
+         * absence is still found, and read_manifest says why it cannot be read. */
         manifest_fd = sys_open(p, O_RDONLY | O_CLOEXEC, 0);
         if (manifest_fd >= 0) break;
         struct kstat st;
@@ -344,7 +363,7 @@ static long find_exclave(struct scratch *S, const char *exe)
     return manifest_fd;
 }
 
-/* a failure to read the manifest, which the message names */
+/* A failure to read the manifest, which the message names. */
 static __attribute__((noreturn)) void manifest_die(struct scratch *S, const char *what, long err)
 {
     scpy(S->tmp, C.dir, PATH_MAX);
@@ -354,8 +373,8 @@ static __attribute__((noreturn)) void manifest_die(struct scratch *S, const char
 static void read_manifest(struct scratch *S, long fd, unsigned long *auxv)
 {
     if (fd < 0) manifest_die(S, "cannot open manifest", fd);
-    /* one that fits a page, as most do, is read whole, with no stat and no mapping (16.4), into the first page of
-     * S->rest; a longer one is mapped. The parser keeps nothing of either: what it keeps is the arena's */
+    /* A manifest that fits a page, as most do, is read whole into the first page of S->rest, with no stat and no
+     * mapping (16.4). A longer one is mapped. The parser keeps nothing of either. What it keeps is the arena's. */
     char *small = S->rest;
     const long page = 4096;
     long n = 0, r = 0;
@@ -382,11 +401,12 @@ static void read_manifest(struct scratch *S, long fd, unsigned long *auxv)
 }
 
 /* 7.2: the launcher run as a program rather than as a wrapper, `.exclave/launcher PROGRAM ARGS...`, takes the program
- * as its first argument and re-execs itself once the way a handler does for a program on the loader path (7.4.5): the
- * target carried in EXCLAVE_EXEC, which is the launcher's own protocol and is removed from the program's environment,
- * and argv shifted, so that the program's argv, cmdline and comm are its own. A relative program path is taken from
- * the working directory as execve would take it. inside: under an inherited filter, where the run's working directory
- * that a handler named is passed on (8.1.4). */
+ * as its first argument. It re-execs itself once, the way a handler does for a program on the loader path (7.4.5):
+ * - the target goes in EXCLAVE_EXEC, the launcher's own protocol, which is removed from the program's environment;
+ * - argv is shifted, so that the program's argv, cmdline and comm are its own.
+ *
+ * A relative program path is taken from the working directory, as execve would take it. inside means under an
+ * inherited filter, where the run's working directory that a handler named is passed on (8.1.4). */
 static __attribute__((noreturn)) void entry_exec(long argc, char **argv, char **envp, int inside)
 {
     if (argc < 2)
@@ -417,8 +437,8 @@ static __attribute__((noreturn)) void entry_exec(long argc, char **argv, char **
         int which = own_var(envp[i]);
         if (!which || (inside && which == IS_CWD)) env[k++] = envp[i];
     }
-    /* after the program's own, as a handler places them (exec_env), so that the kernel lays the program's strings out
-     * contiguously after its arguments */
+    /* After the program's own, as a handler places them (exec_env), so that the kernel lays the program's strings out
+     * contiguously after its arguments. */
     env[k++] = var;
     env[k++] = fn;
     env[k] = 0;
@@ -437,9 +457,9 @@ static void must_exec(const char *v, char *real)
     if (e < 0) die_status(e == -ENOENT ? 127 : 126, "cannot execute", v, e);
 }
 
-/* 7.4.5 for a target that arrived by EXCLAVE_EXEC, the positional entry's or a handler's: the checks exec_target makes
- * before loading anything, so that the entry refuses what an exec inside refuses: the target is resolved as an exec
- * resolves it and checked (must_exec), and a wrapper is exec'd as itself so that the kernel gives the program its
+/* 7.4.5: the checks exec_target makes before loading anything, for a target that arrived by EXCLAVE_EXEC from the
+ * positional entry or a handler. The entry then refuses what an exec inside refuses. The target is resolved as an exec
+ * resolves it and checked (must_exec). A wrapper is exec'd as itself, so that the kernel gives the program its
  * identity. */
 static void loader_mode_check(struct scratch *S, char **argv, char **env2)
 {
@@ -448,10 +468,10 @@ static void loader_mode_check(struct scratch *S, char **argv, char **env2)
     if (r < 0) die_status(r == -ENOENT ? 127 : 126, "cannot execute", C.program, r);
     C.program = keep_path(S->v);
     must_exec(C.program, S->real);
-    /* a wrapper: the kernel runs the launcher under the program's name, exec'd by the name the caller spelt, /bin/sh,
-     * so that comm is the kernel's answer for that name, and the kernel follows the last link. It follows it on the
-     * host, though, where an absolute link of the tree leads to the host's file: the spelling is exec'd only when it
-     * reaches this wrapper, and the wrapper by its own path otherwise (13 item 39) */
+    /* A wrapper: the kernel runs the launcher under the program's name. It is exec'd by the name the caller spelt,
+     * such as /bin/sh, so that comm is the kernel's answer for that name, and the kernel follows the last link. The
+     * kernel follows it on the host, though, where an absolute link of the tree leads to the host's file. The
+     * spelling is exec'd only when it reaches this wrapper, and otherwise the wrapper by its own path (13 item 39). */
     if (is_wrapper_real(S->real, S->tmp) && payload_of(S->real, S->tmp)) {
         if (canon(S, S->arg, AT_FDCWD, 0, S->v2) < 0) scpy(S->v2, C.program, PATH_MAX);
         /* canon walks in S->real, so the wrapper's real path is taken again, as must_exec took it */
@@ -462,8 +482,8 @@ static void loader_mode_check(struct scratch *S, char **argv, char **env2)
         if (fd >= 0) sys_close((int)fd);
         if (n < 0 || xstrcmp(S->cur, S->real) != 0) scpy(S->real2, S->real, PATH_MAX);
         unborrow();
-        /* the wrapper's launcher is told the run's working directory, as a handler's exec would tell it (8.1.4);
-         * inside, the vector is the kernel's closed up over EXCLAVE_EXEC at least, so it has the room */
+        /* The wrapper's launcher is told the run's working directory, as a handler's exec would tell it (8.1.4).
+         * Inside, the vector is the kernel's closed up over at least EXCLAVE_EXEC, so it has the room. */
         if (!C.boundary) {
             long k = 0;
             while (env2[k]) k++;
@@ -475,7 +495,7 @@ static void loader_mode_check(struct scratch *S, char **argv, char **env2)
     }
 }
 
-/* joins dir and name into out, PATH_MAX bytes; 0 when it does not fit */
+/* Joins dir and name into out, of PATH_MAX bytes. Answers 0 when they do not fit. */
 static int join_path(char *out, const char *dir, const char *name)
 {
     if (xstrlen(dir) + xstrlen(name) + 2 > PATH_MAX) return 0;
@@ -485,12 +505,13 @@ static int join_path(char *out, const char *dir, const char *name)
     return 1;
 }
 
-/* 13 item 39: the $0 of a wrapped script run from outside, written to out. The spelling the kernel was given,
- * AT_EXECFN, names the file in the host's world; its chain of host links is followed, each name's directory resolved
- * on the host, to the first name that lies in the tree, and that name's virtual path, its last component kept, is $0
- * when it leads to the script, v. A script a link in the tree names, as /usr/bin/psql names postgresql-common's
- * pg_wrapper, which dispatches on its $0, thus gets the link's name, the last component the kernel would give it;
- * otherwise $0 is v. */
+/* 13 item 39: writes to out the $0 of a wrapped script run from outside. The spelling the kernel was given, AT_EXECFN,
+ * names the file in the host's world. Its chain of host links is followed to the first name that lies in the tree,
+ * each name's directory resolved on the host. That name's virtual path, its last component kept, is $0 when it leads
+ * to the script, v. Otherwise $0 is v.
+ *
+ * A script that a link in the tree names thus gets the link's name, the last component the kernel would give it.
+ * /usr/bin/psql, for one, names postgresql-common's pg_wrapper, which dispatches on its $0. */
 static void outside_spelling(struct scratch *S, const char *v, const unsigned long *auxv, char *out)
 {
     scpy(out, v, PATH_MAX);
@@ -540,8 +561,9 @@ static void outside_spelling(struct scratch *S, const char *v, const unsigned lo
     }
 }
 
-/* 7.3, 7.4.5: load the program at virtual path v, a string that lasts; scripts go through their interpreter (kernel
- * convention). The file's real path is resolved where the loader keeps it, and S->tmp holds its wrapper's original */
+/* 7.3, 7.4.5: loads the program at virtual path v, a string that lasts. A script goes through its interpreter, by the
+ * kernel's convention. The file's real path is resolved where the loader keeps it, and S->tmp holds its wrapper's
+ * original. */
 static __attribute__((noreturn)) void run(struct scratch *S, const char *v, const char *given, long argc, char **argv,
                                           char **envp, unsigned long *auxv, int depth)
 {
@@ -567,9 +589,9 @@ static __attribute__((noreturn)) void run(struct scratch *S, const char *v, cons
     long cap = argc + 4;
     char **nargv = pointers(cap);
     char *script = arena_alloc(PATH_MAX);
-    /* the script's path as it was spelt, as the kernel passes it (7.4.5); a wrapped script run from outside the
-     * exclave gets a virtual path instead, since the spelling names the file in the host's world, where "$0.bin"
-     * and $(dirname "$0")/sibling are not (13 item 39) */
+    /* The script's path as it was spelt, as the kernel passes it (7.4.5). A wrapped script run from outside the
+     * exclave gets a virtual path instead. The spelling names the file in the host's world, where "$0.bin" and
+     * $(dirname "$0")/sibling are not (13 item 39). */
     if (depth == 0 && C.boundary && !C.loader_mode) outside_spelling(S, v, auxv, script);
     else scpy(script, given, PATH_MAX);
     long k = shebang_argv(line, n, script, argv, argc, nargv, cap);
@@ -586,10 +608,11 @@ __attribute__((used, noreturn)) static void start_c(unsigned long *sp) /* called
 {
     page_init();
     reloc_self();
-    /* 7.4.2: the probe comes before any syscall an inherited filter could trap. have is the inherited
-     * filter's version, nonzero when exec'd from inside an exclave, by a handler or a program. A filter cannot be
-     * removed, and one of another version traps calls this launcher does not answer or passes ones it would, so
-     * the launcher refuses it by name, before anything else: the two exclaves want one launcher (13 item 45) */
+    /* 7.4.2: the probe comes before any syscall an inherited filter could trap. have is the inherited filter's
+     * version, nonzero when a handler or a program exec'd this launcher from inside an exclave. A filter cannot be
+     * removed. One of another version traps calls this launcher does not answer, or lets through calls it would
+     * trap. The launcher refuses it by name, before anything else, since the two exclaves want one launcher
+     * (13 item 45). */
     int have = filter_probe();
     if (have && have != FILTER_VERSION) {
         static const char older[] =
@@ -601,8 +624,9 @@ __attribute__((used, noreturn)) static void start_c(unsigned long *sp) /* called
         if (have < FILTER_VERSION) raw_fatal(older, sizeof older - 1);
         raw_fatal(newer, sizeof newer - 1);
     }
-    /* 7.4.2: a program's own filter inherited, made by a launcher's handler: the probe from the judge slot, which its
-     * prologue answers MARK_PRESENT, outranking the launcher filter's answer; every trapped call is then judged */
+    /* 7.4.2: a program's own filter, made by a launcher's handler, may be inherited. Its prologue answers the probe
+     * from the judge slot with MARK_PRESENT, which outranks the launcher filter's answer. Every trapped call is then
+     * judged. */
     if (have && __sc6_judge(NR_uname, (long)MAGIC, 0, 0, 0, 0, 0) == -MARK_PRESENT) program_filters = 1;
     long argc = (long)sp[0];
     char **argv = (char **)(sp + 1);
@@ -622,8 +646,8 @@ __attribute__((used, noreturn)) static void start_c(unsigned long *sp) /* called
     unsigned long m = SIGSYS_BIT;                    /* 7.5.1: SIGSYS must never be blocked */
     sys_rt_sigprocmask(SIG_UNBLOCK, &m, 0, KSIGSET_SIZE);
     if (sys_prlimit(RLIMIT_NOFILE, 0, C.rlim) == 0) borrow();
-    /* the start's buffers are one chunk's, each in the role common.h gives it, held until the jump: the pages the
-     * start touches are then the ones the program's first trapped call would (16.4) */
+    /* The start's buffers are one chunk's, each in the role common.h gives it, and are held until the jump. The pages
+     * the start touches are then the ones the program's first trapped call would touch (16.4). */
     char *lock = start_map(scratch_chunk_bytes());
     if (lock) scratch_spare(lock + C.pagesz);
     struct scratch *S = scratch_get((pid_t)sys_getpid(), (pid_t)sys_gettid(), 0);
@@ -633,10 +657,10 @@ __attribute__((used, noreturn)) static void start_c(unsigned long *sp) /* called
     long n = sys_readlink("/proc/self/exe", exe, PATH_MAX - 1);
     if (n < 0) die("cannot read /proc/self/exe", 0, n);
     exe[n] = 0;
-    /* 7.6: only from inside, where a handler sets it, as the launcher's other variables are read. A process whose
-     * arguments are -c and a command beginning "exec ", the shape of a debugger's shell (gdb's startup-with-shell runs
-     * SHELL -c "exec PROGRAM ARGS"), leaves the second exec to its next, which its handler marks, since the debugger
-     * counts the shell's exec among its start's */
+    /* 7.6: read only from inside, where a handler sets it, as the launcher's other variables are. A debugger's shell
+     * has the arguments -c and a command beginning "exec ": gdb's startup-with-shell runs
+     * SHELL -c "exec PROGRAM ARGS". A process of that shape leaves the second exec to its next exec, which its handler
+     * marks, since the debugger counts the shell's exec among its start's. */
     const char *traced = have ? find_env(envp, VAR_TRACED) : 0;
     if (traced && xstrcmp(traced, TRACED_AGAIN) == 0) {
         if (argc >= 3 && xstrcmp(argv[1], "-c") == 0 && xstarts(argv[2], "exec ")) C.traced_pid = sys_getpid();
@@ -648,14 +672,15 @@ __attribute__((used, noreturn)) static void start_c(unsigned long *sp) /* called
 
     const char *target, *fn, *cm;
     C.descfd = -1;
-    /* a wrapper: the kernel ran the launcher under the program's name. Decided first, so that EXCLAVE_EXEC in anyone's
-     * environment is inert for the whole tree */
+    /* A wrapper: the kernel ran the launcher under the program's name. Decided first, so that EXCLAVE_EXEC in anyone's
+     * environment is inert for the whole tree. */
     if (starts_dir(exe, C.root)) {
         from_real(exe);
         C.program = keep_path(exe);
-        /* the identity the kernel would have given the program (7.6): the name a handler exec'd this wrapper by, as the
-         * kernel spells it, carried in EXCLAVE_EXECFN and EXCLAVE_COMM by that handler, which only a launcher sets;
-         * from the host, the kernel's own AT_EXECFN, a real path, and its last component */
+        /* The identity the kernel would have given the program (7.6). From inside, it is the name a handler exec'd
+         * this wrapper by, as the kernel spells it, which that handler carries in EXCLAVE_EXECFN and EXCLAVE_COMM.
+         * Only a launcher sets them. From the host, it is the kernel's own AT_EXECFN, a real path, and its last
+         * component. */
         fn = have ? find_env(envp, VAR_EXECFN) : 0;
         cm = have ? find_env(envp, VAR_COMM) : 0;
         if (fn) C.execfn = keep_path(fn);
@@ -679,8 +704,8 @@ __attribute__((used, noreturn)) static void start_c(unsigned long *sp) /* called
         cm = find_env(envp, VAR_COMM);
         C.execfn = keep_path(fn ? fn : target);
         scpy(C.comm, cm ? cm : base_name(C.execfn), sizeof C.comm);
-        /* a descriptor with no path (13 item 25): the kernel's identity for the program is the link's text; the dup is
-         * closed once the segments are mapped */
+        /* A descriptor with no path (13 item 25). The kernel's identity for the program is the link's text. The dup
+         * is closed once the segments are mapped. */
         if (xstarts(target, "/proc/self/fd/")) {
             long len = sys_readlink(target, S->tmp, PATH_MAX - 1);
             if (len > 0) {

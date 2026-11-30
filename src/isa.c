@@ -1,4 +1,4 @@
-/* isa.c — the CPU feature check (DESIGN.md 7.7): x86-64 psABI levels by cpuid and XCR0; aarch64 levels by AT_HWCAP. */
+/* isa.c — the CPU feature check (DESIGN.md 7.7): x86-64 psABI levels by cpuid and XCR0, aarch64 levels by AT_HWCAP. */
 #include "common.h"
 
 #if defined(__aarch64__)
@@ -16,7 +16,7 @@ int isa_supported(const char *isa, const unsigned long *auxv)
 }
 #else
 
-/* XCR0, the state components the kernel has enabled; xgetbv faults unless cpuid says OSXSAVE */
+/* XCR0, the state components the kernel has enabled. xgetbv faults unless cpuid says OSXSAVE. */
 static unsigned long xgetbv0(void)
 {
     unsigned lo, hi;

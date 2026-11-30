@@ -1,14 +1,16 @@
 /* tramp.c — the trampolines a program's signal handlers are installed behind (DESIGN.md 7.5.7).
  *
- * Every handler a program installs is recorded in a slot, and the slot's stub is installed in its place. A delivery
- * whose interrupted counter lies outside the launcher jumps straight to the program's handler, the kernel's frame
- * untouched. One that lands during a trapped call gets a frame of the trampoline's own, of the kernel's layout,
- * describing the trap site with the call as it stands, and the handler is called from the page's handler-call slot,
- * so that its return address is the restorer's own instructions and unwinders walk into the program's frames; its
- * return comes back through the filter's refusal of that rt_sigreturn, and what the handler left decides what the
- * program does.
+ * Every handler a program installs is recorded in a slot, and the slot's stub is installed in its place.
  *
- * The code that runs during a delivery lies in the section exclave_tramp and calls nothing outside it: a signal that
+ * A delivery whose interrupted counter lies outside the launcher jumps straight to the program's handler, the kernel's
+ * frame untouched.
+ *
+ * A delivery that lands during a trapped call gets a frame of the trampoline's own, of the kernel's layout, describing
+ * the trap site with the call as it stands. The handler is called from the page's handler-call slot, so that its
+ * return address is the restorer's own instructions and unwinders walk into the program's frames. Its return comes
+ * back through the filter's refusal of that rt_sigreturn, and what the handler left decides what the program does.
+ *
+ * The code that runs during a delivery lies in the section exclave_tramp and calls nothing outside it. A signal that
  * lands there counts as outside the launcher, where the reserved register holds the program's value.
  */
 #include <stdbool.h>
@@ -18,9 +20,10 @@
 struct tramp_slot exclave_slots[TRAMP_SLOTS];
 static unsigned nslots;
 
-/* The stub for the program's handler h with its mask and installed restorer: a slot holding all three is reused;
- * another is claimed by a compare-and-swap bounded at TRAMP_SLOTS, its fields written first and the handler published
- * last, with release order, so that a reader acquiring a handler finds the rest. With none left, h itself. */
+/* The stub for the program's handler h with its mask, its installed restorer and forced. A slot that holds the same
+ * four is reused. Otherwise another is claimed by a compare-and-swap bounded at TRAMP_SLOTS. Its fields are written
+ * first and the handler published last, with release order, so that a reader acquiring a handler finds the rest. With
+ * no slot left, answers h itself. */
 unsigned long tramp_stub_for(unsigned long h, unsigned long mask, unsigned long restorer, unsigned long forced)
 {
     unsigned n = __atomic_load_n(&nslots, __ATOMIC_ACQUIRE);
@@ -46,7 +49,7 @@ long tramp_slot_of(unsigned long h)
     return __atomic_load_n(&exclave_slots[i].h, __ATOMIC_ACQUIRE) ? i : -1;
 }
 
-/* the block above the presented frame; its offsets are the assembly's below and the handler-call slot's */
+/* the block above the presented frame. Its offsets are the assembly's below and the handler-call slot's. */
 struct tramp_block {
     unsigned long magic;     /* 0: TRAMP_MAGIC */
     void *reentry;           /* 8: where the handler-call slot jumps back to */
@@ -86,7 +89,7 @@ _Static_assert(sizeof(struct tramp_slot) == 32, "a slot's size, the assembly's i
 _Static_assert(__builtin_offsetof(struct tramp_slot, restorer) == 16, "the restorer, as the stubs' compare reads it");
 _Static_assert(TRAMP_PRESENTED % 16 == 0 && TRAMP_BLOCK % 16 == 0, "the presented frame keeps the stack's alignment");
 
-/* gcc keeps the name the assembly calls, never a clone's; clang, which only checks this file, has no noclone */
+/* gcc keeps the name the assembly calls, never a clone's. clang, which only checks this file, has no noclone. */
 #ifdef __clang__
 #define TRAMP __attribute__((section("exclave_tramp"), used, noinline))
 #else
@@ -94,9 +97,9 @@ _Static_assert(TRAMP_PRESENTED % 16 == 0 && TRAMP_BLOCK % 16 == 0, "the presente
 #endif
 #define INL static inline __attribute__((always_inline))
 
-/* the frame's parts, by architecture (7.5.2): the ucontext from the frame's base, the siginfo, the general registers
- * the trampoline presents (x86-64: r8 to r15, rdi, rsi, rbp, rbx, rdx, rax, rcx, rsp, rip and eflags; aarch64: x0 to
- * x30, sp, pc and pstate), each run of them contiguous in the frame */
+/* The frame's parts, by architecture (7.5.2): the ucontext from the frame's base, the siginfo, and the general
+ * registers the trampoline presents, each run of them contiguous in the frame. On x86-64 those are r8 to r15, rdi,
+ * rsi, rbp, rbx, rdx, rax, rcx, rsp, rip and eflags. On aarch64 they are x0 to x30, sp, pc and pstate. */
 #if defined(__x86_64__)
 #define UC_OF(base) ((base) + 8)
 #define INFO_OF(uc) ((uc) + 304)
@@ -129,9 +132,9 @@ INL void copy_words(void *dst, const void *src, unsigned long bytes)
     for (unsigned long i = 0; i < bytes / 8; i++) d[i] = s[i];
 }
 INL int seccomp_frame(const char *uc) { return *(const int *)(INFO_OF(uc) + SI_CODE_OFF) == SYS_SECCOMP; }
-/* An invariant of the launcher's own broken: said, and the process ends through the page, where no handler of the
- * program's can catch it, as one for SIGILL or SIGTRAP could catch a trap instruction here, the trampoline's own
- * frames counted as outside the launcher, and loop. */
+/* An invariant of the launcher's own broken. The message is said, and the process ends through the page, where no
+ * handler of the program's can catch it. A handler for SIGILL or SIGTRAP could catch a trap instruction here, since
+ * the trampoline's own frames count as outside the launcher, and loop. */
 INL __attribute__((noreturn)) void broken(void)
 {
     static const char msg[] = "launcher: a signal delivery found the trampoline's state broken\n";
@@ -156,8 +159,9 @@ TRAMP static int resolve(struct tramp_block *b, long *answer)
         b->resume = (char *)g2[REG_ARG2];
         return seccomp_frame(b->resume) ? NOT_MADE : AS_IS;
     }
-    /* the page's return about to return into the restorer: the way out of a trap that a handler landing in the entry
-     * stub ended, the reserved register still the program's; a call of the launcher's own returns into its text */
+    /* The page's return about to return into the restorer: the way out of a trap that a handler landing in the entry
+     * stub ended, with the reserved register still the program's. A call of the launcher's own returns into its
+     * text. */
 #if defined(__x86_64__)
     int ended = pc == SC_PAGE + INSN && *(const unsigned long *)g2[REG_SP] == SC_RESTORER;
 #else
@@ -203,9 +207,9 @@ TRAMP static void presented(struct tramp_block *b, int state, long answer, unsig
 }
 
 #if defined(__aarch64__)
-/* The records after a frame's registers, read with one checked bound, the 4096 bytes of __reserved less a terminator's
- * 16: each at least 16 bytes and 16-aligned. The bytes of the records before the terminator, or before the first
- * that breaks the bound; esr, set, the offset of an esr_context. */
+/* The records after a frame's registers, read with one checked bound: the 4096 bytes of __reserved less a
+ * terminator's 16. Each record is at least 16 bytes and 16-aligned. Answers the bytes of the records before the
+ * terminator, or before the first that breaks the bound. *esr gets the offset of an esr_context, or -1. */
 TRAMP static unsigned long records(const char *res, long *esr)
 {
     unsigned long off = 0;
@@ -265,8 +269,8 @@ TRAMP static void exclave_tramp_after(struct tramp_block *b)
     presented(b, state, answer, e);
     int changed = 0;
     for (int i = 0; i < NREGS; i++) changed |= pr[i] != e[i];
-    /* the mask the handler left, SIGSYS never blocked (7.5.1): the rest of the launcher's handler runs with it, and the
-     * program has it after the trap */
+    /* The mask the handler left, SIGSYS never blocked (7.5.1). The rest of the launcher's handler runs with it, and the
+     * program has it after the trap. */
     unsigned long mask = *(unsigned long *)(puc + UC_SIGMASK_OFF) & ~SIGSYS_BIT;
     *(unsigned long *)(f2 + UC_SIGMASK_OFF) = mask;
     *(unsigned long *)(b->resume + UC_SIGMASK_OFF) = mask;
@@ -301,9 +305,9 @@ TRAMP static void exclave_tramp_after(struct tramp_block *b)
     }
 }
 
-/* The stubs, then the trampoline: outside the launcher a jump to the program's handler with the kernel's registers,
- * elsewhere the presented frame and the handler called from the page (7.5.7). Offsets: the block at TRAMP_PRESENTED
- * above the presented frame, its fields as struct tramp_block. */
+/* The stubs, then the trampoline. Outside the launcher it jumps to the program's handler with the kernel's registers.
+ * Elsewhere it builds the presented frame and calls the handler from the page (7.5.7). Offsets: the block at
+ * TRAMP_PRESENTED above the presented frame, its fields as struct tramp_block. */
 #if defined(__x86_64__)
 __asm__(".section exclave_tramp,\"ax\",@progbits\n"
         ".globl exclave_stubs\n"
@@ -329,8 +333,9 @@ __asm__(".section exclave_tramp,\"ax\",@progbits\n"
         "  je 0f\n"
         "  jmp *(%rax)\n"
         "0:\n"
-        /* a delivery: the frame from the stack pointer, as the kernel lays rt_sigframe out, its restorer's address
-         * then the ucontext, not from rdx, which a handler ending in a sibling call to this stub leaves as it likes */
+        /* A delivery: the frame comes from the stack pointer, as the kernel lays rt_sigframe out, its restorer's
+         * address then the ucontext. It does not come from rdx, which a handler ending in a sibling call to this stub
+         * leaves as it likes. */
         "  lea 8(%rsp), %rdx\n"
         "  mov 168(%rdx), %rax\n" /* the interrupted rip */
         "  lea exclave_stubs(%rip), %rcx\n"

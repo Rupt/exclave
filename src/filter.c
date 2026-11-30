@@ -1,12 +1,12 @@
 /* filter.c — the seccomp filter (DESIGN.md 7.4.2).
  *
- * One classic-BPF program, installed at the border and inherited
- * by every descendant. The launcher's own syscalls are recognised by their
- * instruction address: all of them are issued from the syscall page, which
+ * One classic-BPF program, installed at the border and inherited by every
+ * descendant. The launcher's own syscalls are recognised by their
+ * instruction address. All of them are issued from the syscall page, which
  * every launcher maps at the same fixed address, so the filter stays valid
  * across execve and under any filter a program stacks on top. A register
  * marker would leak into any signal handler that interrupts a launcher
- * syscall; an address cannot.
+ * syscall. An address cannot.
  */
 #include "common.h"
 
@@ -16,7 +16,7 @@
 #define JSET_K 0x45      /* BPF_JMP | BPF_JSET | BPF_K: the x32 bit's test */
 #endif
 #define AND_K 0x54      /* BPF_ALU | BPF_AND | BPF_K */
-/* rseq_slice_yield, in 7.0's table; test/syscalls.py reads the running kernel's table and probes it above this */
+/* rseq_slice_yield, in 7.0's table. test/syscalls.py reads the running kernel's table and probes it above this. */
 #define HIGHEST_KNOWN_SYSCALL 471
 #define OFF_NR 0
 #define OFF_ARCH 4
@@ -65,9 +65,8 @@ const int path_syscalls[] = {
 };
 const int n_path_syscalls = sizeof path_syscalls / sizeof path_syscalls[0];
 
-/* descriptor syscalls that could change an exclave file's attributes (8.2), need a read-only answer, or list or
- * stat a directory of the tree, whose .real/ upstream's tree does not have (8.3); the listings are version 7's
- * addition and fstat version 8's */
+/* Descriptor syscalls that could change an exclave file's attributes (8.2) or need a read-only answer. With them,
+ * those that list or stat a directory of the tree, whose .real/ upstream's tree does not have (8.3). */
 static const int fd_syscalls[] = {NR_fchmod,  NR_fchown,     NR_fsetxattr, NR_fremovexattr,
                                   NR_fstatfs, NR_getdents64, NR_getdents,  NR_fstat};
 /* signal-mask syscalls the handler scrubs (7.5.2) */
@@ -77,24 +76,35 @@ static const int enosys_syscalls[] = {
     NR_clone3, NR_io_uring_setup, NR_name_to_handle_at, NR_uselib, NR_open_tree,     NR_move_mount,
     NR_fsopen, NR_fsconfig,       NR_fsmount,           NR_fspick, NR_mount_setattr, NR_open_tree_attr};
 static const int eperm_syscalls[] = {NR_chroot, NR_acct, NR_pivot_root, NR_mount, NR_umount2};
-/* The program has two stages (7.4.2). The first answers by the number alone: a binary tree over the numbers, whose leaf
- * is ALLOW for every number the rule does not single out at or below the ceiling, so that the kernel's action cache
- * (5.11) proves those calls allowed and skips the filter for them, and a kernel without the cache runs a dozen
- * instructions rather than the whole rule. The other leaves join the second stage, the rule in its order: the
- * arguments that can only allow (an ioctl that is not chattr, a query of a signal action, a wait without a mask, a
- * ptrace request other than PTRACE_TRACEME, a prctl that is not seccomp's, the availability query, an ordinary uname)
- * and the probe, then the syscall page, then the refusals, and every other number traps: the path syscalls, the
- * descriptor and mask calls, an install that carries a mask, the chattr requests, PTRACE_TRACEME, and anything above
- * the ceiling. test/filter_test.c checks the program against the rule written out on its own, and that every number
- * the rule does not single out is allowed by number alone. */
+/* The program has two stages (7.4.2).
+ *
+ * The first answers by the number alone. It is a binary tree over the numbers, whose leaf is ALLOW for every number at
+ * or below the ceiling that the rule does not single out. The kernel's action cache (5.11) then proves those calls
+ * allowed and skips the filter for them. A kernel without the cache runs a dozen instructions rather than the whole
+ * rule.
+ *
+ * The other leaves join the second stage, the rule in its order:
+ * - an rt_sigreturn, answered with an error from the handler-call slot's return and otherwise allowed (7.5.7);
+ * - the arguments that can only allow, and the probe. They are an ioctl that is not chattr, a query of a signal
+ *   action, a wait without a mask, a ptrace request other than PTRACE_TRACEME, a prctl that is not seccomp's,
+ *   seccomp's two queries and an ordinary uname;
+ * - the syscall page;
+ * - the refusals.
+ *
+ * Every other number traps: the path syscalls, the descriptor and mask calls, a signal action's install, a wait that
+ * carries a mask, `seccomp(2)` but for its two queries, and `prctl(PR_SET_SECCOMP)`, the chattr requests,
+ * PTRACE_TRACEME, and anything above the ceiling.
+ *
+ * test/filter_test.c checks the program against the rule written out on its own. It also checks that every number the
+ * rule does not single out is allowed by number alone. */
 #define JGE_K 0x35 /* BPF_JMP | BPF_JGE | BPF_K */
 #define JA 0x05 /* BPF_JMP | BPF_JA: a 32-bit offset, where a conditional jump's is 8 bits */
 
-/* an install traps for its trampoline and its mask's scrub, and a query passes to the kernel (7.5.2, 7.5.7); the waits
- * that carry a mask trap for its scrub */
+/* An install traps for its trampoline and its mask's scrub, and a query passes to the kernel (7.5.2, 7.5.7). The waits
+ * that carry a mask trap for its scrub. */
 static const int arg_traps[][2] = {{NR_rt_sigaction, 1}, {NR_ppoll, 3},        {NR_pselect6, 5},
                                    {NR_epoll_pwait, 4},  {NR_epoll_pwait2, 4}, {NR_io_pgetevents, 5}};
-/* ptrace(PTRACE_TRACEME), request 0, traps for a vfork child's deferral (7.4.5); every other request is allowed */
+/* ptrace(PTRACE_TRACEME), request 0, traps for a vfork child's deferral (7.4.5). Every other request is allowed. */
 static const int zero_traps[][2] = {
     {NR_ptrace, 0},
 };
@@ -120,7 +130,8 @@ static int singled(int nr)
     return 0;
 }
 
-/* the first stage's intervals: from lo to the next interval's lo, singled out or not; the last runs past the ceiling */
+/* The first stage's intervals: from lo to the next interval's lo, singled out or not. The last runs past the
+ * ceiling. */
 static struct {
     uint32_t lo;
     int singled;
@@ -180,8 +191,8 @@ static void build(void)
     /* the second stage, the number in A: the arguments that can only allow, and the probe */
     for (int i = 0; i < njumps; i++) prog[jumps[i]].k = (uint32_t)(np - jumps[i] - 1);
     int page[16], npage = 0;
-    /* a program's handler returns into the trampoline: its rt_sigreturn from the handler-call slot, the one instruction
-     * pointer, is answered with an error, and every other is allowed (7.5.7) */
+    /* A program's handler returns into the trampoline. Its rt_sigreturn from the handler-call slot, the one instruction
+     * pointer, is answered with an error, and every other is allowed (7.5.7). */
     emit(JEQ_K, 0, 6, NR_rt_sigreturn);
     emit(LD_ABS, 0, 0, OFF_IP + 4);
     emit(JEQ_K, 0, 3, (uint32_t)(SC_HCALL_RET >> 32));
@@ -220,8 +231,8 @@ static void build(void)
         page[npage++] = np;
         emit(JA, 0, 0, 0);
     }
-    /* a program's own sandbox (7.4.2): prctl(PR_SET_SECCOMP), and seccomp(2) but its two queries, which stay allowed;
-     * the rest trap for the handler to install */
+    /* A program's own sandbox (7.4.2): prctl(PR_SET_SECCOMP), and seccomp(2) but for its two queries, which stay
+     * allowed. The rest trap for the handler to install. */
     emit(JEQ_K, 0, 4, NR_prctl);
     emit(LD_ABS, 0, 0, OFF_ARG(0));
     emit(JEQ_K, 1, 0, PR_SET_SECCOMP);
@@ -243,8 +254,8 @@ static void build(void)
     emit(JEQ_K, 0, 1, (uint32_t)(MAGIC >> 32));
     ret(SECCOMP_RET_ERRNO | PROBE_ERRNO(FILTER_VERSION));
     ret(SECCOMP_RET_ALLOW);
-    /* the launcher's own syscalls: issued from the syscall page; a call from its judge slot is answered MARK_NONE
-     * first, which a program's filter, newer, overrides with its own ERRNO (7.4.2) */
+    /* The launcher's own syscalls, issued from the syscall page. A call from its judge slot is answered MARK_NONE
+     * first, which a program's filter, being newer, overrides with its own ERRNO (7.4.2). */
     for (int i = 0; i < npage; i++) prog[page[i]].k = (uint32_t)(np - page[i] - 1);
     emit(LD_ABS, 0, 0, OFF_IP + 4);
     emit(JEQ_K, 0, 7, (uint32_t)(SC_PAGE >> 32));
@@ -255,8 +266,8 @@ static void build(void)
     emit(AND_K, 0, 0, ~0xfffU);
     emit(JEQ_K, 0, 1, (uint32_t)SC_PAGE);
     ret(SECCOMP_RET_ALLOW);
-    /* the refusals; everything else that reaches here traps, and a syscall newer than this filter knows is answered
-     * ENOSYS by the handler (7.4.2): a future path-taking syscall must not reach the host untranslated */
+    /* The refusals. Everything else that reaches here traps. The handler answers a syscall newer than this filter knows
+     * with ENOSYS (7.4.2), since a future path-taking syscall must not reach the host untranslated. */
     emit(LD_ABS, 0, 0, OFF_NR);
     for (unsigned i = 0; i < sizeof enosys_syscalls / sizeof enosys_syscalls[0]; i++)
         on_nr(enosys_syscalls[i], SECCOMP_RET_ERRNO | ENOSYS);
@@ -265,7 +276,7 @@ static void build(void)
     ret(SECCOMP_RET_TRAP);
 }
 
-/* 0: no filter of ours; otherwise the inherited filter's version */
+/* 0 where no filter of ours is inherited, otherwise the inherited filter's version */
 int filter_probe(void)
 {
     long r = __sc6_raw(NR_uname, (long)MAGIC, 0, 0, 0, 0, 0); /* raw: the page would have it allowed */
@@ -278,10 +289,10 @@ void filter_install(void)
     build();
     struct sock_fprog fp = {(unsigned short)np, prog};
     if (sys_prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0) die("PR_SET_NO_NEW_PRIVS failed", 0, 0);
-    /* SPEC_ALLOW: a filter installed without it switches the process and its descendants to Speculative Store Bypass
-     * Disable, forced, wherever the kernel's default is spec_store_bypass_disable=seccomp (4.17 to 5.15 and the
-     * backports before), which slows compute-bound code by up to several times; an exclave is not a security boundary
-     * and its programs did not ask for it (DESIGN.md 16.5). A kernel without the flag answers EINVAL. */
+    /* SPEC_ALLOW: a filter installed without it forces the process and its descendants into Speculative Store Bypass
+     * Disable wherever the kernel's default is spec_store_bypass_disable=seccomp (4.17 to 5.15 and the backports
+     * before). That slows compute-bound code by up to several times. An exclave is not a security boundary, and its
+     * programs did not ask for it (DESIGN.md 16.5). A kernel without the flag answers EINVAL. */
     long r = SC3(NR_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, &fp);
     if (r == -EINVAL) r = SC3(NR_seccomp, SECCOMP_SET_MODE_FILTER, 0, &fp);
     /* kernels before 3.17 */
@@ -293,8 +304,8 @@ void filter_install(void)
 #define TXA 0x87 /* BPF_MISC | BPF_TXA */
 #define RET_A 0x16 /* BPF_RET | BPF_A */
 #define JMP_CLASS 0x05
-/* the actions honoured (7.4.2): an undefined one kills (__seccomp_filter), TRAP's SIGSYS is the launcher's (13 item
- * 23), and TRACE and USER_NOTIF need a supervisor */
+/* The actions honoured (7.4.2). An undefined one kills (__seccomp_filter). TRAP's SIGSYS is the launcher's
+ * (13 item 23). TRACE and USER_NOTIF need a supervisor. */
 static int honoured(uint32_t k)
 {
     uint32_t a = k & SECCOMP_RET_ACTION_FULL;
@@ -308,27 +319,30 @@ static struct sock_filter ins(uint16_t code, uint8_t jt, uint8_t jf, uint32_t k)
     return f;
 }
 
-/* The filter the handler installs for a program's own (7.4.2). The prologue answers the probe, uname with MAGIC, before
- * the body can: allowed from anywhere, so that the version probe of a launcher exec'd under the filter reads the
- * launcher filter's answer, and MARK_PRESENT from the judge slot, by which that launcher learns the filter is there.
- * The body follows verbatim with A cleared, as the kernel starts a program, but for every return of an action other
- * than ALLOW, which goes through a stub that keeps the action in X to the epilogue: a call from the syscall page, the
- * launcher's own, is allowed there, one from the judge slot or anywhere else gets the body's action. The instruction
+/* The filter the handler installs for a program's own (7.4.2).
+ *
+ * The prologue answers the probe, uname with MAGIC, before the body can. It allows the probe from anywhere, so that
+ * the version probe of a launcher exec'd under the filter reads the launcher filter's answer. From the judge slot it
+ * answers MARK_PRESENT, by which that launcher learns the filter is there.
+ *
+ * The body follows verbatim with A cleared, as the kernel starts a program. Each return of an action other than ALLOW
+ * goes instead through a stub that keeps the action in X to the epilogue. There a call from the syscall page, the
+ * launcher's own, is allowed, and one from the judge slot or anywhere else gets the body's action. The instruction
  * pointer is read only on that path, so that a number the body allows by itself stays a constant for the kernel's
  * action cache. Jumps are relative and bounded within the body, so each stays where the body put it. */
 long filter_wrap(const struct sock_filter *body, long n, struct sock_filter *out)
 {
     if (n <= 0 || n > BPF_MAXINSNS) return -EINVAL;
-    /* the kernel's own refusals that a copy inside a longer program would escape: a jump past the body's end, and a
-     * last instruction that is not a return (bpf_check_classic) */
+    /* The kernel's own refusals that a copy inside a longer program would escape: a jump past the body's end, and a
+     * last instruction that is not a return (bpf_check_classic). */
     for (long i = 0; i < n; i++) {
         const struct sock_filter *f = &body[i];
         if ((f->code & 0x07) != JMP_CLASS) continue;
         if (f->code == JA ? f->k >= (uint32_t)(n - i - 1) : i + 1 + f->jt >= n || i + 1 + f->jf >= n) return -EINVAL;
     }
     if (body[n - 1].code != RET_K && body[n - 1].code != RET_A) return -EINVAL;
-    /* the launcher's refusals: a return of A, an action not honoured, a read of the instruction pointer, which a judged
-     * call would answer with the judge slot's */
+    /* The launcher's refusals: a return of A, an action not honoured, and a read of the instruction pointer, which a
+     * judged call would answer with the judge slot's. */
     long stubs = 0;
     for (long i = 0; i < n; i++) {
         const struct sock_filter *f = &body[i];

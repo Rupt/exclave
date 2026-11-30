@@ -11,8 +11,8 @@ static int in_exclave(long fd)
     return fd_real_path((int)fd, real) >= 0 && starts_dir(real, C.dir);
 }
 
-/* Make the log at path, an absolute path the launcher has found no file at. It is made new (O_EXCL), so a symlink
- * there is never followed to make its target, and only in a directory outside the exclave; when another launcher of
+/* Makes the log at path, an absolute path where the launcher has found no file. It is made new (O_EXCL), so a symlink
+ * there is never followed to make its target, and only in a directory outside the exclave. When another launcher of
  * the run makes it first, it is opened as theirs. Returns the descriptor or -errno. */
 static long log_create(const char *path)
 {
@@ -34,8 +34,8 @@ static long log_create(const char *path)
 
 /* EXCLAVE_LOG names a host file by its absolute path, the one file every launcher of a run appends to (6.2). The
  * launcher opens it itself, untranslated, so a relative value would be read against the program's working directory,
- * often inside the tree: it is refused by name, and so is a log in the exclave, which the log must leave unchanged.
- * A log that cannot be opened is not kept, and the run goes on. Called once the exclave is found. */
+ * often inside the tree. Such a value is refused by name, and so is a log in the exclave, which the log must leave
+ * unchanged. A log that cannot be opened is not kept, and the run goes on. Called once the exclave is found. */
 void log_open(char **envp)
 {
     C.logfd = -1;
@@ -62,8 +62,8 @@ void log_open(char **envp)
     C.logfd = (int)fd;
 }
 
-/* the descriptor is inherited by the program, which may close it and reuse the number: a line is written only when
- * the descriptor still names the log file */
+/* The program inherits the descriptor, and may close it and reuse the number. A line is written only when the
+ * descriptor still names the log file. */
 static int log_ok(void)
 {
     if (C.logfd < 0) return 0;
@@ -77,11 +77,13 @@ static int log_ok(void)
 
 static struct iovec iov(const void *p, size_t n) { return (struct iovec){unconst(p), n}; }
 
-/* Ends a line whose first k pieces are in io (k at most 4) with path, escaped, and a newline, in one write unless the
- * path needs more than two escapes, atomic under O_APPEND. A path may hold any byte: a newline is written as \n, a
- * backslash as \\ and every other control byte, below 0x20 or 0x7f, as \x and two hex digits, the escapes the tool
- * undoes when it reads a log (6.2), so that no byte of a name can end a line, move the cursor or recolour a terminal.
- * The escaped pieces go out as iovecs and their few bytes, no buffer, since this runs on the handler's stack. */
+/* Ends a line whose first k pieces are in io (k at most 4) with path, escaped, and a newline. It is one write, atomic
+ * under O_APPEND, unless the path needs more than two escapes.
+ *
+ * A path may hold any byte. A newline is written as \n, a backslash as \\ and every other control byte, below 0x20 or
+ * 0x7f, as \x and two hex digits. These are the escapes the tool undoes when it reads a log (6.2), so that no byte of
+ * a name can end a line, move the cursor or recolour a terminal. The escaped pieces go out as iovecs and their few
+ * bytes, with no buffer, since this runs on the handler's stack. */
 static void log_end(struct iovec *io, int k, const char *path)
 {
     char hex[6][4];

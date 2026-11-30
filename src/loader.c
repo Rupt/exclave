@@ -1,24 +1,25 @@
 /* loader.c — userland ELF loader (DESIGN.md 7.3) and the debugger hooks (7.6).
  *
- * Maps the original and the loader its header names the way the kernel would, builds
- * the initial stack from the launcher's own auxiliary vector, and jumps. Used
- * for every program: wrappers after the kernel has exec'd the launcher under the
- * program's name, and loader-path programs re-exec'd with EXCLAVE_EXEC.
+ * Maps the original and the loader its header names, the way the kernel would. Builds the initial stack from the
+ * launcher's own auxiliary vector, and jumps. Every program goes through it:
+ * - a wrapper, after the kernel has exec'd the launcher under the program's name;
+ * - a loader-path program, re-exec'd with EXCLAVE_EXEC.
  */
 #include "common.h"
 #include "elf.h"
 
-/* the program's headers, then its loader's, are read into the start's chunk, S->extra, which the handler's probes of a
- * file use the same way (elf_probe) */
+/* The program's headers, then its loader's, are read into the start's chunk, S->extra. The handler's probes of a file
+ * use it the same way (elf_probe). */
 #define MAX_PHDRS 128
 _Static_assert(MAX_PHDRS * sizeof(Phdr) <= sizeof((struct scratch *)0)->extra, "extra holds a program's headers");
 _Static_assert(offsetof(struct scratch, extra) % _Alignof(Phdr) == 0, "extra is aligned for program headers");
 
-/* 7.6: what a debugger needs, exported for the script the launcher carries in .debug_gdb_scripts (src/gdb.py):
- * where the program and its loader were mapped and which files they are, and a function gdb breakpoints to
- * learn them. The script adds the program's symbols at its base, walks the loader's link map for the
- * libraries and finds their originals through .real/, so gdb needs no manual command. The exported names are
- * aliases so that the code reaches the variables directly, without a GOT slot to relocate. */
+/* 7.6: what a debugger needs, exported for the script the launcher carries in .debug_gdb_scripts (src/gdb.py). That
+ * is where the program and its loader were mapped, which files they are, and a function gdb breakpoints to learn them.
+ *
+ * The script adds the program's symbols at its base, walks the loader's link map for the libraries and finds their
+ * originals through .real/, so gdb needs no manual command. The exported names are aliases, so that the code reaches
+ * the variables directly, without a GOT slot to relocate. */
 static unsigned long payload_base, payload_entry, interp_base;
 static char payload_path[PATH_MAX], interp_path[PATH_MAX];
 static __attribute__((noinline, used)) void debug_hook(void) { __asm__ volatile("" ::: "memory"); }
@@ -35,10 +36,12 @@ __asm__(".pushsection .debug_gdb_scripts,\"MS\",@progbits,1\n"
         " .byte 0\n"
         ".popsection\n");
 
-/* The first bytes of the file being loaded, read once (16.4): its header, program headers, notes and PT_INTERP lie
- * there in nearly every file, so each is copied from them, and what lies beyond is read from the descriptor. Only the
- * startup's loading uses them; the handler's probes of a file read it themselves. They are the first page of the
- * start's chunk's rest, which a walk takes: loader_run reads all it needs of a file before it resolves the next. */
+/* The first bytes of the file being loaded, read once (16.4). Its header, program headers, notes and PT_INTERP lie
+ * there in nearly every file, so each is copied from them, and what lies beyond is read from the descriptor.
+ *
+ * Only the startup's loading uses them. The handler's probes of a file read it themselves. They are the first page of
+ * the start's chunk's rest, which a walk takes, so loader_run reads all it needs of a file before it resolves the
+ * next. */
 static const unsigned char *head;
 static long head_n;
 char *loader_real(void) { return payload_path; }
@@ -59,8 +62,8 @@ static long elf_read(int fd, void *dst, size_t n, unsigned long off)
     return sys_pread(fd, dst, n, (long)off);
 }
 
-/* Reads the ELF header of fd, the file real, into eh and its program headers, at most maxph, into ph, through head,
- * which loader_head has filled; exits with a message on any failure. */
+/* Reads the ELF header of fd, the file real, into eh, and at most maxph of its program headers into ph. It reads
+ * through head, which loader_head has filled, and exits with a message on any failure. */
 static void read_elf(int fd, const char *real, Ehdr *eh, Phdr *ph, int maxph)
 {
     if (elf_read(fd, eh, sizeof *eh, 0) != sizeof *eh || !elf_magic(eh->e_ident)) die("not an ELF file", real, 0);
@@ -72,13 +75,16 @@ static void read_elf(int fd, const char *real, Ehdr *eh, Phdr *ph, int maxph)
     if (elf_read(fd, ph, (size_t)eh->e_phnum * sizeof(Phdr), eh->e_phoff) != (long)(eh->e_phnum * sizeof(Phdr)))
         die("cannot read program headers", real, 0);
 }
-/* The kernel's record of the image it exec'd: the bounds of its code and data, its break, where its stack starts and
- * where its argument and environment strings lie (mm_struct), from which it answers /proc/<pid>/stat, names [heap]
- * and [stack] and grows the break. It filled the record for the launcher. prctl(PR_SET_MM, PR_SET_MM_MAP) takes it
- * whole, as struct prctl_mm_map of include/uapi/linux/prctl.h, without a capability, where the kernel has the call
- * (3.18, built with CONFIG_CHECKPOINT_RESTORE), and the loader gives it the program's (7.3). The auxiliary vector is
- * not given: the kernel's copy stays the launcher's, beside the launcher's file in exe, as a debugger that reads the
- * two expects them (13 item 62). */
+/* The kernel's record of the image it exec'd (mm_struct): the bounds of its code and data, its break, where its stack
+ * starts and where its argument and environment strings lie. From it the kernel answers /proc/<pid>/stat, names [heap]
+ * and [stack] and grows the break. It filled the record for the launcher.
+ *
+ * prctl(PR_SET_MM, PR_SET_MM_MAP) takes the record whole, as struct prctl_mm_map of include/uapi/linux/prctl.h. It
+ * needs no capability where the kernel has the call (3.18, built with CONFIG_CHECKPOINT_RESTORE). The loader gives it
+ * the program's (7.3).
+ *
+ * The auxiliary vector is not given. The kernel's copy stays the launcher's, beside the launcher's file in exe, as a
+ * debugger that reads the two expects them (13 item 62). */
 struct mm_map {
     uint64_t start_code, end_code, start_data, end_data, start_brk, brk, start_stack, arg_start, arg_end, env_start,
         env_end;
@@ -86,30 +92,36 @@ struct mm_map {
     uint32_t auxv_size, exe_fd;
 };
 _Static_assert(sizeof(struct mm_map) == 104, "struct prctl_mm_map");
-/* what places a program: the record, its stack and strings filled by loader_run, and the end of the stack the kernel
- * gave */
+/* What places a program: the record, its stack and strings filled by loader_run, and the end of the stack the kernel
+ * gave. */
 struct placing {
     struct mm_map mm;
     unsigned long stack_end;
 };
-/* gives the kernel the record of an image at bias, whose bounds b are load_elf_binary's; 0, or the kernel's refusal */
+/* Gives the kernel the record of an image at bias, whose bounds b are load_elf_binary's. Answers 0, or the kernel's
+ * refusal. */
 static long mm_give(struct mm_map *m, const unsigned long b[4], unsigned long bias)
 {
     m->start_code = bias + b[0], m->end_code = bias + b[1];
     m->start_data = bias + b[2], m->end_data = bias + b[3];
     return sys_prctl(PR_SET_MM, PR_SET_MM_MAP, (unsigned long)m, sizeof *m, 0);
 }
-/* Where the kernel's exec puts a program and its break (load_elf_binary). An ET_EXEC lies where it is linked, at lo;
- * an ET_DYN that names a loader at ELF_ET_DYN_BASE, plus a random offset of mmap's width where the kernel randomizes,
- * the sum aligned down to the largest alignment a segment asks for. The break is at the image's end, or a page and a
- * random distance under 1 GB past it (arch_randomize_brk); under 32 MB, x86-64's own distance before 6.9, where the
- * image lies below the syscall page, which a break from there can grow only up to (13 item 24), so that the room it
- * has is nearly all there is, whatever the draw. Whether the kernel randomizes shows in the stack's end, which it
- * moves down by a random number of pages (randomize_stack_top). The address of the image, span bytes long, with its
- * break in *brk; 0 where there is none to give: no random number to be had, on a kernel before getrandom (3.17), an
- * alignment that leaves no address, or the launcher's own image two thirds up, where kernels 4.1 to 4.12 load a
- * static PIE and older ones do without randomization: the program's place and its break's room are the launcher's
- * there. */
+/* Where the kernel's exec puts a program and its break (load_elf_binary):
+ * - an ET_EXEC lies where it is linked, at lo;
+ * - an ET_DYN that names a loader lies at ELF_ET_DYN_BASE, plus a random offset of mmap's width where the kernel
+ *   randomizes, the sum aligned down to the largest alignment a segment asks for;
+ * - the break is at the image's end, or a page and a random distance under 1 GB past it (arch_randomize_brk).
+ *
+ * The distance is under 32 MB, x86-64's own before 6.9, where the image lies below the syscall page. A break from
+ * there can grow only up to that page (13 item 24), so the room it has is nearly all there is, whatever the draw.
+ * Whether the kernel randomizes shows in the stack's end, which it moves down by a random number of pages
+ * (randomize_stack_top).
+ *
+ * Answers the address of the image, span bytes long, with its break in *brk. Answers 0 where there is none to give:
+ * - no random number to be had, on a kernel before getrandom (3.17);
+ * - an alignment larger than the base, which aligns it down to 0;
+ * - the launcher's own image two thirds up, where kernels 4.1 to 4.12 load a static PIE and older ones do without
+ *   randomization. The program's place and its break's room are the launcher's there. */
 static unsigned long place(int dyn, unsigned long stack_end, unsigned long lo, unsigned long span, unsigned long align,
                            unsigned long *brk)
 {
@@ -126,11 +138,13 @@ static unsigned long place(int dyn, unsigned long stack_end, unsigned long lo, u
     return at;
 }
 
-/* Maps every PT_LOAD of fd as the kernel would; returns the load bias, and sets *entry, the program headers' address
- * and, when the file names an interpreter, its path in interp; interp is null for a loader, whose own PT_INTERP the
- * kernel does not read either. pl is the program's placing, null for a loader: the image is placed and the kernel
- * given its record. A failure here is one the kernel meets past its point of no return, where it kills the new image
- * with SIGSEGV (bprm_execve): the message names the segment, then the process dies by that signal. */
+/* Maps every PT_LOAD of fd as the kernel would and returns the load bias. It sets *entry, the program headers' address
+ * and, when the file names an interpreter, its path in interp. interp is null for a loader, whose own PT_INTERP the
+ * kernel does not read either. pl is the program's placing, null for a loader: with it, the image is placed and the
+ * kernel given its record.
+ *
+ * A failure here is one the kernel meets past its point of no return, where it kills the new image with SIGSEGV
+ * (bprm_execve). The message names the segment, then the process dies by that signal. */
 static unsigned long map_elf(int fd, const Ehdr *eh, const Phdr *ph, unsigned long *entry, unsigned long *phdr_va,
                              int *has_interp, char *interp, const char *name, struct placing *pl)
 {
@@ -148,9 +162,10 @@ static unsigned long map_elf(int fd, const Ehdr *eh, const Phdr *ph, unsigned lo
             *has_interp = 1;
         }
         if (ph[i].p_type != PT_LOAD) continue;
-        /* an address and an offset that differ within a page cannot be mapped at this page size, and the kernel refuses
-         * such a program too (EINVAL from its mmap): a binary linked for 4 KB pages on a 16 KB or 64 KB kernel. A
-         * segment without file bytes has no offset to map: the kernel gives it memory at its page (elf_load, 6.7) */
+        /* An address and an offset that differ within a page cannot be mapped at this page size, and the kernel
+         * refuses such a program too (EINVAL from its mmap). That is a binary linked for 4 KB pages on a 16 KB or
+         * 64 KB kernel. A segment without file bytes has no offset to map, and the kernel gives it memory at its page
+         * (elf_load, 6.7). */
         if (ph[i].p_filesz && ((ph[i].p_vaddr - ph[i].p_offset) & mask))
             die_signal(SIGSEGV, "a segment is not aligned to this kernel's page size", name, EINVAL);
         /* load_elf_binary: a segment with more file than memory, or past the task's address space, is EINVAL */
@@ -167,10 +182,10 @@ static unsigned long map_elf(int fd, const Ehdr *eh, const Phdr *ph, unsigned lo
         if (ph[i].p_align > align && !(ph[i].p_align & (ph[i].p_align - 1))) align = ph[i].p_align;
     }
     if (lo == ~0UL) die_signal(SIGSEGV, "no loadable segment", name, 0);
-    /* A program's break lies where the kernel's exec would put it, above its image, and an ET_DYN program that names
-     * a loader goes where that exec would put it (7.3). An ET_DYN that names no loader, a static PIE or the loader run
-     * as a program, the kernel maps where mmap does, with the break where the launcher's own is, a static PIE's.
-     * given: the kernel has been given the record, or has refused it */
+    /* A program's break lies where the kernel's exec would put it, above its image. An ET_DYN program that names a
+     * loader goes where that exec would put it (7.3). The kernel maps an ET_DYN that names no loader, a static PIE or
+     * the loader run as a program, where mmap does, with the break where the launcher's own is, a static PIE's.
+     * given: the kernel has been given the record, or has refused it. */
     unsigned long bias = 0, at = 0, brk = 0;
     int given = 0;
     if (pl && (eh->e_type == ET_EXEC || *has_interp))
@@ -178,10 +193,10 @@ static unsigned long map_elf(int fd, const Ehdr *eh, const Phdr *ph, unsigned lo
     if (eh->e_type == ET_DYN) {
         long base = -ENOMEM;
         if (at) base = sys_mmap((void *)at, hi - lo, 0, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-        /* The place is the image's: the break goes above it. Where the kernel refuses the record the place is given
-         * up, since an image two thirds up would stand in the way of the break the kernel left there, and the image
-         * goes where mmap puts it, as it does when the place is in use, or when a kernel that reads the address as a
-         * hint has mapped it elsewhere: the break is moved only above an image that is there */
+        /* The place is the image's, and the break goes above it. Where the kernel refuses the record, the place is
+         * given up, since an image two thirds up would stand in the way of the break the kernel left there. The image
+         * then goes where mmap puts it. It does so too when the place is in use, or when a kernel that reads the
+         * address as a hint has mapped it elsewhere. The break is moved only above an image that is there. */
         if (at && (unsigned long)base == at) {
             pl->mm.start_brk = pl->mm.brk = brk;
             given = 1;
@@ -241,7 +256,7 @@ static unsigned long map_elf(int fd, const Ehdr *eh, const Phdr *ph, unsigned lo
     return bias;
 }
 
-/* whether a PT_NOTE segment, read from fd into nb (512 bytes), holds a launcher's note, exclave (7.4.5) */
+/* Whether a PT_NOTE segment, read from fd into nb (512 bytes), holds a launcher's note, exclave (7.4.5). */
 static int launcher_note(int fd, const Phdr *p, unsigned char *nb)
 {
     long n = sys_pread(fd, nb, p->p_filesz, (long)p->p_offset), o = 0;
@@ -259,9 +274,9 @@ long open_borrowed(int dfd, const char *path, int flags)
 {
     long fd = sys_openat(dfd, path, flags | O_CLOEXEC, 0);
     if (fd != -EMFILE) return fd;
-    /* a program at its descriptor limit: the kernel's exec needs no descriptor, the launcher's one; the soft limit is
-     * raised to the hard one for the open, since the lowest free number may lie anywhere above a limit a program
-     * lowered below its open descriptors (7.4.5) */
+    /* A program at its descriptor limit. The kernel's exec needs no descriptor, and the launcher's needs one. The soft
+     * limit is raised to the hard one for the open, since the lowest free number may lie anywhere above a limit a
+     * program lowered below its open descriptors (7.4.5). */
     unsigned long lim[2], all[2];
     if (sys_prlimit(RLIMIT_NOFILE, 0, lim) < 0 || lim[0] >= lim[1]) return fd;
     all[0] = all[1] = lim[1];
@@ -271,7 +286,7 @@ long open_borrowed(int dfd, const char *path, int flags)
     return fd;
 }
 
-/* the kernel's checks of an ELF header and its program headers' size (load_elf_binary, load_elf_phdrs): 0 or
+/* The kernel's checks of an ELF header and its program headers' size (load_elf_binary, load_elf_phdrs). Answers 0 or
  * -ENOEXEC. The class byte is not read: the machine decides, as elf_check_arch does. */
 static int header_ok(const Ehdr *eh)
 {
@@ -298,9 +313,9 @@ long exec_checks(const char *v, char *real, struct kstat *st)
     return exec_file_checks(real, st);
 }
 
-/* 1: dynamic (interp filled), 0: static, <0: -errno as load_elf_binary answers before its point of no return (7.4.5),
- * the program headers beyond the loader's own table counted as a header it cannot load; is_launcher: whether the
- * file carries a launcher's note */
+/* Answers 1 for a dynamic file, with interp filled, and 0 for a static one. Otherwise answers -errno as load_elf_binary
+ * answers before its point of no return (7.4.5). Program headers beyond the loader's own table count as a header it
+ * cannot load. *is_launcher says whether the file carries a launcher's note. */
 int elf_probe(const char *real, char *interp, int *is_launcher, void *buf)
 {
     *is_launcher = 0;
@@ -318,8 +333,8 @@ int elf_probe(const char *real, char *interp, int *is_launcher, void *buf)
         ret = 0;
         for (int i = 0; i < eh.e_phnum; i++) {
             if (ph[i].p_type == PT_INTERP && ret == 0) {
-                /* the first PT_INTERP, as the kernel takes it: a path of 2 to PATH_MAX bytes ending in NUL, read
-                 * whole, or ENOEXEC; one the file does not hold whole is EIO, elf_read's short read */
+                /* The first PT_INTERP, as the kernel takes it: a path of 2 to PATH_MAX bytes ending in NUL, read
+                 * whole, or ENOEXEC. One the file does not hold whole is EIO, elf_read's short read. */
                 if (ph[i].p_filesz > PATH_MAX || ph[i].p_filesz < 2) {
                     ret = -ENOEXEC;
                     break;
@@ -351,8 +366,8 @@ int elf_interp_probe(const char *real, void *buf)
     long n = sys_pread((int)fd, eh, sizeof *eh, 0);
     int ret = 0;
     if (n != (long)sizeof *eh) ret = n < 0 ? (int)n : -EIO;
-    /* the magic, the machine and the program headers' size and presence (load_elf_phdrs) are ELIBBAD, the type is not
-     * looked at: an ET_EXEC interpreter loads */
+    /* The magic, the machine and the program headers' size and presence (load_elf_phdrs) are ELIBBAD. The type is not
+     * looked at, since an ET_EXEC interpreter loads. */
     else if (!elf_magic(eh->e_ident) || eh->e_machine != EM_NATIVE || eh->e_phentsize != sizeof(Phdr) ||
              eh->e_phnum == 0 || (size_t)eh->e_phnum * sizeof(Phdr) > 65536 || sys_fstat(fd, st) < 0 ||
              eh->e_phoff > (unsigned long)st->st_size ||
@@ -363,8 +378,8 @@ int elf_interp_probe(const char *real, void *buf)
 }
 
 /* The kernel makes the initial stack executable when the program's PT_GNU_STACK asks for it (nested functions, old
- * assembly); the loader must do the same or the program dies on its first trampoline. The stack is found in
- * /proc/self/maps, read through buf a line at a time: a line is a range, a few fields and a path, under two
+ * assembly). The loader must do the same, or the program dies on its first trampoline. The stack is found in
+ * /proc/self/maps, read through buf a line at a time. A line is a range, a few fields and a path, under two
  * PATH_MAXes, and one that does not fit size bytes is none of that file's. */
 static int wants_exec_stack(const Phdr *ph, int n)
 {
@@ -408,16 +423,16 @@ void loader_run(struct scratch *S, const char *vpath, int fd, long argc, char **
     Ehdr eh;
     unsigned long entry, phdr_va, base = 0, jump;
     int has_interp;
-    /* the start's chunk (launcher.c): the file's real path is where run resolved it, its headers go to extra and the
-     * loader's name, as the program spells it, to given, which no walk writes */
+    /* The start's chunk (launcher.c). The file's real path is where run resolved it. Its headers go to extra, and the
+     * loader's name, as the program spells it, to given, which no walk writes. */
     const char *real = payload_path;
     Phdr *ph = (Phdr *)S->extra;
     char *interp_v = S->given;
     read_elf(fd, real, &eh, ph, MAX_PHDRS);
-    /* the program's first stack, laid out below this frame once the program is mapped; where it starts and where the
-     * kernel laid the strings are part of the kernel's record of the image: the arguments, the environment after them
-     * and after that the name the kernel was given, a pointer short of the stack's end (bprm_mm_init,
-     * create_elf_tables) */
+    /* The program's first stack, laid out below this frame once the program is mapped. Where it starts and where the
+     * kernel laid the strings are part of the kernel's record of the image. The strings are the arguments, the
+     * environment after them, and after that the name the kernel was given, a pointer short of the stack's end
+     * (bprm_mm_init, create_elf_tables). */
     long auxc = 0;
     while (auxv[auxc * 2] != AT_NULL) auxc++;
     long envc = 0;
@@ -440,7 +455,7 @@ void loader_run(struct scratch *S, const char *vpath, int fd, long argc, char **
     }
     payload_base = map_elf(fd, &eh, ph, &entry, &phdr_va, &has_interp, interp_v, real, kfn ? &pl : 0);
     int exec_stack = wants_exec_stack(ph, eh.e_phnum);
-    /* a program run from a descriptor with no path (13 item 25): mapped, the dup goes */
+    /* a program run from a descriptor with no path (13 item 25): once it is mapped, the dup goes */
     if (C.descfd > 2) {
         sys_close(C.descfd);
         C.descfd = -1;
@@ -450,18 +465,19 @@ void loader_run(struct scratch *S, const char *vpath, int fd, long argc, char **
     jump = entry;
     payload_entry = entry;
     if (has_interp) {
-        /* the program's own PT_INTERP, resolved in the exclave as the kernel would resolve it in a chroot (7.3);
-         * that every ELF in an exclave names one loader is the tool's static check, not a run-time rule */
+        /* The program's own PT_INTERP, resolved in the exclave as the kernel would resolve it in a chroot (7.3). That
+         * every ELF in an exclave names one loader is the tool's static check, not a run-time rule. */
         Ehdr ih;
         unsigned long ientry, iphdr;
         int ii;
-        /* through the wrapper redirect: ld.so is wrapped; a loader that is not there fails to open, below */
+        /* Through the wrapper redirect, since ld.so is wrapped. A loader that is not there fails to open, below. */
         long r = canon(S, interp_v, AT_FDCWD, WALK_FOLLOW, S->v);
-        /* a walk's other error is said, a top-level directory's that could not be read say (8.1.1) */
+        /* A walk's error other than ENOENT is named in the message, such as that of a top-level directory that could
+         * not be read (8.1.1). */
         if (r < 0) die("program wants a loader this exclave does not have", interp_v, r == -ENOENT ? 0 : r);
         to_real(S->v, interp_path, S->tmp);
-        /* one world (7.4.5): the loader must be the exclave's own file, not one the visibility rule found on the
-         * host (a Nix or --dynamic-linker binary) and not one parked in a data directory */
+        /* One world (7.4.5): the loader must be the exclave's own file. It is not one the visibility rule found on the
+         * host (a Nix or --dynamic-linker binary), nor one parked in a data directory. */
         if (!is_exclave_path(S->v) || vis_in_data(S->v))
             die("program wants a loader this exclave does not have", interp_v, 0);
         long ifd = sys_open(interp_path, O_RDONLY | O_CLOEXEC, 0);
@@ -510,13 +526,14 @@ void loader_run(struct scratch *S, const char *vpath, int fd, long argc, char **
     }
     *w++ = AT_NULL;
     *w++ = 0;
-    /* comm as the kernel sets it (7.6): the exec'd path's last component, never the interpreter's, or, left empty by
-     * a handler for an exec through a bare descriptor, this file's own name, a wrapped script's interpreter's */
+    /* comm as the kernel sets it (7.6): the exec'd path's last component, never the interpreter's. A handler leaves it
+     * empty for an exec through a bare descriptor, and then it is this file's own name, a wrapped script's
+     * interpreter's. */
     sys_prctl(PR_SET_NAME, (unsigned long)(C.comm[0] ? C.comm : base_name(vpath)), 0, 0, 0);
     log_line("load", 0, vpath);
     debug_hook();                                             /* 7.6: gdb, if present, learns the mappings here */
-    /* the program's start: its stack, no rtld_fini in rdx (x0), as the kernel gives, and no frame to return to. The
-     * inputs are pinned to registers the jump never writes: neither may share one with rdx, rbp, x0, x29 or x30 */
+    /* The program's start: its stack, no rtld_fini in rdx (x0), as the kernel gives, and no frame to return to. The
+     * inputs are pinned to registers the jump never writes. Neither may share one with rdx, rbp, x0, x29 or x30. */
 #if defined(__x86_64__)
     __asm__ volatile("mov %0, %%rsp\n xor %%rdx, %%rdx\n xor %%rbp, %%rbp\n jmp *%1\n"
                      :

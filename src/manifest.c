@@ -1,10 +1,12 @@
 /* manifest.c — strict parser for the manifest (DESIGN.md 6.2).
  *
- * No syscalls: takes a buffer, fills struct exclave, reports "line L col C: why".
- * Compiled into the launcher and, with HOST_TEST, into test/manifest_test.c.
- * The launcher enforces the lexical and typing rules, not the canonical order.
+ * No syscalls: it takes a buffer, fills struct exclave and reports
+ * "line L col C: why". It is compiled into the launcher and, with HOST_TEST,
+ * into test/manifest_test.c. The launcher enforces the lexical and typing
+ * rules, not the canonical order.
+ *
  * The manifest is the one file of settings the launcher reads: a CPU level
- * and the visibility overrides; everything else it needs it observes in the
+ * and the visibility overrides. Everything else it needs it observes in the
  * tree.
  */
 #include "common.h"
@@ -285,7 +287,7 @@ int manifest_parse(const char *buf, size_t len, struct exclave *c, char *err, si
             if (!valid_abs_path(f[0].s, f[0].n)) return fail(err, errn, K, "data must be a normalised absolute path");
             if (c->ndata >= MAX_DATA_RECORDS)
                 return fail(err, errn, K, "more than " ASM_STR(MAX_DATA_RECORDS) " data records");
-            /* never executed, never a loader (6.2); enforced in the handler and the loader */
+            /* never executed, never a loader (6.2), as the handler and the loader enforce */
             c->data[c->ndata++] = f[0].s;
         } else {
             return fail(err, errn, K, "unknown key");

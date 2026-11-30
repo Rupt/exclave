@@ -9,7 +9,7 @@
 
 #ifndef FILTER_VERSION
 /* 7.4.2: the filter's version, which moves whenever the trap set changes or the syscall page does. A launcher runs
- * under an inherited filter of this version alone and refuses another's by name; build/launcher-old is these
+ * under an inherited filter of this version alone and refuses another's by name. build/launcher-old is these
  * sources under another number, for the regression of that refusal. */
 #define FILTER_VERSION 11
 #endif
@@ -23,21 +23,21 @@
 #define REAL_NAME ".real"
 #define REAL_DIR "/" REAL_NAME
 #define NAME_MAX 255
-/* the launcher's tables (8.1.1): the manifest's records, the tree's top-level entries and the identity files (8.1.5);
- * exclave wrap refuses an exclave beyond them, with the same numbers */
+/* the launcher's tables (8.1.1): the manifest's records, the tree's top-level entries and the identity files (8.1.5).
+ * exclave wrap refuses an exclave beyond them, with the same numbers. */
 #define MAX_OWN_RECORDS 256
 #define MAX_HOST_RECORDS 32
 #define MAX_DATA_RECORDS 32
 #define MAX_TOP_LEVEL 256
-/* the top-level directories of the tree whose reading waits for the first path that reaches one (8.1.1); a tree
- * with more has the rest read at startup */
+/* the top-level directories of the tree whose reading waits for the first path that reaches one (8.1.1). A tree with
+ * more has the rest read at startup. */
 #define MAX_UNREAD_TOP 32
 #define N_IDENTITY 11
 /* the identity directories (8.1.5, 8.4): the two trust directories and SSSD's state */
 #define N_IDENTITY_DIRS 3
 /* a manifest record's most fields, and the most bytes a field holds, a string's decoded (6.2) */
 #define MANIFEST_FIELDS 8
-#define MANIFEST_KEY_MAX 31 /* a key's characters; no key of the grammar is as long */
+#define MANIFEST_KEY_MAX 31 /* a key's characters, more than any key of the grammar has */
 #define MANIFEST_FIELD_MAX (PATH_MAX - 1)
 
 /* ---------- the exclave's run-time state (7.2), filled at startup ---------- */
@@ -49,8 +49,8 @@ struct hostmap {
     /* an identity directory (8.1.5, 8.4): the directories on the way to it are directories, as an identity file's are,
      * and the links at and below it are followed on the host */
     int is_identity_dir;
-    /* an identity directory whose host name is a link, 1 + the index of the directory it resolves to, which is one
-     * too at its own name; 0 otherwise */
+    /* For an identity directory whose host name is a link, 1 + the index of the directory it resolves to, which is an
+     * identity directory too at its own name. 0 otherwise. */
     int is_link;
 };
 
@@ -65,8 +65,8 @@ struct exclave {
     long launcher_size;
     const char *program; /* virtual path of the program this process runs */
     const char *exe; /* what /proc/self/exe answers: the program, or a wrapped script's interpreter */
-    /* the path the program was exec'd by, as the kernel spells it: AT_EXECFN, a script's $0 (7.6); the program's to
-     * write, as the kernel's is */
+    /* the path the program was exec'd by, as the kernel spells it: AT_EXECFN, a script's $0 (7.6). The program may
+     * write it, as it may the kernel's. */
     char *execfn;
     /* the name the kernel would set as comm: the exec'd path's last component, or empty for the name of the file
      * finally run, after an exec through a bare descriptor (7.6) */
@@ -74,13 +74,13 @@ struct exclave {
     int loader_mode; /* 1: re-exec'd with EXCLAVE_EXEC; program is not a wrapper */
     /* loader mode for a descriptor with no path (13 item 25): the dup to close once the segments are mapped, else -1 */
     int descfd;
-    /* exe holds the descriptor's link text, the kernel's identity for such a program; run() leaves it */
+    /* exe holds the descriptor's link text, the kernel's identity for such a program, and run() leaves it */
     int exe_fixed;
     int boundary; /* 1: no filter of ours inherited: this process is at the border (7.2) */
     /* a process newly traced whose launcher left the second exec to its next one, a debugger's shell (7.6): its pid */
     long traced_pid;
-    /* the manifest (6.2) and what the tree says (8.1); the limits are stated in 8.1 and enforced by exclave wrap. The
-     * counts of the tables, which come last */
+    /* The manifest (6.2) and what the tree says (8.1). 8.1 states the limits, and exclave wrap enforces them. Then the
+     * counts of the tables, which come last. */
     char cpu[32];
     int nown, nhost;
     int ndata; /* data directories: never executed, never a loader (6.2) */
@@ -108,8 +108,8 @@ struct exclave {
     /* the size of a directory entry on the tree's filesystem, where a directory's size counts them, or 0 (8.3) */
     long dirent_size;
     int dirent_known;
-    /* the tables last, each filled from its start: the fields above and the entries an exclave has then fit one page,
-     * the one the state begins (log.c), and a start touches no other for them (16.4) */
+    /* The tables come last, each filled from its start. The fields above and the entries an exclave has then fit one
+     * page, the one the state begins (log.c), and a start touches no other for them (16.4). */
     /* the manifest's host records (at most 32), then the identity files (8.4) and the identity directories, each with
      * the directory a host link at its name resolves to */
     struct hostmap host[MAX_HOST_RECORDS + N_IDENTITY + 2 * N_IDENTITY_DIRS];
@@ -121,17 +121,21 @@ struct exclave {
 extern struct exclave C;
 
 /* ---------- the launcher's protocol with itself (7.4.5) ----------
- * Five variables: EXCLAVE_EXEC names a loader-path target, EXCLAVE_EXECFN and EXCLAVE_COMM the identity the kernel
- * would give the program, EXCLAVE_TRACED a process newly traced (retrace), EXCLAVE_CWD the working directory of the
- * run (8.1.4). A handler or the positional entry sets them, the launcher they exec reads them, and they are removed
- * from the environment a program is given (the kernel's copy in /proc/<pid>/environ keeps them, 13 item 46). Each
- * name's size is its length with the = that follows it. */
+ * Five variables:
+ * - EXCLAVE_EXEC names a loader-path target;
+ * - EXCLAVE_EXECFN and EXCLAVE_COMM, the identity the kernel would give the program;
+ * - EXCLAVE_TRACED, a process newly traced (retrace);
+ * - EXCLAVE_CWD, the working directory of the run (8.1.4).
+ *
+ * A handler or the positional entry sets them, and the launcher they exec reads them. They are removed from the
+ * environment a program is given, though the kernel's copy in /proc/<pid>/environ keeps them (13 item 46). Each name's
+ * size is its length with the = that follows it. */
 #define VAR_EXEC "EXCLAVE_EXEC"
 #define VAR_EXECFN "EXCLAVE_EXECFN"
 #define VAR_COMM "EXCLAVE_COMM"
 #define VAR_TRACED "EXCLAVE_TRACED"
-/* its values: a process to trace again, which its handler marks, and the second exec of that, which a debugger meets;
- * src/gdb.py reads the second, and cannot include this file */
+/* its values: a process to trace again, which its handler marks, and the second exec of that, which a debugger meets.
+ * src/gdb.py reads the second and cannot include this file. */
 #define TRACED_AGAIN "1"
 #define TRACED_SECOND "2"
 #define VAR_CWD "EXCLAVE_CWD"
@@ -156,13 +160,13 @@ const char *base_name(const char *p);
 void ltoa_(long v, char *b); /* decimal, buffer >= 24 */
 /* the TracerPid field of a /proc/<pid>/status head of n bytes, 0 for none (7.6) */
 long status_tracer(const char *buf, long n);
-int starts_dir(const char *s, const char *pfx); /* s == pfx or s starts with pfx + "/" ; "/" matches all */
-/* bump allocator for the manifest's strings, the tables, the environment; never freed */
+int starts_dir(const char *s, const char *pfx); /* s == pfx or s starts with pfx + "/", and "/" matches all */
+/* a bump allocator for the manifest's strings, the tables and the environment, never freed */
 void *arena_alloc(size_t n);
 char *arena_str(const char *s, size_t n);
-/* the paths of struct exclave: its directory, its tree, its launcher, the program as it arrived and as the entry
- * resolved it, the exe answer, the name it was exec'd by and the working directory given to the host, which has its
- * variable's name and the exclave's mark before it, the 64 bytes more */
+/* The paths of struct exclave: its directory, its tree, its launcher, the program as it arrived and as the entry
+ * resolved it, the exe answer, the name it was exec'd by, and the working directory given to the host. The last has
+ * its variable's name and the exclave's mark before it, the 64 bytes more. */
 #define EXCLAVE_PATHS 8
 /* the arena's whole capacity, which str.c's comment counts */
 #define ARENA_SIZE                                                                                                     \
@@ -178,9 +182,10 @@ char *arena_str(const char *s, size_t n);
 #define RESERVE_TABLE_AT CACHE_STRINGS
 #define RESERVE_ARENA_AT (RESERVE_TABLE_AT + CACHE_SLOTS * 16UL)
 #define RESERVE_SIZE (RESERVE_ARENA_AT + ((ARENA_SIZE + RESERVE_STEP - 1) & ~(RESERVE_STEP - 1)))
-char *reserve_base(long *err); /* the reserve, mapped without access at the first call; 0 and *err where not */
-long reserve_open(char *at, size_t n); /* opened for reading and writing; 0, or the negative errno */
-char *start_map(size_t chunk); /* the lock page, the first chunk and the reserve as one mapping; the lock page, or 0 */
+char *reserve_base(long *err); /* the reserve, mapped without access at the first call, or 0 and *err where not */
+long reserve_open(char *at, size_t n); /* opened for reading and writing: 0, or the negative errno */
+/* the lock page, the first chunk and the reserve as one mapping: answers the lock page, or 0 */
+char *start_map(size_t chunk);
 _Static_assert(CACHE_STRINGS % RESERVE_STEP == 0, "the strings' size a multiple of the step");
 _Static_assert(RESERVE_TABLE_AT % RESERVE_STEP == 0 && RESERVE_TABLE_AT >= RESERVE_STRINGS_AT + CACHE_STRINGS,
                "the table's part after the strings', at a step");
@@ -199,9 +204,10 @@ __attribute__((noreturn)) void die(const char *what, const char *detail, long er
 __attribute__((noreturn)) void die_signal(int sig, const char *what, const char *detail, long err);
 /* 126 where a shell says so: found but not executable */
 __attribute__((noreturn)) void die_status(int status, const char *what, const char *detail, long err);
-/* An invariant of the launcher's own broken, as opposed to an input it refuses: what, then the number that shows it, a
- * syscall's or a count, where die would print an errno's text. The process ends through the page, as for any die: a
- * trap instruction in its place could be caught by a handler of the program's for SIGILL or SIGTRAP, and loop. */
+/* An invariant of the launcher's own broken, as opposed to an input it refuses. Prints what, then the number that
+ * shows it, a syscall's or a count, where die would print an errno's text. The process ends through the page, as for
+ * any die. A trap instruction in its place could be caught by a handler of the program's for SIGILL or SIGTRAP, and
+ * loop. */
 __attribute__((noreturn)) void die_invariant(const char *what, long n);
 
 /* ---------- manifest (manifest.c) ---------- */
@@ -210,19 +216,23 @@ int manifest_parse(const char *buf, size_t len, struct exclave *c, char *err, si
 /* ---------- scratch (scratch.c) ---------- */
 /* Each buffer has one role, named here, so that no site reads a buffer another has reused (7.5.4).
  *
- * The start holds one chunk from its first path to the jump (launcher.c) and keeps every buffer of its own there, so
- * that the pages it touches are the ones the program's first trapped call would, and the image carries none (16.4).
- * Between its walks, which have the buffers in the roles below, it uses them one step at a time: v is the launcher's
- * own path until the program is named, then the directories the rule's resolution has found (tree_real_of); cur and
- * tmp are the search for the exclave and then the name a message needs, a link's text or a wrapper's original; rest
- * is the manifest, then the listing of the tree's top level, then the head of each file loaded; comp is a file's
- * notes; real is the working directory; given is the loader's name as the program spells it, across the walk that
- * resolves it; extra is the program headers. */
+ * The start holds one chunk from its first path to the jump (launcher.c) and keeps every buffer of its own there. The
+ * pages it touches are then the ones the program's first trapped call would touch, and the image carries none (16.4).
+ *
+ * The start's walks have the buffers in the roles below. Between its walks, it uses them one step at a time:
+ * - v is the launcher's own path until the program is named, then the directories the rule's resolution has found
+ *   (tree_real_of);
+ * - cur and tmp are the search for the exclave, then the name a message needs, a link's text or a wrapper's original;
+ * - rest is the manifest, then the listing of the tree's top level, then the head of each file loaded;
+ * - comp is a file's notes;
+ * - real is the working directory;
+ * - given is the loader's name as the program spells it, across the walk that resolves it;
+ * - extra is the program headers. */
 struct scratch {
     /* canon's working buffers: the walk's remaining path (a directory and a relative path, or a link's text and the
-     * rest, each under PATH_MAX), the directory so far, its real path and a link's text; real and v are what canon
+     * rest, each under PATH_MAX), the directory so far, its real path and a link's text. real and v are what canon
      * leaves for the re-issue. rest, cur and tmp are dead once canon returns, so a caller may use them until it calls
-     * canon again (exec_env builds its variables there) */
+     * canon again (exec_env builds its variables there). */
     char rest[2 * PATH_MAX];
     char cur[PATH_MAX], real[PATH_MAX], tmp[PATH_MAX], v[PATH_MAX];
     char comp[PATH_MAX]; /* canon's own: the component in hand, or a descriptor's number for a magic link */
@@ -254,10 +264,10 @@ struct scratch *scratch_get(pid_t pid, pid_t tid, unsigned long frame);
 size_t scratch_chunk_bytes(void); /* the size of a chunk's mapping, before its rounding to pages */
 void scratch_spare(void *mem); /* memory the start mapped for the first chunk (start_map) */
 void scratch_put(struct scratch *s);
-/* returns depth, 1 for outermost; releases frames left by longjmp */
+/* returns the depth, 1 for the outermost, and releases frames left by longjmp */
 int nest_enter(pid_t pid, pid_t tid, unsigned long frame);
-/* a vfork child's PTRACE_TRACEME, deferred to its exec (7.4.5): kept marks s as holding it, past the handler's return;
- * deferred answers the tracer the caller's names, 0 for none, and with take releases it */
+/* A vfork child's PTRACE_TRACEME, deferred to its exec (7.4.5). scratch_keep marks s as holding it, past the handler's
+ * return. scratch_deferred answers the tracer the caller's names, or 0 for none, and with take releases it. */
 void scratch_keep(struct scratch *s, pid_t tracer);
 pid_t scratch_deferred(pid_t pid, pid_t tid, int take);
 
@@ -275,16 +285,17 @@ int is_exclave_path(const char *v);
 /* the same for a walk, which can fail: 1 the exclave's, 0 the host's, or the negative errno of the read of a top-level
  * directory of the tree that v reaches first (8.1.1) */
 int vis_owned(const char *v);
-/* the walk's questions in one pass: 1 if the host's, or the negative errno vis_owned answers; *idd as vis.c says */
+/* the walk's questions in one pass: 1 if the host's, or the negative errno vis_owned answers. *idd as vis.c says. */
 int vis_walk_facts(const char *v, int *identity, int *leads, int *idd, const char **real);
-/* every prefix from that long the host's plainly: the one-step check may stand in */
+/* whether every '/'-boundary prefix of p at least `from` bytes long is plainly the host's, so that the one-step check
+ * may stand in */
 int vis_plain_host_chain(const char *p, unsigned from);
 int is_wrapper_real(const char *real, char *tmp); /* tmp PATH_MAX */
 /* the same for a file real whose lstat is st */
 int is_wrapper_st(const char *real, const struct kstat *st, char *tmp);
-/* payload = the wrapper's original's path, dir/.real/base; 1 if it fits; no wrapper check */
+/* payload = the wrapper's original's path, dir/.real/base. Answers 1 if it fits, and makes no wrapper check. */
 int payload_of(const char *wrapper, char *payload);
-/* 1 if v is an identity file that is a host symlink, out = its text; -EINVAL if not a symlink; 0 otherwise */
+/* 1 if v is an identity file that is a host symlink, with out its text, -EINVAL if not a symlink, 0 otherwise */
 int vis_readlink_identity(const char *v, char *out);
 int vis_is_identity_file(const char *v); /* 1 if v is exactly a host identity file */
 /* 1 if v is exactly an identity directory the host has as a directory, 2 if its host name is a link, else 0 */
@@ -292,23 +303,25 @@ int vis_identity_dir_kind(const char *v);
 int vis_in_data(const char *v); /* 1 if v lies under a data directory (6.2) */
 
 /* ---------- the canonicalisation cache (cache.c, 7.4.4) ---------- */
-void cache_init(pid_t pid, void *page); /* pid: the process's own; page: the lock's, mapped already, or 0 */
+void cache_init(pid_t pid, void *page); /* pid is the process's own, page the lock's, mapped already, or 0 */
 /* 1 when the caller, pid, shares the memory of its parent, ppid: a vfork child (7.5.4), by the cache's own page */
 int vfork_child(pid_t pid, pid_t ppid);
 enum { CK_NONE = 1, CK_DIR, CK_LINK, CK_FILE, CK_WRAPPER };
-int cache_get(const char *v, char *link_out); /* 0 on a miss; link_out PATH_MAX gets a symlink's text */
+int cache_get(const char *v, char *link_out); /* 0 on a miss. link_out, PATH_MAX, gets a symlink's text */
 void cache_put(const char *v, int kind, const char *link);
-/* one lstat on a miss, two more for a regular file's wrapper check; 0 only if a readlink raced */
+/* one lstat on a miss, and one more, of the original, for a file with the launcher's inode or size. Answers 0 only if
+ * a readlink raced. */
 int cache_classify(const char *v, const char *real, char *tmp);
 
 /* ---------- canonicalisation (canon.c) ---------- */
-/* canon's rule for the last component, after the kernel's lookup flags (fs/namei.c). WALK_FOLLOW follows a final
- * symlink (LOOKUP_FOLLOW); without it the walk stops at the link itself, unless a trailing slash asks for a directory,
- * which the kernel follows (lookup_last). WALK_PARENT is a call that looks the last name up in its parent
- * (filename_parentat: a create, a delete, a rename, link's new name, open with O_CREAT): the walk stops before the
- * last component when a trailing slash ends it, whatever it is, and the caller judges the slash, as the kernel does
- * after the parent's walk (EISDIR for O_CREAT before any lookup, EEXIST or ENOENT for a create, ENOTDIR for a delete);
- * without a trailing slash WALK_FOLLOW decides, since O_CREAT follows what the lookup found (open_last_lookups) */
+/* canon's rule for the last component, after the kernel's lookup flags (fs/namei.c).
+ * - WALK_FOLLOW follows a final symlink (LOOKUP_FOLLOW). Without it the walk stops at the link itself, unless a
+ *   trailing slash asks for a directory, which the kernel follows (lookup_last).
+ * - WALK_PARENT is a call that looks the last name up in its parent (filename_parentat): a create, a delete, a rename,
+ *   link's new name, open with O_CREAT. When a trailing slash ends the path, the walk stops before the last
+ *   component, whatever it is. The caller judges the slash, as the kernel does after the parent's walk: EISDIR for
+ *   O_CREAT before any lookup, EEXIST or ENOENT for a create, ENOTDIR for a delete. Without a trailing slash,
+ *   WALK_FOLLOW decides, since O_CREAT follows what the lookup found (open_last_lookups). */
 #define WALK_FOLLOW 1
 #define WALK_PARENT 2
 _Static_assert(WALK_FOLLOW == 1, "a caller passes a truth value for it: follow, or do not");
@@ -318,7 +331,8 @@ int fd_virtual(int fd, char *out);
 long fd_real_path(int fd, char *out); /* the kernel's own name for the descriptor, its length or -errno */
 int cwd_virtual(char *out);
 int is_self_exe(const char *p, pid_t pid); /* /proc/self/exe in any spelling, for this process */
-/* another process's exe link v whose text is the launcher: text becomes the program it runs (PATH_MAX); 1 if so */
+/* another process's exe link v whose text is the launcher: 1 with text (PATH_MAX) replaced by the program it runs, -1
+ * for a process the caller traces (canon.c), and 0 otherwise. */
 int other_exe(const struct scratch *S, const char *v, char *text);
 /* the TracerPid of the status file at path, 0 for none or one unreadable (7.6) */
 long tracer_of(const char *path);
@@ -326,28 +340,32 @@ long tracer_of(const char *path);
 /* ---------- loader (loader.c) ---------- */
 /* the buffer the program's real path is resolved into, PATH_MAX, which loader_run loads and gdb's script reads (7.6) */
 char *loader_real(void);
-/* reads the first bytes of fd, the file the startup loads, for loader_run, into S->rest: returns their count, *bytes
- * the bytes, which last until the next walk */
+/* Reads the first bytes of fd, the file the startup loads, into S->rest for loader_run. Returns their count, with
+ * *bytes the bytes, which last until the next walk. */
 long loader_head(struct scratch *S, int fd, const char **bytes);
-/* fd: the file at loader_real(), open, its head read by loader_head; S: the start's chunk, released before the jump */
+/* fd is the file at loader_real(), open, its head read by loader_head. S is the start's chunk, released before the
+ * jump. */
 __attribute__((noreturn)) void loader_run(struct scratch *S, const char *vpath, int fd, long argc, char **argv,
                                           char **envp, const unsigned long *auxv);
-/* path, relative to dfd, opened with flags and O_CLOEXEC, the soft descriptor limit raised to the hard one for the open
- * when the program is at it (7.4.5): the descriptor or -errno */
+/* path, relative to dfd, opened with flags and O_CLOEXEC: the descriptor or -errno. When the program is at its
+ * descriptor limit, the soft limit is raised to the hard one for the open (7.4.5). */
 long open_borrowed(int dfd, const char *path, int flags);
-/* 1 has interp, 0 none, <0 -errno as load_elf_binary answers before its point of no return; buf >= 7680 bytes;
- * is_launcher: whether the file carries a launcher's note */
+/* 1 has interp, 0 none, <0 -errno as load_elf_binary answers before its point of no return. buf >= 7680 bytes.
+ * is_launcher: whether the file carries a launcher's note. */
 int elf_probe(const char *real, char *interp, int *is_launcher, void *buf);
-/* the kernel's checks of a program's interpreter once opened (load_elf_binary, before begin_new_exec): 0 or -errno,
- * EIO for a header the file does not hold whole, ELIBBAD for one that is not this machine's ELF; buf >= 208 bytes */
+/* the kernel's checks of a program's interpreter once opened (load_elf_binary, before begin_new_exec): 0 or -errno.
+ * EIO for a header the file does not hold whole, ELIBBAD for one that is not this machine's ELF. buf >= 208 bytes. */
 int elf_interp_probe(const char *real, void *buf);
-/* 7.4.5: an exec's checks of a file before it reads it, in the kernel's order: the name's own error, EACCES for a
- * directory or a special file, then the kernel's own answer to X_OK for this process, triads and search included; st
- * gets its stat. A handler makes them of an exec inside and the start of its target, of a loader a header names and
- * of a descriptor's file alike. */
+/* 7.4.5: an exec's checks of a file before it reads it, in the kernel's order:
+ * - the name's own error;
+ * - EACCES for a directory or a special file;
+ * - the kernel's own answer to X_OK for this process, triads and search included.
+ *
+ * st gets its stat. A handler makes them of an exec inside, and the start of its target, of a loader a header names
+ * and of a descriptor's file alike. */
 long exec_file_checks(const char *real, struct kstat *st);
-/* the same of a virtual path v, whose real path real gets: first EACCES for one under a data directory, which is
- * never executed (6.2) */
+/* The same of a virtual path v, whose real path real gets. First comes EACCES for one under a data directory, which is
+ * never executed (6.2). */
 long exec_checks(const char *v, char *real, struct kstat *st);
 
 /* ---------- filter (filter.c) ---------- */
@@ -366,13 +384,13 @@ struct sock_fprog {
 #define PROBE_BASE 0x800U
 #define PROBE_ERRNO(v) (PROBE_BASE | (unsigned)(v))
 _Static_assert(FILTER_VERSION <= 0xff, "the probe's errno holds the filter's version in its low byte");
-/* 0: no filter of ours inherited; otherwise the inherited filter's version (7.4.2) */
+/* 0 where no filter of ours is inherited, otherwise the inherited filter's version (7.4.2) */
 int filter_probe(void);
 void filter_install(void);
-/* a program's own filter, body of n instructions, made into the one the handler installs for it (7.4.2): the
- * prologue, the body with each return of an action other than ALLOW sent through the page's exemption, and the
- * epilogue, in out, which holds BPF_MAXINSNS; returns its length, or -EINVAL where the kernel refuses the body,
- * -ENOSYS where the launcher does */
+/* A program's own filter, body of n instructions, made into the one the handler installs for it (7.4.2). out, which
+ * holds BPF_MAXINSNS, gets the prologue, the body with each return of an action other than ALLOW sent through the
+ * page's exemption, and the epilogue. Returns its length, or -EINVAL where the kernel refuses the body, -ENOSYS where
+ * the launcher does. */
 long filter_wrap(const struct sock_filter *body, long n, struct sock_filter *out);
 extern const int path_syscalls[];
 extern const int n_path_syscalls;
@@ -381,8 +399,8 @@ extern const int n_path_syscalls;
 void handler_install(void);
 /* 1 once a program's filter may exist in this process: set before an install, and by the start under one (7.4.2) */
 extern volatile int program_filters;
-/* The trap's record (7.5.7), made by the handler's entry stub on its stack before anything else, its address in a
- * register reserved for it throughout the launcher's code (r15, x27): what a trampoline reads of a trap it
+/* The trap's record (7.5.7), made by the handler's entry stub on its stack before anything else. Its address is in a
+ * register reserved for it throughout the launcher's code (r15, x27). It is what a trampoline reads of a trap it
  * interrupts. The offsets are the re-issue slot's and the entry stub's (launcher.c, handler.c). */
 struct trap {
     unsigned long magic; /* TRAP_MAGIC */
@@ -440,7 +458,7 @@ void scratch_test_between(void *chunk); /* scratch.c calls it between a sweep's 
 #endif
 
 /* ---------- CPU level (isa.c) ---------- */
-/* 1 yes, 0 no, -1 unknown string; auxv for AT_HWCAP on aarch64 */
+/* 1 yes, 0 no, -1 an unknown string. auxv gives AT_HWCAP on aarch64. */
 int isa_supported(const char *isa, const unsigned long *auxv);
 #if !defined(__aarch64__)
 /* the x86-64 decision, testable on the host */
