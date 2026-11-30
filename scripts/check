@@ -77,7 +77,7 @@ fi
 # on an aarch64 machine neither is installed (pyproject.toml): the shell and the TOML are checked on x86-64
 [ -x .venv/bin/taplo ] || echo "check: no taplo for $(uname -m); pyproject.toml's format unchecked here"
 if [ -x .venv/bin/shellcheck ]; then
-    run "$UV" run --quiet shellcheck --severity=style --shell=sh --enable=add-default-case,quote-safe-variables \
+    run "$UV" run --quiet shellcheck --severity=style --shell=sh --enable=add-default-case,avoid-nullary-conditions,deprecate-which,quote-safe-variables,useless-use-of-cat \
         --external-sources --source-path=SCRIPTDIR "$@"
 else
     echo "check: no shellcheck for $(uname -m); the shell scripts unchecked here"
