@@ -1,19 +1,20 @@
 # exclave: design
 
-This document is exclave's design and specification: the format of an
-exclave, what the launcher does and why, the rules a program inside
-sees, the `exclave` command, where it runs, its limitations, its
-performance and how it is tested. `README.md` is the guide to using it;
-this document is the reference behind it, and it reads on its own.
+This document is exclave's design and specification. It describes the
+format of an exclave, what the launcher does and why, and the rules a
+program inside sees. It also covers the `exclave` command, where it
+runs, its limitations, its performance and how it is tested.
+`README.md` is the guide to using exclave. This document is the
+reference behind it, and it reads on its own.
 
 Source comments cite this document by section number, "(7.4.5)", and
-by numbered item, "(13 item 31)", "(17 item 4)"; those numbers are
-stable. Two short forms appear in the code: "8.1.N" means rule N of
+by numbered item, "(13 item 31)", "(17 item 4)". Those numbers are
+stable. The code also uses two short forms. "8.1.N" means rule N of
 8.1, and "17.N" means item N of section 17.
 
 **Contents.** Sections 1 to 5 say what exclave is for and name its
-parts; 6 to 10 specify it; 11 to 13 bound it; 14 to 19 justify and
-measure it.
+parts. Sections 6 to 10 specify it, 11 to 13 bound it, and 14 to 19
+justify and measure it.
 
 | Section | What it holds |
 |---|---|
@@ -41,15 +42,19 @@ measure it.
 
 exclave turns Linux software that depends on its environment,
 compilers included, into a directory that behaves like a single static
-executable. The directory can be copied anywhere and any program in it
-run by path. The software inside never touches a host library, header
-or loader, and reads no host configuration but eleven identity files
-and three identity directories: who the users are, how names resolve,
-which certificate authorities are trusted, what the time zone is
-(8.4). There is no daemon, no image store, no package
-manager, no installation step, no host binary and no privilege of any
-kind: no root, no setuid helper, no user or mount namespaces. There is
-one run-time knob, `EXCLAVE_LOG`, and it only logs.
+executable. The directory can be copied anywhere, and any program in it
+runs by path.
+
+The software inside never touches a host library, header or loader.
+Of the host's configuration it reads only eleven identity files and
+three identity directories (8.4). They say who the users are, how
+names resolve, which certificate authorities are trusted and what the
+time zone is.
+
+exclave has no daemon, image store, package manager, installation step
+or host binary. It needs no privilege of any kind: no root, no setuid
+helper, no user or mount namespaces. It has one run-time knob,
+`EXCLAVE_LOG`, which only logs.
 
 An **exclave** is that directory, `name.exclave/`:
 
@@ -63,68 +68,75 @@ name.exclave/
   README             what an exclave is, for whoever finds one
 ```
 
-Every executable file in `tree/`, ELF or script, is a **wrapper**: a
-hard link to the launcher standing at the program's own path, with the
-**original** beside it in `.real/`. The launcher needs no libc and no
-loader of its own (7.1), and a Linux kernel with seccomp filtering and
-`/proc` is all it needs (12).
+Every executable file in `tree/`, ELF or script, is a **wrapper**. A
+wrapper is a hard link to the launcher at the program's own path, and
+the **original** stands beside it in `.real/`. The launcher needs no
+libc and no loader of its own (7.1). It needs only a Linux kernel with
+seccomp filtering and `/proc` (12).
 
 **What happens when a program runs.** Running
 `name.exclave/tree/usr/bin/gcc` from any shell goes like this:
 
-1. The kernel executes the launcher, since the wrapper is a hard link
-   to it, under gcc's name, so the kernel, `ps` and `/proc` see gcc's
-   process identity (7.2).
+1. The wrapper is a hard link to the launcher, so the kernel executes
+   the launcher under gcc's name. The kernel, `ps` and `/proc` see
+   gcc's process identity (7.2).
 2. The launcher walks up from its own path, `/proc/self/exe`, to the
-   directory that holds `.exclave/manifest`, parses the manifest and
+   directory that holds `.exclave/manifest`. It parses the manifest and
    checks the CPU level (7.2, 7.7).
 3. It reads the top level of `tree/` and compiles the **visibility
-   rule**, which decides for every path whether the tree or the host
+   rule**. The rule decides for every path whether the tree or the host
    answers for it (8).
 4. It installs the **translator**: a `SIGSYS` handler, and a seccomp
    filter that traps every path-taking syscall (7.4).
-5. It maps `.real/gcc` and the loader its `PT_INTERP` names, the
-   exclave's own `ld.so`, into the process, and jumps to the loader
-   (7.3).
+5. It maps `.real/gcc` into the process, with the loader its
+   `PT_INTERP` names, the exclave's own `ld.so`. Then it jumps to the
+   loader (7.3).
 
-From then on every path syscall of gcc traps, and the handler rewrites
-the path so that `tree/` is projected onto `/`, or leaves it to the
-host, and re-issues the call. The filter stays in force across `fork`
-and `execve`, so `cc1`, `as`, `ld` and every other descendant is
-translated too, whatever its file (7.4.5).
+From then on every path syscall of gcc traps. The handler either
+rewrites the path, so that `tree/` is projected onto `/`, or leaves it
+to the host. Then it re-issues the call. The filter stays in force
+across `fork` and `execve`, so `cc1`, `as`, `ld` and every other
+descendant is translated too, whatever its file (7.4.5).
 
-Inside an exclave there is one world and one libc: every program,
+Inside an exclave there is one world and one libc. Every program,
 wherever its file lives, sees the exclave's tree and runs on the
-exclave's loader. The exclave owns the top-level entries its tree
-ships, such as `/usr` and `/etc`; the host owns everything else, such
-as `/home`, the kernel's volatile directories (`/proc`, `/tmp` and the
-rest), and the identity files and directories such as `/etc/passwd`,
-`/etc/resolv.conf` and `/etc/ssl/certs` (8.1). Paths the exclave owns are read-only: the
-handler refuses every write to them with the error the kernel gives on
-a read-only bind mount (8.2). The manifest can move a path to either
-side; anything the tree can say about itself the launcher reads from
-the tree, so the manifest holds little else (6.2, 6.3).
+exclave's loader.
+
+The exclave owns the top-level entries its tree ships, such as `/usr`
+and `/etc`. The host owns everything else (8.1). That includes
+`/home`, the kernel's volatile directories (`/proc`, `/tmp` and the
+rest), and the identity files and directories, such as `/etc/passwd`,
+`/etc/resolv.conf` and `/etc/ssl/certs`.
+
+Paths the exclave owns are read-only. The handler refuses every write
+to them with the error the kernel gives on a read-only bind mount
+(8.2). The manifest can move a path to either side. The launcher reads
+from the tree anything the tree can say about itself, so the manifest
+holds little else (6.2, 6.3).
 
 The **`exclave` command** (10) is one static executable per
-architecture that carries its launcher (10.5); its commands take
-a directory, and it holds no network code. The fetchers, the step
-before it, are a program of their own, **`exclave-fetch`** (10.1). Its input is an unwrapped exclave, a plain
-directory holding `tree/` that ordinary tools can edit; `unpack`, the
-step before it, makes one from `.deb`, `.apk` or `.rpm` packages, and
-`tar` or `debootstrap` make others (10.1). `wrap` turns any such tree
-into a runnable exclave: it puts the wrappers in place, checks
-statically that every ELF file resolves inside the exclave and names
-one loader, and records every input and the output by hash. It also
-checks an exclave against the logs of real runs and prunes it to what
-traced workloads touched.
+architecture, and it carries its launcher (10.5). Its commands take a
+directory, and it holds no network code. The fetchers, the step before
+it, are a program of their own, **`exclave-fetch`** (10.1).
 
-exclave is not a security sandbox: a program that wants to escape the
-translation can (3, 13). It is a way to make software hermetic and
+`wrap`'s input is an unwrapped exclave: a plain directory holding
+`tree/`, which ordinary tools can edit. `unpack`, the step before
+`wrap`, makes one from `.deb`, `.apk` or `.rpm` packages, and `tar` or
+`debootstrap` make others (10.1).
+
+`wrap` turns any such tree into a runnable exclave. It puts the
+wrappers in place, and checks statically that every ELF file resolves
+inside the exclave and names one loader. It records every input and
+the output by hash. The command also checks an exclave against the
+logs of real runs, and prunes it to what traced workloads touched.
+
+exclave is not a security sandbox. A program that wants to escape the
+translation can (3, 13). exclave makes software hermetic and
 relocatable without asking the host for anything.
 
 **Reading this document.** To use exclave, start with `README.md`.
 What a program inside sees is the format (6) and the visibility rule
-(8); how the launcher achieves it is 7, and what compilers need is 9.
+(8). How the launcher achieves it is 7, and what compilers need is 9.
 The command is 10, where exclaves run is 12, and what does not work
 is 13. Why not another approach is 14 and 15, and the cost is 16. A
 contributor wants 17, how a change is tested, and 19, what is settled.
@@ -132,49 +144,52 @@ contributor wants 17, how a change is tested, and 19, what is settled.
 ## 2. Status
 
 exclave is experimental software. It works and is tested as described
-below, but it has not been released: there is no release, the commit
-gate and the kernel matrix run on the reference machine or on GitHub's
-hosted runners when a maintainer dispatches the workflow (17).
-Versions are ordinals, and no version yet promises to read what
-another wrote: what one build reads that another wrote carries a
-version by which it is refused rather than misread (6.7).
+below. A release holds the commands for x86-64 alone (10.5, 13 item
+66), and no version promises to read what another version wrote (6.7).
+The commit gate and the kernel matrix run on the reference machine, or
+on GitHub's hosted runners when a maintainer dispatches the workflow
+(17).
+
+Versions are ordinals. Everything one build reads that another wrote
+carries a version, so a reader refuses a version it does not know
+rather than misreading it (6.7).
 
 What is built and tested:
 
 - **The launcher** for x86-64 and aarch64, from one freestanding C
   source (7).
-- **The `exclave` command**, reading Debian and Ubuntu `.deb`, Alpine
-  `.apk` and `.rpm` packages through one reader interface (10.1), and
-  `exclave-fetch`, which downloads a package closure from a Debian,
-  Ubuntu, Alpine or rpm repository, every file checked against the
-  repository's signatures (10.1).
-- **Four exclave kinds**, made from distribution packages: a gcc
-  exclave from Ubuntu 24.04, which builds zlib, Lua, SQLite and re2c
-  from source with their own configure scripts; an Alpine exclave on
-  musl; a Fedora exclave; and a clang exclave that compiles C and C++
-  (9, 17).
-- **A glibc sysroot as a data directory**: CentOS 7's glibc inside the
-  gcc exclave, never executed, links outputs against glibc 2.17, which
-  run natively on any later glibc (9).
-- **aarch64, experimental**: the launcher runs there, tested by the
-  gate on GitHub's aarch64 runner and in emulated rows of the kernel
-  matrix on kernels with 4 KB and with 64 KB pages (12.1, 13 item
-  43); the exclave it runs is made on either architecture (10.1). It
-  is not fully supported, and a release does not carry it (13 item
-  66).
+- **The `exclave` command**, which reads Debian and Ubuntu `.deb`,
+  Alpine `.apk` and `.rpm` packages through one reader interface
+  (10.1). Beside it, `exclave-fetch` downloads a package closure from a
+  Debian, Ubuntu, Alpine or rpm repository, and checks every file
+  against the repository's signatures (10.1).
+- **Four exclave kinds**, made from distribution packages (9, 17):
+  - a gcc exclave from Ubuntu 24.04, which builds zlib, Lua, SQLite and
+    re2c from source with their own configure scripts;
+  - an Alpine exclave on musl;
+  - a Fedora exclave;
+  - a clang exclave that compiles C and C++.
+- **A glibc sysroot as a data directory**: CentOS 7's glibc sits inside
+  the gcc exclave and is never executed. The exclave links outputs
+  against it, glibc 2.17, and they run natively on any later glibc (9).
+- **aarch64, experimental**: the launcher runs there. The gate tests it
+  on GitHub's aarch64 runner. Emulated rows of the kernel matrix test
+  it on kernels with 4 KB and with 64 KB pages (12.1, 13 item 43). The
+  exclave it runs can be made on either architecture (10.1). aarch64 is
+  not fully supported, and a release does not carry it (13 item 66).
 - **gdb** debugs a program in an exclave through a script the launcher
   carries, once the exclave is in gdb's auto-load safe-path (7.6, 13.1).
-- **The command as one file**: `build/exclave`, static Go carrying its
-  launcher, unpacks packages and wraps, checks and prunes an exclave
-  with nothing beside it, and `build/exclave-fetch` beside it fetches
+- **The command as one file**: `build/exclave` is static Go and carries
+  its launcher. With nothing beside it, it unpacks packages and wraps,
+  checks and prunes an exclave. `build/exclave-fetch` beside it fetches
   the packages (10.5).
-- **Trace pruning**: in `scripts/example`, a hello-world compile against the
-  CentOS 7 sysroot keeps a few hundred of the gcc exclave's files and
-  symlinks, the originals in `.real/` included; the pruned copy
-  compiles the program again (10.4).
+- **Trace pruning**: in `scripts/example`, pruning to a hello-world
+  compile against the CentOS 7 sysroot keeps a few hundred of the gcc
+  exclave's files and symlinks, the originals in `.real/` included. The
+  pruned copy compiles the program again (10.4).
 
-`scripts/example` walks from a clean checkout to a program built inside an
-exclave that runs on any glibc since 2.17, showing every command.
+`scripts/example` walks from a clean checkout to a program built inside
+an exclave that runs on any glibc since 2.17, showing every command.
 
 How it is tested (17):
 
@@ -186,32 +201,31 @@ How it is tested (17):
   resolution against `openat2` with `RESOLVE_IN_ROOT` (17 items 1
   and 2).
 - **The syscall probe**: every trapped path and descriptor syscall,
-  with every flag and path form, run under `bwrap` and under the
-  launcher and compared case by case, each difference from the kernel
-  fixed, accepted under a named reason or listed as an open defect (17
-  item 7).
+  with every flag and path form, runs under `bwrap` and under the
+  launcher, and the two are compared case by case. Each difference from
+  the kernel is fixed, accepted under a named reason or listed as an
+  open defect (17 item 7).
 - **Docker's default seccomp profile**: a workload in each exclave runs
   under it, standing for a CI container where user namespaces are
   blocked (17 item 5).
-- **The commit gate**, `scripts/gate`, which runs the unit tests, the
-  suite, the oracles and the probe on the gcc exclave, and
-  `scripts/extra`, the broader and slower checks on the
-  four exclaves, run when asked; an oracle that cannot run on the
-  machine, for want of `bwrap` or user namespaces, is reported as
-  SKIP, not as passing (17).
+- **The commit gate**: `scripts/gate` runs the unit tests, the suite,
+  the oracles and the probe on the gcc exclave. `scripts/extra` runs
+  the broader and slower checks on the four exclaves, when asked. An
+  oracle that cannot run on the machine, for want of `bwrap` or user
+  namespaces, is reported as SKIP, not as passing (17).
 - **The kernel matrix**: the gcc exclave passes the suite in QEMU
-  virtual machines of distributions from CentOS 7 at kernel 3.10
-  to Ubuntu 26.10 at 7.3, Alpine 3.20's musl userland and Fedora's
-  enforcing SELinux among them; on experimental aarch64 (13 item 66),
-  an arm64 gcc exclave passes it in an emulated arm64 Ubuntu 24.04.
-  Every oracle a row's kernel can run
-  passes; CentOS 7, without user namespaces, runs none (12.1).
+  virtual machines of distributions from CentOS 7 at kernel 3.10 to
+  Ubuntu 26.10 at 7.3. Alpine 3.20's musl userland and Fedora's
+  enforcing SELinux are among them. On experimental aarch64 (13 item
+  66), an arm64 gcc exclave passes the suite in an emulated arm64
+  Ubuntu 24.04. Every oracle a row's kernel can run passes. CentOS 7,
+  without user namespaces, runs none (12.1).
 
-**The reference machine.** Figures in this document were measured,
-unless a section says otherwise, in October 2026 on one machine: an
-AMD Ryzen AI 7 350 (Zen 5, 8 cores, 16 threads), Ubuntu 24.04, kernel
-7.0, glibc 2.39, a ZFS filesystem. From an ordinary terminal there,
-AppArmor denies user namespaces (4.3).
+**The reference machine.** Unless a section says otherwise, figures in
+this document were measured in October 2026 on one machine: an AMD
+Ryzen AI 7 350 (Zen 5, 8 cores, 16 threads), Ubuntu 24.04, kernel 7.0,
+glibc 2.39, a ZFS filesystem. From an ordinary terminal there, AppArmor
+denies user namespaces (4.3).
 
 ## 3. Goals and non-goals
 
@@ -232,25 +246,26 @@ Goals:
    can be run, symlinked or handed to another program, from anywhere.
 6. **Software unmodified.** Compiled-in absolute paths, multi-process
    drivers, `dlopen`, locale and NSS loading, scripts and static
-   binaries work without rebuilding or patching; originals stay
+   binaries work without rebuilding or patching. Originals stay
    byte-identical.
 7. **Uniform behaviour.** One mechanism, one world, one libc, one shape
    of exclave, one code path. The same exclave behaves the same on
    every host and every medium. The launcher has one run-time knob,
-   `EXCLAVE_LOG`, which only logs; the tool's commands take paths,
-   and `format --check` is their one flag (`exclave-fetch`, the step
-   before it, takes the arguments a download needs).
+   `EXCLAVE_LOG`, which only logs. The tool's commands take paths, and
+   `format --check` is their one flag. `exclave-fetch`, the step before
+   the tool, takes the arguments a download needs.
 8. **Verifiability.** Isolation and libc homogeneity are checkable by
    the tool, statically and by trace.
 
 Non-goals:
 
-- **Security sandboxing.** The translation can be bypassed by a program
-  that wants to; untrusted code needs a real sandbox. A program's own
-  seccomp sandbox inside an exclave confines the program's own calls,
-  not an attacker who has gained code execution in it: the syscall page
-  at a fixed address holds `syscall; ret`, and the program's filter lets
-  every call from it through (7.4.2, 13 item 5).
+- **Security sandboxing.** A program that wants to can bypass the
+  translation, so untrusted code needs a real sandbox. A program's own
+  seccomp sandbox inside an exclave confines the program's own calls.
+  It does not confine an attacker who has gained code execution in the
+  program. The syscall page at a fixed address holds `syscall; ret`,
+  and the program's filter lets every call from it through (7.4.2, 13
+  item 5).
 - **Resource control, networking and process namespaces.**
 - **Anything but little-endian 64-bit Linux**, and cross-architecture
   emulation, including 32-bit programs in a 64-bit exclave.
@@ -274,9 +289,9 @@ A Linux program is bound to the machine it was built for in four ways:
    handful of libc variables that name files.
 
 Static linking addresses only the second. Modern software adds habits
-of its own on top: glibc's `posix_spawn`, for one, asks the kernel
-through `clone3` to reset signal handlers in the child, which a
-translator in the process has to account for (7.5.5).
+of its own on top. glibc's `posix_spawn`, for one, asks the kernel
+through `clone3` to reset signal handlers in the child, and a
+translator in the process has to account for that (7.5.5).
 
 ### 4.2 Existing approaches
 
@@ -285,75 +300,77 @@ translator in the process has to account for (7.5.5).
 | Static linking | Only binding 2. |
 | Docker, Podman | Daemon or system binary, global image store, root or user-namespace setup. |
 | AppImage | Host loader and libc; FUSE or extraction. |
-| Nix, Guix | A store at a fixed absolute path is global state. `guix pack -RR` picks the best of user namespaces, PRoot and fakechroot per host, a defensible design whose behaviour varies by host, the criticism 4.3 makes of a second backend. |
+| Nix, Guix | A store at a fixed absolute path is global state. `guix pack -RR` picks the best of user namespaces, PRoot and fakechroot per host. The design is defensible, but its behaviour varies by host, the criticism 4.3 makes of a second backend. |
 | Conda, Spack, Linuxbrew, uninative | Absolute paths patched in; a fixed prefix or re-patching on every move. |
 | PRoot, CARE, CDE | A ptrace supervisor on every syscall; the ptrace slot taken. |
 | Zig | Owns the compiler source. Not applicable to software one did not write. |
 
-The generalisation: **an exclave is the tree the program expects, plus
-a manifest, plus entry points; the design question is how that tree is
-projected onto the paths the binaries contain.** Section 15 covers the
-related systems in detail, including the precedents for shadow
-wrappers.
+The generalisation is this. **An exclave is the tree the program
+expects, plus a manifest, plus entry points. The design question is how
+that tree is projected onto the paths the binaries contain.** Section
+15 covers the related systems in detail, including the precedents for
+shadow wrappers.
 
 ### 4.3 The privilege constraint, measured
 
 User plus mount namespaces would be the obvious projection. On the
-reference machine, a test binary run from an ordinary terminal gets
-`unshare(CLONE_NEWUSER)` accepted and then `EACCES` on
-`/proc/self/setgroups`, `EPERM` on `uid_map` and `EPERM` on `mount`:
+reference machine, a test binary run from an ordinary terminal calls
+`unshare(CLONE_NEWUSER)`, which succeeds. It then gets `EACCES` on
+`/proc/self/setgroups`, `EPERM` on `uid_map` and `EPERM` on `mount`.
 AppArmor moves an unconfined process that creates a user namespace into
-a profile that denies all capabilities. Docker's default seccomp
-profile blocks user namespaces inside containers. Many HPC clusters,
-RHEL 7 and hardened kernels disable them. Escaping any of these needs
-root, or a setuid helper such as the `bwrap` some distributions ship,
-which the design declines to depend on.
+a profile that denies all capabilities.
+
+Docker's default seccomp profile blocks user namespaces inside
+containers. Many HPC clusters, RHEL 7 and hardened kernels disable
+them. Escaping any of these needs root, or a setuid helper such as the
+`bwrap` some distributions ship. The design declines to depend on such
+a helper.
 
 A second backend for hosts that do allow namespaces would make
-behaviour vary by machine and double the code, for no gain where it
-matters most: a compute-bound compile already runs within noise of
-native under the launcher (16). Namespaces are therefore not part of
-the design. Where they are available they serve as the test oracle
-(17 item 1).
+behaviour vary by machine and double the code. It would gain nothing
+where it matters most, since a compute-bound compile already runs
+within noise of native under the launcher (16). Namespaces are
+therefore not part of the design. Where they are available they serve
+as the test oracle (17 item 1).
 
 ## 5. Concepts and names
 
 | Name | What it is |
 |---|---|
-| **exclave** | The project, its repository and the bundle format: a directory `name.exclave/`, the unit one copies, shares and runs. An exclave is a piece of one country inside another, whose own rules hold within its border and the host's everywhere else, as the visibility rule (8) does for paths. |
+| **exclave** | The project, its repository and the bundle format. The bundle is a directory, `name.exclave/`, the unit one copies, shares and runs. In geography an exclave is a piece of one country inside another. Its own rules hold within its border and the host's everywhere else, as the visibility rule (8) does for paths. |
 | **tree** | `name.exclave/tree/`, the tree the software sees as `/`. |
 | **`.exclave/`** | The format's own files, in a hidden directory so that a shortcut never collides with one. |
-| **manifest** | `.exclave/manifest`, the one file the launcher reads besides the tree: the CPU level (`cpu`) and the visibility overrides (`data`, `host`, `own`). `exclave 1` alone is a valid manifest (6.2). |
-| **hashes** | `.exclave/hashes`: every input, the launcher, the manifest and the tree by hash; its records begin `hashes 1` and name the `tool` and the `launcher`. A record, not a locator (6.4). |
-| **shortcut** | A symlink the maker puts at the top of the exclave, pointing at a wrapper in the tree; a convention, not a record. |
-| **README** | `name.exclave/README`: what an exclave is and how to run it, for whoever finds one; the tool writes it where the exclave has none, and nothing reads it. |
+| **manifest** | `.exclave/manifest`, the one file the launcher reads besides the tree. It holds the CPU level (`cpu`) and the visibility overrides (`data`, `host`, `own`). `exclave 1` alone is a valid manifest (6.2). |
+| **hashes** | `.exclave/hashes`: every input, the launcher, the manifest and the tree by hash. Its records begin `hashes 1` and name the `tool` and the `launcher`. A record, not a locator (6.4). |
+| **shortcut** | A symlink the maker puts at the top of the exclave, pointing at a wrapper in the tree. A convention, not a record. |
+| **README** | `name.exclave/README`: what an exclave is and how to run it, for whoever finds one. The tool writes it where the exclave has none, and nothing reads it. |
 | **launcher** | `.exclave/launcher`, one static freestanding `ET_DYN` binary: wrapper, loader and resident translator (7). |
 | **wrapper** | A hard link to the launcher at an executable's own path in the tree. |
 | **original** | The original executable, at `<dir>/.real/<name>` beside its wrapper. |
 | **translator** | The launcher's resident part: the seccomp filter and the **handler**, its `SIGSYS` handler, together (7.4). |
 | **syscall page** | The page at the fixed address `0x7fe00000` through which the launcher makes every syscall of its own; the filter allows a call from it untranslated (7.4.2). |
 | **filter version** | The number a launcher's filter answers the version probe with. A launcher runs under an inherited filter of its own version alone and refuses another's by name (7.4.2, 13 item 45). |
-| **handler-call slot** | The slot of the syscall page from which a trampoline calls a program's handler, its return address at the restorer's instructions that the filter answers from there with an error (7.4.2, 7.5.7). |
-| **re-issue slot** | The slot of the syscall page through which the handler makes every call on the program's behalf; it makes none once a program's handler has redirected the program (7.4.2, 7.5.7). |
-| **trampoline** | The launcher's code that the kernel runs in place of a program's signal handler: outside a trapped call it jumps to the handler as the kernel would; inside one it gives the handler the trap site's frame and ends the call as the handler decides (7.5.7). |
-| **version probe** | The `uname` with a magic argument that a launcher issues at startup: an inherited filter answers with its version, and `EFAULT` means none (7.2, 7.4.2). |
+| **handler-call slot** | The slot of the syscall page from which a trampoline calls a program's handler. The call is followed by the restorer's two instructions, which the handler's return runs, and the filter answers their `rt_sigreturn` from there with an error (7.4.2, 7.5.7). |
+| **re-issue slot** | The slot of the syscall page through which the handler makes every call on the program's behalf. The slot makes no call once a program's handler has redirected the program (7.4.2, 7.5.7). |
+| **trampoline** | The launcher's code that the kernel runs in place of a program's signal handler. Outside a trapped call it jumps to the handler as the kernel would. Inside one it gives the handler the trap site's frame and ends the call as the handler decides (7.5.7). |
+| **version probe** | The `uname` with a magic argument that a launcher issues at startup. An inherited filter answers with its version, and `EFAULT` means none (7.2, 7.4.2). |
 | **positional entry** | `name.exclave/.exclave/launcher PROGRAM ARGS...`, which runs a program that has no wrapper, a host tool or a built output, inside the exclave (7.2). |
-| **loader path** | How a program without a wrapper runs inside an exclave: the handler, or the positional entry, re-execs the launcher with the target in `EXCLAVE_EXEC`, and that launcher loads it with the exclave's loader (7.4.5, 7.6). |
-| **one-step host check** | One `openat2` with `RESOLVE_NO_SYMLINKS` standing in for the `lstat` of each of three or more plainly host-owned directories in a path walk, where the tree's mount allows it (7.4.4). |
+| **loader path** | How a program without a wrapper runs inside an exclave. The handler, or the positional entry, re-execs the launcher with the target in `EXCLAVE_EXEC`, and that launcher loads it with the exclave's loader (7.4.5, 7.6). |
+| **one-step host check** | One `openat2` with `RESOLVE_NO_SYMLINKS` in place of an `lstat` of each of three or more plainly host-owned directories in a path walk. The launcher uses it where the tree's mount allows it (7.4.4). |
 | **exclave path** | A path the tree answers for, read-only (8.1, 8.2). |
 | **host path** | A path the host answers for, as it would without the exclave (8.1). `host` and `own` records in the manifest move a path to either side. |
 | **placeholder** | An empty top-level directory of the tree, which the exclave does not own; the tool ships placeholders for `/home`, `/tmp`, `/proc` and the other conventional host names (8.1). |
 | **identity file** | One of eleven files, such as `/etc/passwd` and `/etc/resolv.conf`, that describe the host and are the host's by default (8.1 rule 5, 8.4). |
-| **identity directory** | One of three directories, `/etc/ssl/certs`, `/etc/pki/tls/certs` and `/var/lib/sss`, that are the host's by default: the host's directory at its name, its links followed on the host at each call, as an identity file's chain is, with `..` at its root climbing in the exclave (8.1 rule 5, 8.4). |
-| **border** | Where a program passes from the host into the exclave, its launcher finding no inherited filter; the environment is set there (6.2). |
+| **identity directory** | One of three directories, `/etc/ssl/certs`, `/etc/pki/tls/certs` and `/var/lib/sss`, that are the host's by default. The host's directory stands at its name, and its links are followed on the host at each call, as an identity file's chain is. `..` at its root climbs in the exclave (8.1 rule 5, 8.4). |
+| **border** | Where a program passes from the host into the exclave, its launcher finding no inherited filter. The environment is set there (6.2). |
 | **data directory** | An exclave path that is never executed or loaded, named by a `data` record: a sysroot, headers, documentation (6.2). |
-| **`exclave`** (command) | The build tool: `wrap`, `unwrap`, `relink`, `check`, `caches`, `prune`, `hash`, `format` and `version`, with `unpack`. Takes a directory holding `tree/`, fetches nothing (10). |
-| **`exclave-fetch`** | The step before `unpack`, a program of its own: `debs`, `apks` and `rpms` download a package closure from a repository and verify it, the one program of exclave that opens a connection (10.1). |
-| **`unpack`** | The step before the tool: package files to an unwrapped exclave, the command's subcommand `exclave unpack` (10.1). |
+| **`exclave`** (command) | The build tool: `wrap`, `unwrap`, `relink`, `check`, `caches`, `prune`, `hash`, `format`, `version` and `help`, with `unpack`. It takes a directory holding `tree/` and fetches nothing (10). |
+| **`exclave-fetch`** | The step before `unpack`, a program of its own. Its subcommands `debs`, `apks` and `rpms` download a package closure from a repository and verify it. It is the one program of exclave that opens a connection (10.1). |
+| **`unpack`** | The step before the tool, which turns package files into an unwrapped exclave. It is the command's subcommand `exclave unpack` (10.1). |
 | **unwrapped** | An exclave before `wrap`: a plain tree, editable with ordinary tools. After `wrap` it is wrapped. |
-| **`EXCLAVE_LOG`** | The one run-time knob, which only logs (6.2). `EXCLAVE_EXEC`, `EXCLAVE_EXECFN`, `EXCLAVE_COMM`, `EXCLAVE_TRACED` and `EXCLAVE_CWD` are the launcher's own protocol, never an interface; the test scripts' inputs are `EXCLAVE_TEST_…`. |
+| **`EXCLAVE_LOG`** | The one run-time knob, which only logs (6.2). `EXCLAVE_EXEC`, `EXCLAVE_EXECFN`, `EXCLAVE_COMM`, `EXCLAVE_TRACED` and `EXCLAVE_CWD` are the launcher's own protocol, never an interface. The test scripts' inputs are `EXCLAVE_TEST_…`. |
 | **syscall probe** | The differential test of 17 item 7: every trapped syscall, flag and path form, run under `bwrap` and under the launcher and compared case by case. "The probe" always means this one. |
-| **fixture** | The exclave the suite runs on: a copy of the given exclave pruned to what the suite touches, kept under `build/fixtures/` and remade when the exclave, the suite or the tool changes (17). |
+| **fixture** | The exclave the suite runs on: a copy of the given exclave pruned to what the suite touches, one per exclave under `build/fixtures/`, stamped with the sources of the suite, its programs, the command and the launcher. A fixture with another stamp is still used. When a test that failed on it passes on the whole exclave, the fixture goes for the next run to remake (17). |
 
 ## 6. The exclave format
 
@@ -389,47 +406,54 @@ gcc-13.exclave/
 ```
 
 `tree/` is what the software sees as `/`. A **wrapper** is a hard link
-to `.exclave/launcher` at an executable's own path; the **original**
-it stands for is at `<dir>/.real/<name>` beside it. A **shortcut** is a
+to `.exclave/launcher` at an executable's own path. The **original** it
+stands for is at `<dir>/.real/<name>` beside it. A **shortcut** is a
 symlink at the top of the exclave into the tree, which the maker adds
-by hand; it is a convention, recorded nowhere.
+by hand. It is a convention, recorded nowhere.
 
 - Every file with an executable bit outside data directories is
   wrapped, ELF or script. The tool refuses to wrap a file its user
   could not execute, since the wrapper's mode is the launcher's.
-- A symlink in the tree whose text names the exclave's own location is
-  refused by `wrap` and `check`, with the `ln` that fixes it: moving
-  the exclave would break it (3, goal 2). Packages never make one.
+- `wrap` and `check` refuse a symlink in the tree whose text names the
+  exclave's own location, and name the `ln` that fixes it. Moving the
+  exclave would break such a link (3, goal 2). Packages never make one.
 - A shortcut must name its file by a relative path that begins
-  `tree/` and resolve, as the host resolves it, to a file of the tree:
-  `wrap` and `check` refuse one that is absolute, goes another way
-  (`../x.exclave/tree/...` breaks when the exclave is renamed),
-  dangling or leaves the tree, whatever the exclave's path is spelled. The
-  kernel follows a shortcut by the host's resolution, so a shortcut to
-  a link in the tree with an absolute target, dpkg's `/usr/bin/cc ->
-  /etc/alternatives/cc` in a tree from `debootstrap`, would run the
-  host's program (13 item 37), and nothing hashes the shortcuts.
-- `.real/` is a hidden sibling: from the host, `find`, `du`, `tar` and
-  directory scanners see it, and inside the exclave no listing of the
-  tree shows it, so a program sees upstream's tree (8.3), though it
-  opens by name. Hard links cost nothing; a copy that
-  breaks them, `cp -r`, `git` or `zip -y`, makes each wrapper a copy of
-  the launcher, larger by the launcher's size per wrapper. Whether a
-  file is a wrapper is read from the file (7.4.4), so both forms run.
-  `git` also drops the empty placeholders, which changes the tree hash
-  (6.4), and `zip` without `-y` copies a symlinked directory's contents
-  in its place.
+  `tree/`. It must resolve, as the host resolves it, to a file of the
+  tree. However the exclave's path is spelled, `wrap` and `check`
+  refuse a shortcut that:
+  - is absolute;
+  - goes another way (`../x.exclave/tree/...` breaks when the exclave
+    is renamed);
+  - dangles; or
+  - leaves the tree.
+
+  The kernel follows a shortcut by the host's resolution. A shortcut to
+  a link in the tree with an absolute target would therefore run the
+  host's program (13 item 37).
+  dpkg's `/usr/bin/cc -> /etc/alternatives/cc` in a tree from
+  `debootstrap` is such a link. Nothing hashes the shortcuts.
+- `.real/` is a hidden sibling. From the host, `find`, `du`, `tar` and
+  directory scanners see it. Inside the exclave no listing of the tree
+  shows it, so a program sees upstream's tree (8.3). A program can
+  still open it by name.
+
+  Hard links cost nothing. A copy that breaks them, by `cp -r`, `git`
+  or `zip -y`, makes each wrapper a copy of the launcher, larger by the
+  launcher's size per wrapper. Whether a file is a wrapper is read from
+  the file (7.4.4), so both forms run. `git` also drops the empty
+  placeholders, which changes the tree hash (6.4). `zip` without `-y`
+  copies a symlinked directory's contents in its place.
 - Nothing in `tree/` is patched. Verification against upstream compares
   the files in `.real/`. From the host, tools see the launcher at every
-  executable path; from inside, they see the original (7.4.4).
+  executable path. From inside, they see the original (7.4.4).
 - An original run directly from the host, `tree/usr/bin/.real/gcc-13`,
-  runs on the host's loader and may half-work; the wrapper beside it is
+  runs on the host's loader and may half-work. The wrapper beside it is
   the supported way.
 - `.real/` is the only reserved name in the tree. The tool refuses a
-  package that ships one. A file under `.real/` with no wrapper beside
-  it is refused by `wrap`, `unwrap` and `check`, left alone by
-  `relink`, and hashed under its own name by the tree hash, so that
-  nothing under the reserved name is ever invisible.
+  package that ships one. `wrap`, `unwrap` and `check` refuse a file
+  under `.real/` with no wrapper beside it. `relink` leaves such a file
+  alone. The tree hash hashes it under its own name, so nothing under
+  the reserved name is ever invisible.
 - There is no cache directory, at any stage.
 - `README` explains the exclave to someone who has never heard of
   exclaves and finds the directory. It says:
@@ -448,30 +472,35 @@ by hand; it is a convention, recorded nowhere.
   - where the packages' licence texts are, and how to print the
     launcher's own.
 
-  Its text is the tool's, the same in every exclave, so it says nothing
-  the tree or the hashes file could say and cannot go stale against
-  them. `wrap` and `relink` write it where the exclave has
-  none, and leave a maker's own, or a shortcut of that name, alone.
-  Like the shortcuts it is not hashed, and the launcher never reads it.
-  The launcher run with no arguments points to it; a launcher outside
-  any exclave says what it is and where it runs.
+  Its text is the tool's, the same in every exclave. Therefore it says
+  nothing the tree or the hashes file could say, and it cannot go stale
+  against them. `wrap` and `relink` write it where the exclave has
+  none. They leave alone a maker's own README, or a shortcut of that
+  name.
+
+  Like the shortcuts, it is not hashed, and the launcher never reads
+  it. The launcher run with no arguments points to it. A launcher
+  outside any exclave says what it is and where it runs.
 - `.exclave/` is a hidden directory so that a shortcut can never
   collide with a format file. The `.exclave` suffix on the directory's
   name is a convention, as the shortcuts are.
 - An **unwrapped** exclave is the same directory before its executables
-  are wrapped: `tree/` holds the tree as it came from the packages or
-  from the maker's hands, `.exclave/hashes` lists the inputs, and there
+  are wrapped. `tree/` holds the tree as it came from the packages or
+  from the maker's hands, and `.exclave/hashes` lists the inputs. There
   is no wrapper to trip over. `exclave wrap` wraps it and `exclave
-  unwrap` unwraps it again; both are idempotent. A plain directory
+  unwrap` unwraps it again. Both are idempotent. A plain directory
   holding only `tree/` becomes an exclave when it is wrapped.
 
 ### 6.2 Manifest grammar
 
-Requirements: UTF-8 text; every byte sequence a Linux path or file name
-can contain, including spaces, newlines, quotes and invalid UTF-8, must
-be representable; exactly one canonical spelling, so that formatted
-files are byte-comparable; parseable by a few hundred lines of
-freestanding C.
+The grammar's requirements:
+
+- UTF-8 text;
+- every byte sequence a Linux path or file name can contain must be
+  representable, including spaces, newlines, quotes and invalid UTF-8;
+- exactly one canonical spelling, so that formatted files are
+  byte-comparable;
+- parseable by a few hundred lines of freestanding C.
 
 Lexical structure, shared by the manifest and the hashes file:
 
@@ -493,13 +522,13 @@ escape   = '\\' | '\"' | '\n' | '\t' | '\x' hex hex        ; hex lowercase
 `utf8-char` is a well-formed UTF-8 sequence as defined by Unicode
 Table 3-7: no overlong forms, no surrogates, nothing above U+10FFFF, no
 bytes C0, C1 or F5 to FF. A byte order mark is a parse error. A comment
-block may precede a record, which it belongs to; a comment after the
-last record is a parse error.
+block may precede a record, and it belongs to that record. A comment
+after the last record is a parse error.
 
-Field types are fixed per key: the format version of `exclave 1` and
-`hashes 1` is a token, and every other field, a path, a name, a package
-version or a hash, is a string. A string denotes a byte sequence
-through this encoding:
+Field types are fixed per key. The format version of `exclave 1` and
+`hashes 1` is a token. Every other field, whether a path, a name, a
+package version or a hash, is a string. A string denotes a byte
+sequence through this encoding:
 
 ```
 encode(bytes):
@@ -509,47 +538,55 @@ encode(bytes):
     any other byte                                  -> \xHH
 ```
 
-Properties, stated precisely: `encode` is injective and
-`decode(encode(b)) = b` for every byte sequence `b`. The parser accepts
-non-canonical spellings such as `\x41` for `A`; `format` normalises
-them, and `format` is idempotent. The property tests are those three
-statements plus malformed variants fed to both parsers, the launcher's
-and the tool's, which must agree (17 item 3).
+Stated precisely, `encode` is injective, and `decode(encode(b)) = b`
+for every byte sequence `b`. The parser accepts non-canonical spellings
+such as `\x41` for `A`. `format` normalises them, and `format` is
+idempotent. The property tests check those three statements. They also
+feed malformed variants to both parsers, the launcher's and the
+tool's, which must agree (17 item 3).
 
-Strict parsing, in the launcher and the tool alike: reject CR, tabs
-outside strings, leading or trailing whitespace, multiple spaces, an
-unterminated string, an unknown escape, uppercase hex, a missing final
-LF, malformed UTF-8 anywhere including comments, an unknown key, a
-wrong field count, a wrong field type, a duplicate of a key that may
-appear once, a path that is not absolute, contains NUL, ends in a
-slash other than `/` itself or has an empty, `.` or `..` component,
-more than 256 `own` records, more than 32 `host` records or more than
-32 `data` records, which are the sizes of the launcher's tables (8.1),
-and a field of more than 4095 bytes, a string's counted as it decodes:
-a path that long is `ENAMETOOLONG` to the kernel anyway, and the bound
-lets the launcher hold the largest manifest the limits allow; and a key
-of more than 31 characters or a record of more than eight fields, which
-no key and no record of the grammar reaches. A path
-has one spelling because the visibility rule matches a path by it and
-would silently match nothing else (13 item 34). Any error names the
-line and the column, counting characters from 1, so that a column is
-the same whatever the bytes before it; a field or a key too long, and
-a field too many, is named by the character that takes it past the
-bound. Records are checked in the
-file's order, each as it is read, so the launcher and the tool name the
-same place for every error; nothing is guessed.
+Strict parsing, in the launcher and the tool alike, rejects:
 
-Canonical form, produced by `exclave format`, required by `exclave
-format --check`, and enforced by `exclave wrap` before it wraps an
-exclave:
+- CR;
+- tabs outside strings;
+- leading or trailing whitespace, and multiple spaces;
+- an unterminated string, an unknown escape and uppercase hex;
+- a missing final LF;
+- malformed UTF-8 anywhere, comments included;
+- an unknown key, a wrong field count and a wrong field type;
+- a duplicate of a key that may appear once;
+- a path that is not absolute, contains NUL, ends in a slash other
+  than `/` itself, or has an empty, `.` or `..` component;
+- more than 256 `own` records, more than 32 `host` records or more
+  than 32 `data` records, which are the sizes of the launcher's tables
+  (8.1);
+- a field of more than 4095 bytes, a string's counted as it decodes;
+- a key of more than 31 characters, or a record of more than eight
+  fields, which no key and no record of the grammar reaches.
+
+A path of more than 4095 bytes is `ENAMETOOLONG` to the kernel anyway,
+and the field bound lets the launcher hold the largest manifest the
+limits allow. A path has one spelling because the visibility rule
+matches a path by its spelling, and would silently match no other (13
+item 34).
+
+Every error names its line and column. The column counts characters
+from 1, so it is the same whatever the bytes before it. An error for a
+field or a key too long, or for a field too many, names the character
+that takes it past the bound. Records are checked in the file's order,
+each as it is read, so the launcher and the tool name the same place
+for every error. Nothing is guessed.
+
+`exclave format` produces the canonical form, `exclave format --check`
+requires it, and `exclave wrap` enforces it before it wraps an exclave:
 
 - Each key is its own group. Groups appear in the fixed order below,
-  separated by exactly one blank line; there is no blank line
-  elsewhere; the `exclave` record is the first record.
+  separated by exactly one blank line. There is no blank line
+  elsewhere. The `exclave` record is the first record.
 - Within a group, records are sorted by the bytes of their first string
   field, then the second.
 - A comment block belongs to the record that follows it and moves with
-  it; a comment block before the first record stays at the top.
+  it. A comment block before the first record stays at the top.
 - Strings are always quoted.
 
 Manifest keys, in canonical order:
@@ -566,153 +603,186 @@ host "/usr/local/share/fonts"                  a host path, at its own path
 own "/etc/hosts"                               a path the exclave owns (removes a default host file or directory)
 ```
 
-`exclave` and `cpu` may appear once; `data`, `host` and `own` may
-repeat, and `cpu` holds no NUL. Without a `cpu` record the level is the architecture's
-baseline, `x86-64` or `aarch64`, so an exclave that says nothing runs
-on any machine of its architecture.
+`exclave` and `cpu` may appear once, and `data`, `host` and `own` may
+repeat. `cpu` holds no NUL. Without a `cpu` record the level is the
+architecture's baseline, `x86-64` or `aarch64`, so an exclave that
+says nothing runs on any machine of its architecture.
 
-That is the whole manifest, and `exclave 1` alone is a valid one. There
-is no way to make the tree writable, remap a host path to another name,
-set an environment variable, or put a directory on `PATH`: a wrapper
-script inside the exclave sets variables; a symlink inside the tree
-does remapping, since `data -> /srv/data` resolves to a host-owned path
-by the ordinary rule; and a symlink in the exclave's own
-`/usr/local/bin` puts a program on `PATH`. Everything else the launcher
-needs it reads from the tree (6.3).
+That is the whole manifest, and `exclave 1` alone is a valid one. The
+manifest cannot make the tree writable, remap a host path to another
+name, set an environment variable, or put a directory on `PATH`.
+
+A wrapper script inside the exclave sets variables. A symlink inside the
+tree remaps a path, since `data -> /srv/data` resolves to a host-owned
+path by the ordinary rule. A symlink in the exclave's own
+`/usr/local/bin` puts a program on `PATH`. The launcher reads
+everything else it needs from the tree (6.3).
 
 **Environment.** The **border** is where a program passes from the
-host into the exclave: a process with no exclave filter of its own
-starting a wrapper, which the version probe detects (7.4.2). At the
-border the launcher passes the environment through unchanged except
-for two groups, and for its own `EXCLAVE_EXEC`, `EXCLAVE_EXECFN`,
-`EXCLAVE_COMM`, `EXCLAVE_TRACED` and `EXCLAVE_CWD`, which every
-launcher removes before a program runs, inside the exclave too
-(7.4.5).
+host into the exclave. There a process with no exclave filter of its
+own starts a wrapper, and the version probe detects that (7.4.2).
 
-It removes the variables which steer the loader or libc to host files:
-`LD_*`, `GLIBC_TUNABLES`, `GCONV_PATH`, `LOCPATH`, `NLSPATH`,
-`RESOLV_HOST_CONF`, `HOSTALIASES`, `TZDIR`, `GCC_EXEC_PREFIX`,
-`COMPILER_PATH` and `LIBRARY_PATH`, and `PYTHONHOME`, which gives a
-Python a library in place of its own. Every other variable a language
-or a tool reads passes as the user set it (13 item 65). It removes
-`TZ` as well: a zone
-name in it selects data under `/usr/share/zoneinfo` that the exclave
-may lack, where glibc keeps the name with an offset of zero, so that
-`TZ=Europe/Paris date +%Z` prints `Europe` in a tree without `tzdata`,
-while `/etc/localtime`, an identity file (8.4), is the host's TZif
-file, which any libc reads with `TZ` unset. The time zone inside an
-exclave is therefore the host's, as its users are.
+At the border the launcher passes the environment through unchanged,
+except for two groups of variables and its own. Its own are
+`EXCLAVE_EXEC`, `EXCLAVE_EXECFN`, `EXCLAVE_COMM`, `EXCLAVE_TRACED` and
+`EXCLAVE_CWD`. Every launcher removes them before a program runs,
+inside the exclave too (7.4.5).
 
-And it replaces three variables that name what the exclave decides for
-itself, the same in every exclave on every host:
+The launcher removes the first group, the variables that steer the
+loader or libc to host files: `LD_*`, `GLIBC_TUNABLES`, `GCONV_PATH`,
+`LOCPATH`, `NLSPATH`, `RESOLV_HOST_CONF`, `HOSTALIASES`, `TZDIR`,
+`GCC_EXEC_PREFIX`, `COMPILER_PATH` and `LIBRARY_PATH`. It also removes
+`PYTHONHOME`, which gives a Python a library in place of its own.
+
+Every other variable a language or a tool reads passes as the user set it
+(13 item 65).
+
+The launcher removes `TZ` as well. A zone name in it selects data under
+`/usr/share/zoneinfo` that the exclave may lack. glibc then keeps the
+name with an offset of zero, so `TZ=Europe/Paris date +%Z` prints
+`Europe` in a tree without `tzdata`. `/etc/localtime`, by contrast, is
+an identity file (8.4). It is the host's TZif file, which any libc
+reads with `TZ` unset.
+
+The time zone inside an exclave is therefore the
+host's, as its users are.
+
+The second group is three variables that name what the exclave decides
+for itself. The launcher replaces them with values that are the same in
+every exclave on every host:
 
 | Variable | Value | Why |
 |---|---|---|
 | `PATH` | `/usr/local/bin:/usr/bin:/bin` | a host tool in the user's home directory is never found by name |
-| `LANG` | `C.UTF-8`, with `LANGUAGE` and every `LC_*` dropped | one UTF-8 locale with code-point collation and English messages, whatever the user's; locale data is in a format tied to the glibc that wrote it, so it must be the exclave's, and a variable that selects data the exclave may lack is a promise it cannot keep |
+| `LANG` | `C.UTF-8`, with `LANGUAGE` and every `LC_*` dropped | one UTF-8 locale with code-point collation and English messages, whatever the user's. Locale data has a format tied to the glibc that wrote it, so the data must be the exclave's. A variable that selects data the exclave may lack is a promise it cannot keep |
 | `SHELL` | `/bin/sh` | programs that spawn the user's shell find one |
 
 These are the values reproducible builds fix by hand. An exclave that
 wants another locale or shell ships the data and a wrapper script that
-sets the variable before it execs the program, since inside the border
-nothing is touched (13 item 35); one that wants a fixed zone takes
-`/etc/localtime` back with `own` and ships the zone there. `C.UTF-8` needs no locale
-files on musl, nor on the reference machine's glibc 2.39, which accepts
-`setlocale(LC_ALL, "C.UTF-8")` with an empty `LOCPATH`. glibc's release
-notes date the built-in locale to 2.35, so for a glibc older than that
-the static check warns when the tree lacks the `C.utf8` locale
-directory (10.3).
+sets the variable before it execs the program. It needs the script
+because the launcher changes nothing inside the border (13 item 35).
+An exclave that wants a fixed zone
+takes `/etc/localtime` back with `own` and ships the zone there.
 
-Path-valued variables the user passes, `CPATH` or `SSL_CERT_FILE`,
-resolve inside the exclave like any other path, which is why passing
-them is safe. `SOURCE_DATE_EPOCH`, `MAKEFLAGS` and `CFLAGS` pass
-through because their values are the build's to know, not the
-exclave's. Inside an exclave, exec passes the rest of the environment
-through untouched, so `ldd`, libtool wrappers, `fakeroot` and sanitizer
+`C.UTF-8` needs no locale files on musl. Nor does it on the reference
+machine's glibc 2.39, which accepts `setlocale(LC_ALL, "C.UTF-8")` with
+an empty `LOCPATH`. glibc's release notes date the built-in locale to
+2.35. For a glibc older than that, the static check warns when the tree
+lacks the `C.utf8` locale directory (10.3).
+
+Path-valued variables the user passes, such as `CPATH` or
+`SSL_CERT_FILE`, resolve inside the exclave like any other path. That
+is why passing them is safe. `SOURCE_DATE_EPOCH`, `MAKEFLAGS` and
+`CFLAGS` pass through because their values are the build's to know,
+not the exclave's.
+
+Inside an exclave, exec passes the rest of the environment through
+untouched. Therefore `ldd`, libtool wrappers, `fakeroot` and sanitizer
 runtimes that set `LD_*` for their children work. `EXCLAVE_LOG` passes
 through everywhere and is visible to the program.
 
 **`EXCLAVE_LOG=<file>`** is the one run-time knob. It names a host
-file by its absolute path. Every launcher of a run opens it for
-itself, untranslated, so a relative path would be read against each
-process's working directory, often inside the tree: a launcher refuses
-one by name. It refuses by name a log inside its exclave too, whether
-the path names the tree or `.exclave/` or a symlink leads there, and
-makes a new log only where no symlink stands, so the log leaves the
+file by its absolute path. Every launcher of a run opens the file for
+itself, untranslated. A relative path would be read against each
+process's working directory, often inside the tree, so a launcher
+refuses one by name.
+
+A launcher also refuses by name a log inside its exclave, whether the
+path names the tree or `.exclave/` or a symlink leads there. It makes
+a new log only where no symlink stands. These two rules leave the
 exclave as it was. A log that cannot be opened is not kept, and the
-run goes on. The launcher appends its decisions, as lines beginning
-`launcher 2`, where the 2 is the log format's version, and every
-translated syscall as `<syscall> <result>
-<virtual path>`: one line, in one write unless the path needs more
-than two escapes. A syscall whose path could not be resolved is logged
-with the path as the program gave it. An exec is logged as `exec 0`
-when the handler hands it to the kernel, since one that succeeds never
-returns; one that fails adds a second line with its error. A newline
-in a path is written as `\n`, a backslash as `\\` and every other
-control byte, below `0x20` or `0x7f`, as `\x` and two lowercase hex
-digits, so that no name can end a line or move a terminal's cursor;
-the tool undoes the escapes when it reads a log (10.3, 10.4). Format
-1, which escaped the newline and the backslash alone, is read as
-well, since a run's log may hold an older exclave's launcher's lines
-beside a newer one's. The launcher at the border also logs the working directory
-it started in. The log changes nothing else. The lines are these, and
-the spellings the command reads are part of the format (6.7): of the
-launcher's own, `border` or `inside` with the program, at each
-launcher's start; `cwd` with the border's working directory, or `cwd
-given to the host` with it when the run's working directory is given to
-the host (8.1), both of which `check` reads (10.3); `host path absent,
-using the exclave's` and `host path unresolvable, using the exclave's`
-for an identity path (8.4); the pipe copy's notice (7.5.6); the refusal
-of a launcher without the judge rule (7.4.2); and `fatal` with a dying
-launcher's reason. A translated syscall is named by its kind: `open`,
-`stat`, `access`, `readlink`, `exec`, `chdir`, `getcwd`, `mkdir`,
-`mknod`, `unlink`, `rename`, `link`, `symlink`, `attr`, `xattr`,
-`ioctl`, `watch`, `statfs`, `listing`, `signal`, `bind`, `connect`,
-and `trap` for any other; `load` is a file the loader maps, a program
-or its loader. `check` and `prune` read `open`, `exec` and `load`
-(10.3, 10.4). Every launcher of a run
-writes a line when it starts, so a log several launchers share says
-each one's version; `check` and `prune` refuse by name a log with a
-launcher line of a later version rather than misread it.
+run goes on.
+
+The launcher appends two kinds of line:
+
+- its decisions, as lines beginning `launcher 2`, where the 2 is the
+  log format's version;
+- every translated syscall, as `<syscall> <result> <virtual path>`, on
+  one line, in one write unless the path needs more than two escapes.
+
+A syscall whose path could not be resolved is logged with the path as
+the program gave it. An exec is logged as `exec 0` when the handler
+hands it to the kernel, since one that succeeds never returns. One that
+fails adds a second line with its error.
+
+In a path, a newline is written as `\n`, a backslash as `\\`, and
+every other control byte, below `0x20` or `0x7f`, as `\x` and two
+lowercase hex digits. Therefore no name can end a line or move a
+terminal's cursor.
+
+The tool undoes the escapes when it reads a log (10.3, 10.4). It also
+reads format 1, which escaped the newline and the backslash alone,
+since a run's log may hold an older exclave's launcher's lines beside
+a newer one's.
+
+The launcher at the border also logs the working directory it started
+in. The log changes nothing else. The lines are these, and the
+spellings the command reads are part of the format (6.7). The
+launcher's own lines are:
+
+- `border` or `inside`, with the program, at each launcher's start;
+- `cwd` with the border's working directory, or `cwd given to the host`
+  with it when the run's working directory is given to the host (8.1),
+  both of which `check` reads (10.3);
+- `host path absent, using the exclave's` and `host path unresolvable,
+  using the exclave's`, for an identity path (8.4);
+- the pipe copy's notice (7.5.6);
+- the refusal of a launcher without the judge rule (7.4.2);
+- `fatal`, with a dying launcher's reason.
+
+A translated syscall's line names its kind: `open`, `stat`, `access`,
+`readlink`, `exec`, `chdir`, `getcwd`, `mkdir`, `mknod`, `unlink`,
+`rename`, `link`, `symlink`, `attr`, `xattr`, `ioctl`, `watch`,
+`statfs`, `listing`, `signal`, `bind`, `connect`, and `trap` for any
+other. `load` is a file the loader maps, a program or its loader.
+`check` and `prune` read `open`, `exec` and `load` (10.3, 10.4).
+
+Every launcher of a run writes a line when it starts, so a log several
+launchers share says each one's version. `check` and `prune` refuse by
+name a log with a launcher line of a later version, rather than
+misread it.
 
 ### 6.3 What the launcher reads
 
-The manifest and the tree. The launcher finds its exclave as the
-nearest directory above its own path that holds `.exclave/manifest`,
-so the manifest must exist; `wrap` writes `exclave 1` where there is
-none. There is no generated file between the manifest and the tree.
-An index of what the tool computed from the tree would go stale
-whenever the tree is edited, and every record such an index could hold
-is either unused by the launcher or readable from the tree in
-microseconds.
+The launcher reads the manifest and the tree. It finds its exclave as
+the nearest directory above its own path that holds
+`.exclave/manifest`, so the manifest must exist. `wrap` writes
+`exclave 1` where there is none.
+
+There is no generated file between the manifest and the tree. An index
+of what the tool computed from the tree would go stale whenever the
+tree is edited. And every record such an index could hold is either
+unused by the launcher or readable from the tree in microseconds.
 
 - **The ownership set** (8.1) is every top-level entry of `tree/` that
-  is not an empty directory, plus the manifest's `own` records. A
-  start lists the top level, and a directory there is read, one
-  listing, when a path first reaches it. An edited tree
+  is not an empty directory, plus the manifest's `own` records. At
+  start the launcher lists the top level. It reads a directory there,
+  in one listing, when a path first reaches it. An edited tree
   therefore needs nothing refreshed, and there is no stale-index state.
 - **The loader** is each program's own `PT_INTERP`, resolved in the
-  exclave as the kernel would resolve it in a chroot (7.3). That every
-  ELF in an exclave names one loader, and so one libc, is the tool's
-  static check (10.3), not a run-time rule.
+  exclave as the kernel would resolve it in a chroot (7.3). The tool
+  checks statically that every ELF in an exclave names one loader, and
+  so one libc (10.3). That is not a run-time rule.
 - **The architecture** is the ELF header of the program, which the
   loader reads anyway. A foreign original fails with a message naming
-  the file, and an exclave built for another architecture does not
-  start at all, since its launcher is of that architecture too.
+  the file. An exclave built for another architecture does not start
+  at all, since its launcher is of that architecture too.
 - **The host table** (8.4) is the eleven identity files and the three
   identity directories, compiled into the launcher, minus any that the
   manifest's `own` records name, plus the manifest's `host` records.
 
-The `data` records are read for enforcement: no file under a data
-directory is executed, and none is a loader (7.3, 7.4.5).
+The launcher reads the `data` records to enforce them. No file under a
+data directory is executed, and none is a loader (7.3, 7.4.5).
 
-If the tree and the manifest disagree, there is nothing to decide: the
-manifest holds only what the tree cannot say. Reading fails closed: a
-top-level directory the launcher cannot list is the exclave's, and a
-failure that is not the directory's own, no descriptor left or an I/O
-error, is never a silent answer of "the host's": in a start it is
-fatal with a message, and once the program runs it is the error of the
-call whose path reached the directory (13 item 64).
+If the tree and the manifest disagree, there is nothing to decide. The
+manifest holds only what the tree cannot say.
+
+Reading fails closed. A top-level directory the launcher cannot list
+is the exclave's. A failure that is not the directory's own, such as
+no descriptor left or an I/O error, is never a silent answer of "the
+host's". During start it is fatal, with a message. Once the program
+runs, it is the error of the call whose path reached the directory (13
+item 64).
 
 ### 6.4 Hashes file
 
@@ -731,41 +801,48 @@ manifest "b3:<blake3-256 of the manifest bytes>"
 tree "b3:<blake3-256 of the serialised listing>"
 ```
 
-The hashes file uses the grammar of 6.2; its keys, in canonical order,
-are `hashes`, `tool`, `launcher`, `pkg`, `manifest` and `tree`, each
-once but for `pkg`, whose four strings are a package's name, version,
-architecture and hash. `tool` names the build of the command that
-wrote the file: the project's version and the commit it was built
-from, `-dirty` when the checkout had uncommitted changes, as `exclave
-version` prints it and the launcher's `.exclave.version` section
-carries it (7). It is a record of an exclave's inputs and its
-output, not a way to obtain either.
+The hashes file uses the grammar of 6.2. Its keys, in canonical order,
+are `hashes`, `tool`, `launcher`, `pkg`, `manifest` and `tree`. Each
+appears once, but for `pkg`, whose four strings are a package's name,
+version, architecture and hash.
+
+`tool` names the build of the command that wrote the file. It gives
+the project's version and the commit the build came from, with
+`-dirty` when the checkout had uncommitted changes. `exclave version`
+prints the same name, and the launcher's `.exclave.version` section
+carries it (7).
+
+The hashes file is a record of an exclave's inputs and its output, not
+a way to obtain either.
 
 | Command | What it does to the hashes file |
 |---|---|
-| `unpack` (10.1) | writes the file with only the `pkg` records, one per package file it was given, with the name, version and architecture from the file's own control data and the hash of the file |
+| `unpack` (10.1) | writes the file with only the `pkg` records, one per package file it was given. Each holds the name, version and architecture from the file's own control data, and the file's hash |
 | `wrap` | adds the `launcher`, `manifest` and `tree` hashes |
 | `unwrap` | drops those three, since an unwrapped exclave has no output yet |
 | `prune`, `relink` | recompute the `launcher` and `tree` hashes from the exclave as it then stands and keep the `manifest` hash, which neither changes |
 | `check` | compares the tree with the recorded hash and reports a difference |
 
-Nothing reads the hashes file to rebuild: a rebuild is the same files
-given to the same tool, and the hashes say whether the files were the
-same and whether the tree came out the same. A hash verifies; a name
-locates; and locating is the job of whatever fetched the files, whose
-record of origin, mirror, snapshot date or checkout, lives outside the
-exclave. An exclave wrapped from a tree made otherwise has no `pkg`
-records and has a tree hash. A hashes file with no `tree` record marks
-an unwrapped exclave.
+Nothing reads the hashes file to rebuild. A rebuild is the same files
+given to the same tool. The hashes say whether the files were the
+same, and whether the tree came out the same.
+
+A hash verifies, and a name locates. Locating is the job of whatever
+fetched the files, and its record of origin, such as a mirror, a
+snapshot date or a checkout, lives outside the exclave. An exclave
+wrapped from a tree made otherwise has no `pkg` records, but has a
+tree hash. A hashes file with no `tree` record marks an unwrapped
+exclave.
 
 All hashes are BLAKE3-256, written as `b3:` followed by lowercase hex,
 so `b3sum` checks any of them without the tool. BLAKE3 hashes one file
-on many cores, so a large file is not a tree hash's floor (10.5). The
-`tree` hash is the BLAKE3-256 of a byte string built from every entry under
-`tree/` except `.real/` directories, with originals in place of
-wrappers and a `.real/` file with no wrapper beside it under its own
-path (6.1), sorted by the bytes of the relative path. For each entry
-the string holds:
+on many cores, so a large file is not a tree hash's floor (10.5).
+
+The `tree` hash is the BLAKE3-256 of a byte string built from every
+entry under `tree/` except `.real/` directories. Originals stand in
+place of wrappers. A `.real/` file with no wrapper beside it stands
+under its own path (6.1). Entries are sorted by the bytes of the
+relative path. For each entry the string holds:
 
 ```
 relative path, NUL, one of f x d l, NUL,
@@ -775,53 +852,61 @@ relative path, NUL, one of f x d l, NUL,
 NUL
 ```
 
-`x` is a regular file with any executable bit. Other mode bits, mtimes,
-ownership, xattrs and hard-link identity are excluded, so the hash
-survives `cp -a`, `tar` and extraction, though not `git`, which drops
-empty directories, and it is the same for an exclave wrapped or
-unwrapped. Every file must be readable for the hash to be computed. The
-launcher and `.exclave/` are excluded from the tree hash; the launcher
-has its own record. `exclave hash` prints the tree hash of an exclave
-as it stands, and given a file the file's hash as these records write
-it, so the command checks any of them with nothing beside it.
+`x` is a regular file with any executable bit. The hash excludes other
+mode bits, mtimes, ownership, xattrs and hard-link identity, so it
+survives `cp -a`, `tar` and extraction. It does not survive `git`,
+which drops empty directories. It is the same for an exclave wrapped
+or unwrapped.
+
+Every file must be readable for the hash to be computed. The launcher
+and `.exclave/` are excluded from the tree hash, and the launcher has
+its own record.
+
+`exclave hash` prints the tree hash of an exclave as it stands. Given a
+file, it prints the file's hash as these records write it, so the
+command checks any of them with nothing beside it.
 
 ### 6.5 The formatter
 
 `exclave format` parses strictly, re-encodes every string, orders the
-records, and writes the canonical file; it tells a hashes file from a
+records, and writes the canonical file. It tells a hashes file from a
 manifest by its first record, not by the file's name. `exclave format
 --check` names each file that is not canonical and fails. `exclave
 wrap` refuses a manifest that is not canonical, since its hash goes
-into the hashes file. The launcher enforces the lexical and typing
-rules on the manifest it reads, accepts non-canonical spellings and
+into the hashes file.
+
+The launcher enforces the lexical and typing
+rules on the manifest it reads. It accepts non-canonical spellings and
 order, and refuses to run on any error.
 
 ### 6.6 Single-file form
 
 There is none. An exclave is a directory, and `tar` makes it one file.
 A launcher with an appended archive that extracts itself on first run
-would need a cache directory, which the format has none of (6.1), and
-a `noexec` temporary directory would make its failure ugly.
+would need a cache directory, and the format has none (6.1). A
+`noexec` temporary directory would also make its failure ugly.
 
 ### 6.7 Versions
 
 exclave's versions are ordinals. The file `VERSION` holds a whole
-number, 0 until the first release; a release's commit sets the next
+number, 0 until the first release. A release's commit sets the next
 number, N, and carries the tag `vN`. A build names itself by that
 number and its commit, `exclave N+COMMIT` (7, 10), so a build made
 between two releases has a name of its own.
 
 No version promises that a later build reads what an earlier one
-wrote, or an earlier one a later's: that promise waits for a point
-this document will declare. Until then an exclave made by one build
-may be refused by another, and is then made again from its package
-files, as it was made; where the versions below have not moved,
-`exclave relink` with the newer command is enough, since only the
-launcher differs (10).
+wrote, or that an earlier build reads a later one's. That promise
+waits for a point this document will declare.
 
-What a build never does is read another's files as its own: what one
-build reads that another wrote carries a version, by which it is
-refused.
+Until then, one build may refuse an exclave that another made. The
+exclave is then made again from its package files, as it was made.
+Where the versions below
+have not moved, `exclave relink` with the newer command is enough,
+since only the launcher differs (10).
+
+A build never reads another's files as its own. Whatever one build
+reads that another wrote carries a version, and a build that does not
+know that version refuses the file.
 
 | What | Its version | Written by | Read by |
 |---|---|---|---|
@@ -832,25 +917,29 @@ refused.
 | One launcher running another's programs (7.4.2) | the filter version, which the filter answers and the launcher's note carries (7) | each launcher | each launcher |
 
 - **A reader refuses by name a version it does not know**, rather
-  than reading it as one it does: both parsers refuse a manifest or
-  hashes file of another version, `check` and `prune` a log whose
-  launcher lines carry another number, and a launcher the filter of
-  a launcher of another filter version, whichever of the two is
-  the later (7.4.2, 13 item 45).
+  than reading it as one it does:
+  - both parsers refuse a manifest or hashes file of another version;
+  - `check` and `prune` refuse a log whose launcher lines carry another
+    number;
+  - a launcher refuses the filter of a launcher of another filter
+    version, whichever of the two is the later (7.4.2, 13 item 45).
 - **A version moves when a reader of the old one would misread the
-  new**: a new manifest key is `exclave 2`, since the strict
-  grammar refuses an unknown key; a new hashes key, hash function
-  or serialisation of the tree is `hashes 2`; a log line whose
-  meaning changes moves the log's number, where one of a new kind,
-  which a reader passes over, does not; and a change to the
-  filter's trap set, to the syscall page or to the layout of its
-  slots moves the filter version (7.4.2).
-- **The launcher reads only its own exclave's manifest**, wrapped with
-  it, so a newer key reaches an older launcher only through `relink`
-  with that launcher, which refuses the manifest by its version.
-- **The command's version names a build, not a format**: `exclave
+  new.**
+  - A new manifest key is `exclave 2`, since the strict grammar refuses
+    an unknown key.
+  - A new hashes key, hash function or serialisation of the tree is
+    `hashes 2`.
+  - A log line whose meaning changes moves the log's number. A line of
+    a new kind does not, since a reader passes over it.
+  - A change to the filter's trap set, to the syscall page or to the
+    layout of its slots moves the filter version (7.4.2).
+- **The launcher reads only its own exclave's manifest**, which was
+  wrapped with it. A newer key therefore reaches an older launcher only
+  through `relink` with that launcher, and that launcher refuses the
+  manifest by its version.
+- **The command's version names a build, not a format.** `exclave
   version` and the hashes file's `tool` record give it with the commit
-  (6.4), and the versions above say what the build reads.
+  (6.4). The versions above say what the build reads.
 
 ## 7. The launcher
 
