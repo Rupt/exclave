@@ -191,7 +191,7 @@ def compile_spawn(ex: str, out: str, name: str, spawns: int, true: str) -> str:
     if plain not in bench.SPAWN_C or path not in bench.SPAWN_C:
         sys.exit("test/bench.py's SPAWN_C no longer says what it spawns and how often")
     src = os.path.join(out, name + ".c")
-    with open(src, "w") as f:
+    with open(src, "w", encoding="utf-8") as f:
         f.write(bench.SPAWN_C.replace(plain, f"int n = {spawns:d};").replace(path, f'"{true}"'))
     prog = os.path.join(out, name)
     gcc = os.path.join(ex, "tree", "usr", "bin", tree.gcc(os.path.join(ex, "tree"), "x86_64"))
@@ -248,14 +248,14 @@ def guest(args: argparse.Namespace) -> None:
         ),
     ]
     for f in ("kernel/kptr_restrict", "kernel/perf_event_paranoid"):
-        with open("/proc/sys/" + f) as fh:
+        with open("/proc/sys/" + f, encoding="utf-8") as fh:
             cond.append(f"{f.replace('/', '.')} {fh.read().strip()}")
-    with open("/proc/cpuinfo") as fh:
+    with open("/proc/cpuinfo", encoding="utf-8") as fh:
         cpu = next((x.split(":", 1)[1].strip() for x in fh if x.startswith("model name")), "?")
     cond.append(f"cpu {cpu}, {os.cpu_count()} online")
-    with open("/proc/meminfo") as fh:
+    with open("/proc/meminfo", encoding="utf-8") as fh:
         cond.append(fh.readline().strip())
-    with open(os.path.join(out, "guest-conditions.txt"), "w") as f:
+    with open(os.path.join(out, "guest-conditions.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(cond) + "\n")
     times: dict[str, list[str]] = {s: [] for s in SIDES}
     for r in range(args.rounds):
@@ -319,10 +319,12 @@ def guest(args: argparse.Namespace) -> None:
                 # perf report answers 0 to a field it does not know
                 if p.returncode or "# Event count" not in p.stdout:
                     sys.exit(f"perf report failed: {p.stderr[-400:]}")
-                with open(os.path.join(out, "raw", f"{side}-{r:d}.{kind}"), "w") as f:
+                with open(
+                    os.path.join(out, "raw", f"{side}-{r:d}.{kind}"), "w", encoding="utf-8"
+                ) as f:
                     f.write(p.stdout)
             os.remove(data)
-    with open(os.path.join(out, "times.txt"), "w") as f:
+    with open(os.path.join(out, "times.txt"), "w", encoding="utf-8") as f:
         for side in SIDES:
             f.write(f"{side} " + " | ".join(times[side]) + "\n")
     if shutil.which("strace"):
@@ -394,7 +396,7 @@ def side_sum(raw: str, side: str, kind: str, parse: Callable[[str], Table]) -> t
     n = 0
     for name in sorted(os.listdir(raw)):
         if name.startswith(side + "-") and name.endswith("." + kind):
-            with open(os.path.join(raw, name)) as f:
+            with open(os.path.join(raw, name), encoding="utf-8") as f:
                 for k, v in parse(f.read()).items():
                     total[k] += v
             n += 1
@@ -426,12 +428,12 @@ def analyse(out: str, spawns: int) -> str:
     lines: list[str] = ["# Spawn profile, native against the launcher", ""]
     lines += ["## Conditions", ""]
     for name in ("host-conditions.txt", "guest-conditions.txt"):
-        with open(os.path.join(out, name)) as f:
+        with open(os.path.join(out, name), encoding="utf-8") as f:
             lines += [f"- {x.strip()}" for x in f if x.strip()]
     if ghz:
         lines.append(f"- {ghz:.2f} cycles a nanosecond of task-clock over both sides")
     lines += ["", "## Plain runs (us a spawn, page faults a process), by round", ""]
-    with open(os.path.join(out, "times.txt")) as f:
+    with open(os.path.join(out, "times.txt"), encoding="utf-8") as f:
         lines += [f"- {x.strip()}" for x in f]
     lines += [
         "",
@@ -527,7 +529,7 @@ def analyse(out: str, spawns: int) -> str:
     for side in SIDES:
         p = os.path.join(out, f"strace-{side}.txt")
         if os.path.exists(p):
-            with open(p) as f:
+            with open(p, encoding="utf-8") as f:
                 sc[side] = parse_strace(f.read())
     if len(sc) == 2:
         lines += [
@@ -549,7 +551,7 @@ def analyse(out: str, spawns: int) -> str:
             f"{sum(sc['launcher'].values()) / 100:.2f} | |"
         )
     text = "\n".join(lines) + "\n"
-    with open(os.path.join(out, "profile.md"), "w") as f:
+    with open(os.path.join(out, "profile.md"), "w", encoding="utf-8") as f:
         f.write(text)
     return text
 
@@ -699,7 +701,7 @@ def host(args: argparse.Namespace) -> None:
     for f in os.listdir(out):
         if f.startswith("spawn-") and not f.endswith(".c"):
             os.remove(os.path.join(out, f))
-    with open(os.path.join(out, "host-conditions.txt"), "w") as f:
+    with open(os.path.join(out, "host-conditions.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(conditions) + "\n")
     analyse(out, args.spawns)
     matrix.log("written", os.path.join(out, "profile.md"))
@@ -715,7 +717,7 @@ def local(args: argparse.Namespace) -> None:
     args.out = out
     args.perf = shutil.which("perf") or sys.exit("no perf here")
     guest(args)
-    with open(os.path.join(out, "host-conditions.txt"), "w") as f:
+    with open(os.path.join(out, "host-conditions.txt"), "w", encoding="utf-8") as f:
         f.write("local run on the host, " + " ".join(platform.uname()) + "\n")
     analyse(out, args.spawns)
     matrix.log("written", os.path.join(out, "profile.md"))

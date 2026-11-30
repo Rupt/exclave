@@ -328,7 +328,7 @@ def apk_unpack(ctx: Ctx) -> None:
         and os.readlink(os.path.join(root, "usr", "bin", "tool2")) == "../../bin/busybox",
         "applet links relative to their target: {!r}".format(os.listdir(os.path.join(root, "bin"))),
     )
-    with open(os.path.join(root, "lib", "apk", "db", "installed")) as f:
+    with open(os.path.join(root, "lib", "apk", "db", "installed"), encoding="utf-8") as f:
         db = f.read()
     with open(os.path.join(d, "libfoo-1.0-r0.apk"), "rb") as f:
         raw = f.read()
@@ -346,7 +346,7 @@ def apk_unpack(ctx: Ctx) -> None:
         and "\nP:tool\n" in db,
         f"apk's database, the licence by name: {db!r}",
     )
-    with open(os.path.join(root, "etc", "apk", "world")) as f:
+    with open(os.path.join(root, "etc", "apk", "world"), encoding="utf-8") as f:
         world = f.read()
     expect(world == "libfoo\ntool\n", f"apk's world, every package: {world!r}")
     lock = tree.records(os.path.join(out, ".exclave", "hashes"))
@@ -972,7 +972,7 @@ def synthesis_stays_in_the_tree(ctx: Ctx) -> str | None:
     """
     os.makedirs(os.path.join(ctx.host, "tmp"))
     for name in ("passwd.master", "group.master", "tmp/keep"):
-        with open(os.path.join(ctx.host, name), "w") as f:
+        with open(os.path.join(ctx.host, name), "w", encoding="utf-8") as f:
             f.write("the host's own\n")
     master: list[Member] = [
         ("usr/share/base-passwd/passwd.master", "file", b"root:x:0:0::/root:/bin/sh\n", 0o644),
@@ -1411,7 +1411,7 @@ def main() -> int:
         d = os.path.join(work, t.__name__)
         host = os.path.join(d, "host")
         os.makedirs(host)
-        with open(os.path.join(host, "secret"), "w") as f:
+        with open(os.path.join(host, "secret"), "w", encoding="utf-8") as f:
             f.write("the host's own\n")
         return t(Ctx(work=d, host=host))
 

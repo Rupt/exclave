@@ -101,7 +101,7 @@ def exec_modes(ctx: Ctx) -> None:
     )
     ne = os.path.join(ctx.work, "nonexec")
     os.makedirs(ne, exist_ok=True)
-    with open(os.path.join(ne, "true"), "w") as f:
+    with open(os.path.join(ne, "true"), "w", encoding="utf-8") as f:
         f.write("not executable\n")
     rc, out, err = run(
         [
@@ -123,7 +123,7 @@ def exec_modes(ctx: Ctx) -> None:
         ("data", 0o644, "#!/bin/sh\necho VICTIM RAN\n"),
     ):
         q = os.path.join(perm, name)
-        with open(q, "w") as f:
+        with open(q, "w", encoding="utf-8") as f:
             f.write(body)
         os.chmod(q, mode)
         victims.append(q)
@@ -133,7 +133,7 @@ def exec_modes(ctx: Ctx) -> None:
     rc, out, err = inside(ctx, p, ["perm", *victims])
     expect(rc == 0 and "FAIL" not in out, f"perm: {out!r} {err!r}")
     hs = os.path.join(ctx.work, "host-script.sh")
-    with open(hs, "w") as f:
+    with open(hs, "w", encoding="utf-8") as f:
         f.write("#!/bin/sh\necho host script ok $1 $0\n")
     os.chmod(hs, 0o755)
     rc, out, err = inside(ctx, p, ["script", hs])
@@ -189,7 +189,7 @@ def script_argv0_as_given(ctx: Ctx) -> None:
     """
     d = os.path.join(ctx.work, "argv0")
     os.makedirs(d, exist_ok=True)
-    with open(os.path.join(d, "s.sh"), "w") as f:
+    with open(os.path.join(d, "s.sh"), "w", encoding="utf-8") as f:
         f.write('#!/bin/sh\necho "argv0=$0 n=$#"\n')
     os.chmod(os.path.join(d, "s.sh"), 0o755)
     _rc, out, err = run([wrapper(ctx, "sh"), "-c", "./s.sh a b"], cwd=d, env=ctx.env)
@@ -330,7 +330,7 @@ def argv_unbounded(ctx: Ctx) -> None:
         f"wrapped script with 70000 arguments: rc={rc} {out[:80]!r} {err[:200]!r}",
     )
     hs = os.path.join(ctx.work, "many.sh")
-    with open(hs, "w") as f:
+    with open(hs, "w", encoding="utf-8") as f:
         f.write("#!/bin/sh\necho many $#\n")
     os.chmod(hs, 0o755)
     rc, out, err = run([wrapper(ctx, "sh"), "-c", f"{hs} $(seq 20000)"], cwd=ctx.work, env=ctx.env)
@@ -344,7 +344,7 @@ def argv_unbounded(ctx: Ctx) -> None:
 def shebang_without_newline(ctx: Ctx) -> None:
     """A #! line with no newline runs as the kernel runs it."""
     p = os.path.join(ctx.work, "nonl.sh")
-    with open(p, "w") as f:
+    with open(p, "w", encoding="utf-8") as f:
         f.write("#!/bin/sh")
     os.chmod(p, 0o755)
     rc, _out, err = inside(ctx, p)
@@ -379,7 +379,7 @@ def shebang_buffer_rules(ctx: Ctx) -> None:
     )
     for name, text, want, entry_rc in cases:
         p = os.path.join(ctx.work, f"shebang-{name}")
-        with open(p, "w") as f:
+        with open(p, "w", encoding="utf-8") as f:
             f.write(text)
         os.chmod(p, 0o755)
         rc, out, err = inside(ctx, exe, ["script", p])
@@ -412,7 +412,7 @@ def exec_vectors(ctx: Ctx) -> None:
     """
     p = os.path.join(ctx.progs, "exec")
     hs = os.path.join(ctx.work, "vec-script.sh")
-    with open(hs, "w") as f:
+    with open(hs, "w", encoding="utf-8") as f:
         f.write('#!/bin/sh\necho "$0 $#"\n')
     os.chmod(hs, 0o755)
     rc, out, err = inside(ctx, p, ["vectors", ctx.vbin("true"), p, hs], timeout=60)
@@ -489,7 +489,7 @@ def another_process_exe_relative_interpreter(ctx: Ctx) -> None:
     # named sh, as busybox picks its applet by the name
     os.makedirs(os.path.join(d, "relinterp-bin"))
     os.symlink(ctx.vbin("sh"), os.path.join(d, "relinterp-bin", "sh"))
-    with open(os.path.join(d, ".real", "s"), "w") as f:
+    with open(os.path.join(d, ".real", "s"), "w", encoding="utf-8") as f:
         f.write("#!relinterp-bin/sh\necho ready\nread x\n")
     os.chmod(os.path.join(d, ".real", "s"), 0o755)
     os.link(os.path.join(ex2, ".exclave", "launcher"), os.path.join(d, "s"))
@@ -898,7 +898,7 @@ def data_directory(ctx: Ctx) -> None:
         f.write(src[:i] + b"/opt/sdk/ld.so".ljust(len(interp), b"\0") + src[i + len(interp) :])
     os.chmod(moved, 0o755)
     script = os.path.join(ctx.work, "sdk-script")
-    with open(script, "w") as f:
+    with open(script, "w", encoding="utf-8") as f:
         f.write("#!/opt/sdk/prog child\n")
     os.chmod(script, 0o755)
     for target, refusal, what in (

@@ -144,7 +144,7 @@ def identity_retargeted(ctx: Ctx) -> None:
     if os.path.exists("/etc/ld.so.cache"):  # the host's tools run under the bound /etc
         shutil.copy("/etc/ld.so.cache", etc)
     for name, n in (("a", 1), ("b", 2)):
-        with open(os.path.join(base, name), "w") as f:
+        with open(os.path.join(base, name), "w", encoding="utf-8") as f:
             f.write(f"nameserver 192.0.2.{n}\n")
     os.symlink(os.path.join(base, "a"), os.path.join(etc, "resolv.conf"))
     for fifo in ("ready1", "ready2", "go1", "go2"):
@@ -213,7 +213,7 @@ def identity_link_nofollow(ctx: Ctx) -> str | None:
         os.path.join(ctx.work, f"idlink-{pid}"),
         os.path.join(ctx.work, f"idtarget-{pid}"),
     )
-    with open(os.path.join(ex2, ".exclave", "manifest"), "w") as f:
+    with open(os.path.join(ex2, ".exclave", "manifest"), "w", encoding="utf-8") as f:
         f.write(f'exclave 1\n\nhost "{link}"\n')
     hostdir = os.path.join(ctx.work, f"idhost-{pid}")
 
@@ -221,7 +221,7 @@ def identity_link_nofollow(ctx: Ctx) -> str | None:
         for p in (link, target):
             if os.path.lexists(p):
                 os.remove(p)
-        with open(target, "w") as f:
+        with open(target, "w", encoding="utf-8") as f:
             f.write("target\n")
         os.symlink(target, link)
         if os.path.isdir(hostdir):
@@ -286,7 +286,7 @@ def ownership_fails_closed(ctx: Ctx) -> None:
     copy_exclave(ctx.exclave, ex2)
     secret = os.path.join(ex2, "tree", "secret")
     os.makedirs(secret)
-    with open(os.path.join(secret, "file"), "w") as f:
+    with open(os.path.join(secret, "file"), "w", encoding="utf-8") as f:
         f.write("data\n")
     cat = os.path.join(ex2, "tree", ctx.vbin("cat").lstrip("/"))
     os.chmod(secret, 0)
@@ -448,7 +448,7 @@ def log_names_and_escapes(ctx: Ctx) -> None:
     # the third a backslash before an n, not a newline; the last a terminal's colour and a return
     names = ("with\nnewline", "back\\slash", "back\\nslash", "esc\x1b[31m\rred\x7f")
     for name in names:
-        with open(os.path.join(odd, name), "w") as f:
+        with open(os.path.join(odd, name), "w", encoding="utf-8") as f:
             f.write(name)
     log2 = os.path.join(ctx.work, "odd.log")
     for name in names:
@@ -485,7 +485,7 @@ def log_names_and_escapes(ctx: Ctx) -> None:
         f"the odd names must survive pruning: {os.listdir(odd)!r}",
     )
     empty = os.path.join(ctx.work, "empty.log")
-    open(empty, "w").close()
+    open(empty, "w", encoding="utf-8").close()
     before = sum(1 for _ in tree.walk_files(os.path.join(ex2, "tree")))
     rc, o, e = run([*TOOL, "prune", ex2, empty])
     expect(
@@ -514,7 +514,7 @@ def ownership_from_tree(ctx: Ctx) -> None:
         f"before: /opt is the host's, the probe does not exist there: {out!r}",
     )
     os.makedirs(os.path.join(ex2, "tree", "opt"), exist_ok=True)
-    with open(os.path.join(ex2, "tree", "opt", "exclave-probe"), "w") as f:
+    with open(os.path.join(ex2, "tree", "opt", "exclave-probe"), "w", encoding="utf-8") as f:
         f.write("probe\n")
     _rc, out, err = run(
         [sh, "-c", "cat /opt/exclave-probe; touch /opt/x 2>&1 || echo refused"],
@@ -556,7 +556,7 @@ def reach_exclave(ctx: Ctx, name: str, own: int, empty: int) -> tuple[str, list[
     files, holders = [], []
     for i in range(own):
         os.makedirs(os.path.join(root2, f"reach-own-{i}"))
-        with open(os.path.join(root2, f"reach-own-{i}", "marker"), "w"):
+        with open(os.path.join(root2, f"reach-own-{i}", "marker"), "w", encoding="utf-8"):
             pass
         files.append(f"/reach-own-{i}/marker")
     for i in range(empty):
@@ -581,7 +581,7 @@ def top_level_read_on_reach(ctx: Ctx) -> str | None:
     root2 = os.path.join(ex2, "tree")
     long_name = "n" * 200
     os.makedirs(os.path.join(root2, "reach-long"))
-    with open(os.path.join(root2, "reach-long", long_name), "w"):
+    with open(os.path.join(root2, "reach-long", long_name), "w", encoding="utf-8"):
         pass
     own.append("/reach-long/" + long_name)
     launcher = os.path.join(ex2, ".exclave", "launcher")
@@ -632,7 +632,7 @@ def top_level_read_on_reach(ctx: Ctx) -> str | None:
     real = os.path.realpath(root2)
     tops = {os.path.join(real, n) for n in os.listdir(real)}
     opens: dict[str, int] = {}
-    with open(tr) as f:
+    with open(tr, encoding="utf-8") as f:
         for line in f:
             m = re.search(r'\bopenat\((?:AT_FDCWD|\d+), "([^"]*)"', line)
             # a name relative to a descriptor is taken from the tree, which a start may hold open
@@ -665,7 +665,7 @@ def top_level_unread_without_descriptor(ctx: Ctx) -> str | None:
     with open(os.path.join(ex2, ".exclave", "manifest"), "wb") as f:
         f.write(b"exclave 1\n")
     host = os.path.join(ctx.work, f"reach-in-{os.getpid()}")
-    with open(host, "w") as f:
+    with open(host, "w", encoding="utf-8") as f:
         f.write("x\n")
     # the work directory's top-level name: unread at the program's start where the tree ships it
     # as a placeholder, which /home is; anything else is the kernel's own answer for the file
@@ -719,13 +719,13 @@ def host_and_own_records(ctx: Ctx) -> str | None:
         'own "/home"',
         'own "/tmp"',
     ]
-    with open(os.path.join(ex2, ".exclave", "manifest"), "w") as f:
+    with open(os.path.join(ex2, ".exclave", "manifest"), "w", encoding="utf-8") as f:
         f.write("exclave 1\n\n" + "".join(r + "\n" for r in records))
     # the tree's own /etc/hosts, unlike the host's; a new file, since the copy's are hard links
     hosts = os.path.join(ex2, "tree", "etc", "hosts")
     if os.path.lexists(hosts):
         os.remove(hosts)
-    with open(hosts, "w") as f:
+    with open(hosts, "w", encoding="utf-8") as f:
         f.write(f"the exclave's hosts {pid}\n")
     sh = os.path.join(ex2, "tree", ctx.vbin("sh").lstrip("/"))
 
@@ -796,7 +796,7 @@ def directory_service_state(ctx: Ctx) -> None:
     pid = os.getpid()
     owned = os.path.join(ctx.work, "sss-own.exclave")
     copy_exclave(ctx.exclave, owned)
-    with open(os.path.join(owned, ".exclave", "manifest"), "w") as f:
+    with open(os.path.join(owned, ".exclave", "manifest"), "w", encoding="utf-8") as f:
         f.write('exclave 1\n\nown "/var/lib/sss"\n')
     bare = os.path.join(ctx.work, "sss-novarlib.exclave")
     copy_exclave(ctx.exclave, bare)
@@ -972,22 +972,22 @@ def trust_directory_rules(ctx: Ctx) -> str | None:
         q = os.path.join(certs, name)
         if os.path.lexists(q):
             os.remove(q)
-        with open(q, "w") as f:
+        with open(q, "w", encoding="utf-8") as f:
             f.write(text + "\n")
     owned = os.path.join(ctx.work, f"trust-own-{pid}.exclave")
     copy_exclave(marks, owned)
-    with open(os.path.join(owned, ".exclave", "manifest"), "w") as f:
+    with open(os.path.join(owned, ".exclave", "manifest"), "w", encoding="utf-8") as f:
         f.write('exclave 1\n\nown "/etc/ssl/certs"\n')
     mine = os.path.join(ctx.work, f"trust-mine-{pid}.exclave")
     copy_exclave(marks, mine)
-    with open(os.path.join(mine, ".exclave", "manifest"), "w") as f:
+    with open(os.path.join(mine, ".exclave", "manifest"), "w", encoding="utf-8") as f:
         f.write('exclave 1\n\nown "/etc/ssl/certs/mine.pem"\n')
     local = "/usr/local/share/ca-certificates"
     # a host record nested in the exclave's /usr/share, which every tree has
     doc = "/usr/share/doc"
     hrec = os.path.join(ctx.work, f"trust-host-{pid}.exclave")
     copy_exclave(marks, hrec)
-    with open(os.path.join(hrec, ".exclave", "manifest"), "w") as f:
+    with open(os.path.join(hrec, ".exclave", "manifest"), "w", encoding="utf-8") as f:
         f.write(f'exclave 1\n\nhost "{doc}"\n')
     # a walk under RESOLVE_NO_XDEV relative to it: its name crosses nothing, and its .. leaves its
     # mount (7.4.4)
@@ -1185,7 +1185,7 @@ def trust_directory_tree_link(ctx: Ctx) -> None:
             os.symlink(text, at)
         path = os.path.join(ex, ".exclave", "manifest")
         os.remove(path)
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(manifest)
         rc, out, err = run([*TOOL, "wrap", ex])
         expect(rc == 0, f"wrap of a tree whose trust directory is a link: {out[-400:]!r} {err!r}")
@@ -1208,7 +1208,7 @@ def trust_directory_tree_link(ctx: Ctx) -> None:
     os.remove(copy)
     os.makedirs(os.path.join(pki, "kept"))
     for name, text in (("java/cacerts", "java"), ("kept.pem", "kept"), ("kept/f", "dir")):
-        with open(os.path.join(pki, name), "w") as f:
+        with open(os.path.join(pki, name), "w", encoding="utf-8") as f:
             f.write(f"tree-{text}-{pid}\n")
     # the working directory, as getcwd names it (env pwd, not a shell's own), is the tree's plain
     # name where that name is the tree's, and the own record's where the host has the plain name
@@ -1228,7 +1228,7 @@ def trust_directory_tree_link(ctx: Ctx) -> None:
     copy = os.path.join(root, "etc", "hop2", "certs", "java", "cacerts")
     expect(os.path.isfile(copy), "wrap places the keystore's copy at the end of a relative chain")
     os.remove(copy)
-    with open(copy, "w") as f:
+    with open(copy, "w", encoding="utf-8") as f:
         f.write(f"tree-rel-{pid}\n")
     rc, out, err = inside_sh(root, f"cat {c}/java/cacerts")
     expect(rc == 0 and out.strip() == f"tree-rel-{pid}", f"a relative chain: {out!r} {err!r}")

@@ -40,7 +40,7 @@ def answer(cmd: int, body: bytes) -> tuple[int, bytes]:
     """The status and body SSSD answers cmd with: the user, or no result."""
     if cmd == GET_VERSION:
         return 0, struct.pack("=I", 1)
-    if cmd in (GETPWNAM, GETPWUID):
+    if cmd in {GETPWNAM, GETPWUID}:
         if cmd == GETPWNAM:
             hit = body.rstrip(b"\0") == NAME.encode()
         else:
@@ -113,7 +113,7 @@ def main() -> int:
         f == "libnss_sss.so.2" for _d, _s, fs in os.walk(os.path.join(root, "usr")) for f in fs
     ):
         sys.exit(f"no libnss_sss.so.2 in {args.exclave}")
-    with open(os.path.join(work, "nsswitch.conf"), "w") as f:
+    with open(os.path.join(work, "nsswitch.conf"), "w", encoding="utf-8") as f:
         f.write("passwd: files sss winbind\ngroup: files sss\nhosts: files mdns4_minimal dns\n")
     path = os.path.join(work, "sss", "pipes", "nss")
     if len(path.encode()) > 107:

@@ -396,7 +396,7 @@ def one(given: str, work: str, *, machinery: bool) -> None:
     if icons and os.path.isdir(icons):
         # a cursor theme's index, as /usr/share/icons/default holds one: no directory of icons
         os.makedirs(os.path.join(icons, "zz-cursors"))
-        with open(os.path.join(icons, "zz-cursors", "index.theme"), "w") as f:
+        with open(os.path.join(icons, "zz-cursors", "index.theme"), "w", encoding="utf-8") as f:
             f.write("[Icon Theme]\nInherits=hicolor\n")
         rc, out = tool("wrap", ex)
         holds(rc == 0, f"{name}: the copy with a cursor theme wraps again", out[-300:])
@@ -506,7 +506,7 @@ def runs_again(
             (stale, remade, out[-300:]),
         )
         first_hash = recorded(ex)
-    with open(os.path.join(root, "zz-edited"), "w") as f:
+    with open(os.path.join(root, "zz-edited"), "w", encoding="utf-8") as f:
         f.write("an edit the hash has not seen\n")
     rc, out = tool("caches", ex)
     holds(
@@ -617,11 +617,11 @@ def in_place(given: str, work: str) -> None:
                 os.remove(os.path.join(d, n))
     for d in ("var/lib/texmf", "etc/texmf/web2c", "usr/share/texmf", "usr/sbin"):
         os.makedirs(os.path.join(root, d), exist_ok=True)
-    with open(os.path.join(texmf, "seed"), "w") as f:
+    with open(os.path.join(texmf, "seed"), "w", encoding="utf-8") as f:
         f.write("seed\n")
     os.symlink("/var/lib/texmf/ls-R-TEXMFMAIN", os.path.join(root, "usr/share/texmf/ls-R"))
     for path, body in IN_PLACE.items():
-        with open(os.path.join(root, path), "w") as f:
+        with open(os.path.join(root, path), "w", encoding="utf-8") as f:
             f.write("#!/bin/sh\n" + body + "\ntrue\n")
         os.chmod(os.path.join(root, path), 0o755)
     rc, out = tool("wrap", ex)
@@ -677,7 +677,7 @@ def in_place(given: str, work: str) -> None:
     def kill_at(state: str) -> None:
         """Leave the directory /var/lib/texmf as a run killed at state leaves it."""
         os.makedirs(keep, exist_ok=True)
-        with open(os.path.join(keep, "0.path"), "w") as f:
+        with open(os.path.join(keep, "0.path"), "w", encoding="utf-8") as f:
             f.write("/var/lib/texmf")
         if state == "before the move":
             return
@@ -722,7 +722,7 @@ def in_place(given: str, work: str) -> None:
             if kind is None:
                 os.makedirs(os.path.join(keep, e))
             else:
-                with open(os.path.join(keep, e), "w") as f:
+                with open(os.path.join(keep, e), "w", encoding="utf-8") as f:
                     f.write(kind)
         before = sorted(os.listdir(keep))
         rc, out = tool("caches", ex)
@@ -745,7 +745,7 @@ def in_place(given: str, work: str) -> None:
         ("erofs", "update-fmtutil"),
         ("tocopy", "a link to the copy"),
     ):
-        with open(os.path.join(root, "etc/texmf", trigger), "w") as f:
+        with open(os.path.join(root, "etc/texmf", trigger), "w", encoding="utf-8") as f:
             f.write("")
         rc, out = tool("wrap", ex)
         failed_hash = recorded(ex)
@@ -763,7 +763,7 @@ def in_place(given: str, work: str) -> None:
         os.remove(os.path.join(root, "etc/texmf", trigger))
 
     # SIGTERM while a generator runs: the directories are put back
-    with open(os.path.join(root, "etc/texmf/slow"), "w") as f:
+    with open(os.path.join(root, "etc/texmf/slow"), "w", encoding="utf-8") as f:
         f.write("")
     rc, out = tool("wrap", ex)
     slow_hash = recorded(ex)
@@ -803,7 +803,7 @@ def main() -> int:
     work = os.path.abspath(args.work)
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
-    with open(os.path.join(work, "page.html"), "w") as f:
+    with open(os.path.join(work, "page.html"), "w", encoding="utf-8") as f:
         f.write("<html><body>an exclave</body></html>\n")
     for ex in args.exclave:
         one(os.path.abspath(ex), work, machinery=ex == args.exclave[0])

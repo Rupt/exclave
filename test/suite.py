@@ -199,7 +199,7 @@ def fixture_of(ex: str) -> tuple[str, str] | None:
     files += sorted(
         os.path.join(REPO, "src", f)
         for f in os.listdir(os.path.join(REPO, "src"))
-        if f[-2:] in (".c", ".h")
+        if f[-2:] in {".c", ".h"}
     )
     # the command's sources: its packages' Go and the README it carries, not the launcher copies
     # scripts/build puts beside them nor a fuzzer's testdata
@@ -233,7 +233,7 @@ def read_stamp(fixture: str) -> tuple[str, set[str]]:
 
 
 def write_stamp(fixture: str, sources: str, skipped: set[str]) -> None:
-    with open(os.path.join(fixture, STAMP), "w") as f:
+    with open(os.path.join(fixture, STAMP), "w", encoding="utf-8") as f:
         f.write("".join(n + "\n" for n in [sources, *sorted(skipped)]))
 
 
@@ -329,7 +329,7 @@ def check(ex: str, *logs: str) -> tuple[list[str], list[str], str]:
     is never an empty list of errors.
     """
     rc, out, err = run([*TOOL, "check", ex, *logs])
-    if rc not in (0, 1) or not any(
+    if rc not in {0, 1} or not any(
         x.startswith("static check: ") and x.endswith(" errors") for x in out.splitlines()
     ):
         msg = f"check {ex} exited {rc} without its summary: {(out + err)[-600:]}"
@@ -342,7 +342,7 @@ def hello_source(ctx: Ctx) -> str:
     """Return hello.c in the work directory, writing it if no test has yet."""
     src = os.path.join(ctx.work, "hello.c")
     if not os.path.exists(src):
-        with open(src, "w") as f:
+        with open(src, "w", encoding="utf-8") as f:
             f.write(
                 "#include <stdio.h>\n"
                 'int main(int c, char **v) { printf("hello %s %d\\n", v[0], c); return 0; }\n'
@@ -376,7 +376,7 @@ def make_exclave(ctx: Ctx) -> None:
     def add(path: str, body: str, mode: int = 0o644) -> None:
         if os.path.lexists(path):
             os.remove(path)
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(body)
         os.chmod(path, mode)
 

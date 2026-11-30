@@ -72,7 +72,7 @@ def exclave_readme(ctx: Ctx) -> None:
     os.makedirs(os.path.join(bare, "tree", "usr", "share"))
     os.makedirs(os.path.join(bare, ".exclave"))
     shutil.copy2(ctx.launcher, os.path.join(bare, ".exclave", "launcher"))
-    with open(os.path.join(bare, "tree", "usr", "share", "x"), "w") as f:
+    with open(os.path.join(bare, "tree", "usr", "share", "x"), "w", encoding="utf-8") as f:
         f.write("x\n")
     rc, o, e = run([*TOOL, "wrap", bare])
     expect(rc == 0, "wrap: " + o + e)
@@ -102,7 +102,9 @@ def exclave_readme(ctx: Ctx) -> None:
         rc == 127 and "not inside an exclave" in err and ".exclave/manifest" in err,
         f"a launcher outside an exclave: rc={rc} {err!r}",
     )
-    with open(os.path.join(bare, "README"), "w") as f:  # the maker's own notes stay
+    with open(
+        os.path.join(bare, "README"), "w", encoding="utf-8"
+    ) as f:  # the maker's own notes stay
         f.write("notes\n")
     rc, o, e = run([*TOOL, "wrap", bare])
     expect(
@@ -277,7 +279,7 @@ def unpack_and_wrap(ctx: Ctx) -> str | None:
     oroot = os.path.join(odd, "tree")
     os.makedirs(os.path.join(oroot, "a"))
     for name, mode in (("a/b", 0o644), ("a-b", 0o654), ("a\x01", 0o644), ("new\nline", 0o601)):
-        with open(os.path.join(oroot, name), "w") as f:
+        with open(os.path.join(oroot, name), "w", encoding="utf-8") as f:
             f.write(name)
         os.chmod(os.path.join(oroot, name), mode)
     note = None
@@ -297,7 +299,7 @@ def unpack_and_wrap(ctx: Ctx) -> str | None:
     # a hand-made tree becomes an exclave by wrap alone: no manifest, no inputs in the hashes file
     hand = os.path.join(ctx.work, "hand.exclave")
     os.makedirs(os.path.join(hand, "tree", "usr", "bin"))
-    with open(os.path.join(hand, "tree", "usr", "bin", "hi"), "w") as f:
+    with open(os.path.join(hand, "tree", "usr", "bin", "hi"), "w", encoding="utf-8") as f:
         f.write("#!/bin/sh\necho hi\n")
     os.chmod(os.path.join(hand, "tree", "usr", "bin", "hi"), 0o755)
     rc, o, e = run([*TOOL, "wrap", hand])
@@ -487,7 +489,7 @@ def wrap_refusals(ctx: Ctx) -> None:
     hashes = os.path.join(b, ".exclave", "hashes")
     recorded, long_value = tree.records(hashes)["manifest"][0][0], "b3:" + "0" * 200
     text = read_text(hashes)
-    with open(hashes, "w") as f:
+    with open(hashes, "w", encoding="utf-8") as f:
         f.write(text.replace(recorded, long_value))
     rc, o, e = run([*TOOL, "relink", b, ctx.launcher_src])
     expect(
@@ -582,7 +584,7 @@ def wrap_refusals(ctx: Ctx) -> None:
     ex3 = os.path.join(ctx.work, "top300.exclave")
     copy_exclave(ctx.exclave, ex3)
     for i in range(300):
-        open(os.path.join(ex3, "tree", f"top{i:03}"), "w").close()
+        open(os.path.join(ex3, "tree", f"top{i:03}"), "w", encoding="utf-8").close()
     rc, out, err = run(
         [os.path.join(ex3, "tree", ctx.vbin("cat").lstrip("/")), "/etc/hosts"],
         cwd=ctx.work,
@@ -601,7 +603,7 @@ def wrap_refusals(ctx: Ctx) -> None:
     tops = [os.path.join(root4, n) for n in os.listdir(root4) if "/" + n not in VOLATILE]
     owned = [p for p in tops if os.path.islink(p) or not os.path.isdir(p) or os.listdir(p)]
     for i in range(256 - len(owned)):
-        open(os.path.join(root4, f"top{i:03}"), "w").close()
+        open(os.path.join(root4, f"top{i:03}"), "w", encoding="utf-8").close()
     cat4 = os.path.join(root4, ctx.vbin("cat").lstrip("/"))
     rc, out, err = run([cat4, "/etc/hosts"], cwd=ctx.work, env=ctx.env)
     expect(
@@ -609,7 +611,7 @@ def wrap_refusals(ctx: Ctx) -> None:
         f"256 owned top-level entries and {len(tops) - len(owned)} placeholders must start: "
         f"rc={rc} {err[-300:]!r}",
     )
-    open(os.path.join(root4, "top-one-more"), "w").close()
+    open(os.path.join(root4, "top-one-more"), "w", encoding="utf-8").close()
     rc, out, err = run([cat4, "/etc/hosts"], cwd=ctx.work, env=ctx.env)
     expect(
         rc != 0 and "more than 256 top-level entries" in err,
@@ -663,7 +665,7 @@ def wrap_refusals(ctx: Ctx) -> None:
     sc = hand("shortcuts.exclave", [("/usr/bin/hi", script, 0o755)])
     # an absolute link in the tree to a file of the host's: the test's own, which every host has
     outside = os.path.join(ctx.work, "outside-file")
-    with open(outside, "w") as f:
+    with open(outside, "w", encoding="utf-8") as f:
         f.write("host\n")
     os.symlink(outside, os.path.join(sc, "tree", "usr", "bin", "abs"))
     os.symlink("tree/usr/bin/hi", os.path.join(sc, "hi"))
@@ -740,12 +742,14 @@ def ld_so_cache_as_ldconfig_writes_it(ctx: Ctx) -> str | None:
         shutil.copyfile(src, os.path.join(root, "usr", "lib64", "lib64only.so.2"))
         shutil.copyfile(src, os.path.join(root, "usr", "libx32", "libx.so.1"))
         shutil.copyfile(src, os.path.join(root, hwcaps, "libhw.so.1"))
-        with open(os.path.join(ld, "libscript.so"), "w") as f:
+        with open(os.path.join(ld, "libscript.so"), "w", encoding="utf-8") as f:
             f.write("/* GNU ld script */\nGROUP ( libzz.so.9 )\n")
         with open(os.path.join(ld, "libjunk.so.1"), "wb") as f:
             f.write(b"\x7fELF" + bytes(16))
         os.makedirs(os.path.join(root, "etc", "ld.so.conf.d"), exist_ok=True)
-        with open(os.path.join(root, "etc", "ld.so.conf.d", "zz-test.conf"), "w") as f:
+        with open(
+            os.path.join(root, "etc", "ld.so.conf.d", "zz-test.conf"), "w", encoding="utf-8"
+        ) as f:
             f.write("# a test\n/opt/testlib  \n/missing/dir\n")
     # unpack's writer on the second copy: the links it made and removed, then the ldconfig it
     # read, which a glibc tree carries (the pruned fixture keeps it, since this run opens it), the
@@ -767,7 +771,7 @@ def ld_so_cache_as_ldconfig_writes_it(ctx: Ctx) -> str | None:
         spelt = re.sub(r"^(\s*include\s+)([^/\s]\S*)", r"\1/etc/\2", text, flags=re.MULTILINE)
         if spelt != text:
             cf = "/etc/ld.so.conf.exclave"
-            with open(os.path.join(a, "etc", "ld.so.conf.exclave"), "w") as f:
+            with open(os.path.join(a, "etc", "ld.so.conf.exclave"), "w", encoding="utf-8") as f:
                 f.write(spelt)
     rc, out, err = inside(ctx, ldconfig, ["-r", a, "-f", cf])
     expect(rc == 0, f"the tree's ldconfig on a copy: {out}{err}")
@@ -830,7 +834,7 @@ def ld_so_cache_as_ldconfig_writes_it(ctx: Ctx) -> str | None:
         os.makedirs(os.path.dirname(os.path.join(root, vpath.lstrip("/"))), exist_ok=True)
         shutil.copy2(src, os.path.join(root, vpath.lstrip("/")))
     os.makedirs(os.path.join(root, "etc"))
-    with open(os.path.join(root, "etc", "ld.so.conf"), "w") as f:
+    with open(os.path.join(root, "etc", "ld.so.conf"), "w", encoding="utf-8") as f:
         f.write("/opt/testlib\n")
     rc, out, err = run([*UNPACK, "ldconfig", root])
     expect(rc == 0, f"no cache for the hand tree: {out}{err}")

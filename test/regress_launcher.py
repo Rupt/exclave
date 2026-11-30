@@ -112,7 +112,7 @@ def environment(ctx: Ctx) -> None:
     expect(
         {"LANG=C.UTF-8", "SHELL=/bin/sh", "PATH=/usr/local/bin:/usr/bin:/bin"} <= lines,
         "the three constants: {!r}".format(
-            sorted(line for line in lines if line.split("=")[0] in ("LANG", "SHELL", "PATH"))
+            sorted(line for line in lines if line.split("=")[0] in {"LANG", "SHELL", "PATH"})
         ),
     )
     expect(
@@ -381,7 +381,7 @@ def cross_exclave_distinct_launchers(ctx: Ctx) -> None:
     tree.relink(ex2, padded)
     # a new file, not a write through the hard links the copy shares with the first tree
     which = "/usr/share/exclave-test-which"
-    with open(os.path.join(ex2, "tree", which.lstrip("/")), "w") as f:
+    with open(os.path.join(ex2, "tree", which.lstrip("/")), "w", encoding="utf-8") as f:
         f.write("second\n")
     tree2 = os.path.realpath(os.path.join(ex2, "tree"))
     true2 = os.path.join(ex2, "tree", ctx.vbin("true").lstrip("/"))
@@ -445,7 +445,9 @@ def other_filter_version_refused(ctx: Ctx) -> None:
             f"{how} is refused by name: rc={rc} {out!r} {err!r}",
         )
     src = os.path.join(ctx.work, "seccomp_exec.c")
-    with open(src, "w") as f:  # an ALLOW filter of the program's own, then an exec
+    with open(
+        src, "w", encoding="utf-8"
+    ) as f:  # an ALLOW filter of the program's own, then an exec
         f.write(
             "#include <stdio.h>\n#include <errno.h>\n#include <unistd.h>\n#include <stddef.h>\n"
             "#include <sys/prctl.h>\n#include <sys/syscall.h>\n#include <linux/filter.h>\n"
@@ -461,12 +463,12 @@ def other_filter_version_refused(ctx: Ctx) -> None:
     expect(rc == 0, "compile: " + err)
     rc, out, err = inside(ctx, prog, [true2])
     expect(
-        rc == 127 and out == "" and refusal in err and newer in err,
+        rc == 127 and not out and refusal in err and newer in err,
         f"under a program's own filter the other launcher refuses the same way: rc={rc} {out!r} "
         f"{err!r}",
     )
     rc, out, err = inside(ctx, prog, [true1])
-    expect(rc == 0 and out == "" and not err, f"and this one runs: rc={rc} {out!r} {err!r}")
+    expect(rc == 0 and not out and not err, f"and this one runs: rc={rc} {out!r} {err!r}")
     tree.relink(ex2, ctx.launcher_src)
     rc, out, err = run([sh1, "-c", f"{true2}; echo rc=$?"], cwd=ctx.work, env=ctx.env)
     expect(
@@ -862,7 +864,7 @@ def start_reads_once(ctx: Ctx) -> str | None:
     opens: dict[str, int] = {}
     lstats: dict[str, int] = {}
     stats: list[str] = []
-    with open(tr) as f:
+    with open(tr, encoding="utf-8") as f:
         for line in f:
             m = re.search(r'\b(openat|newfstatat|stat|lstat)\((?:AT_FDCWD, )?"([^"]*)"(.*)', line)
             if not m:
@@ -1063,7 +1065,7 @@ def gdb_hello(ctx: Ctx) -> str:
     hello = os.path.join(ctx.work, "gdb_hello")
     if not os.path.exists(hello):
         src = hello + ".c"
-        with open(src, "w") as f:
+        with open(src, "w", encoding="utf-8") as f:
             f.write("#include <stdio.h>\nint main(int c, char **v) { puts(v[0]); return 0; }\n")
         rc, _out, err = run(
             [wrapper(ctx, ctx.gcc), "-g", "-O0", "-o", hello, src], cwd=ctx.work, env=ctx.env

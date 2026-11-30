@@ -88,7 +88,7 @@ def make_maze(
     files = []
     for i in range(nfiles):
         f = f"{rng.choice(dirs)}/f{i}"
-        with open(os.path.join(root, f.lstrip("/")), "w") as fh:
+        with open(os.path.join(root, f.lstrip("/")), "w", encoding="utf-8") as fh:
             fh.write("x")
         files.append(f)
     names = dirs + files
@@ -190,7 +190,7 @@ def main() -> int:
     # a copy relinked with the build (17), kept between runs; its maze and manifest made anew
     ex, _bare = tree.kept_worlds(os.path.abspath(args.exclave), "resolve")
     root = os.path.join(ex, "tree")
-    with open(os.path.join(ex, ".exclave", "manifest"), "w") as f:
+    with open(os.path.join(ex, ".exclave", "manifest"), "w", encoding="utf-8") as f:
         # /maze is a non-empty top-level directory: the exclave's by the tree alone (8.1)
         f.write("exclave 1\n")
     cc = tree.compiler(root, platform.machine())

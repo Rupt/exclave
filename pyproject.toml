@@ -54,29 +54,31 @@ line-ending = "lf"
 
 [tool.ruff.lint]
 select = ["ALL"]
+# the rules still in preview too, which the pinned ruff (uv.lock) holds still
+preview = true
 ignore = [
     # Docstrings are checked when present, and required only of modules and
     # packages: a short function whose name says what it does is worse for a
     # sentence repeating it.
-    "D101",
-    "D102",
-    "D103",
-    "D105",
-    "D106",
-    "D107",
+    "undocumented-public-class",
+    "undocumented-public-method",
+    "undocumented-public-function",
+    "undocumented-magic-method",
+    "undocumented-public-nested-class",
+    "undocumented-public-init",
     # Conflicts with the formatter, which owns string layout.
-    "COM812",
-    "ISC001",
+    "missing-trailing-comma",
+    "single-line-implicit-string-concatenation",
     # The licence is in LICENSE and in the launcher; a notice per file adds nothing.
-    "CPY001",
+    "missing-copyright-notice",
     # Many keyword-only arguments are allowed, and preferred to a flag object.
-    "PLR0913",
+    "too-many-arguments",
     # Kernel numbers, offsets and errnos are the subject here; a name for each
     # would hide the number a reader checks against the kernel's headers.
-    "PLR2004",
+    "magic-value-comparison",
     # Asserts narrow types and state invariants; none validates input, so
     # running with -O changes nothing.
-    "S101",
+    "assert",
     # Command-line tools and test drivers: print is their output.
     "T20",
     # Paths here are strings in two namespaces, the exclave's virtual paths and
@@ -86,30 +88,46 @@ ignore = [
     # The tool's commands and the suite's tests are long, linear sequences of
     # checks in the order of the design's rules; splitting one to satisfy a
     # count would scatter the rule it follows.
-    "C901",
-    "PLR0911",
-    "PLR0912",
-    "PLR0915",
+    "complex-structure",
+    "too-many-return-statements",
+    "too-many-branches",
+    "too-many-locals",
+    "too-many-statements",
+    "too-many-boolean-expressions",
+    "too-many-nested-blocks",
+    "too-many-statements-in-try-clause",
+    # As D103 above: a docstring says what it adds, not a Returns and Raises section restating the
+    # signature and the code.
+    "docstring-missing-returns",
+    "docstring-missing-exception",
+    # As PTH above: a file read or written whole is a path string's, not a Path's.
+    "read-whole-file",
+    "write-whole-file",
+    # Importing subprocess is not a finding; each call is held where it matters.
+    "suspicious-subprocess-import",
+    # A suppression is `# noqa: CODE -- reason`, which scripts/check holds to its reason; the newer
+    # spelling would change every one and none of what it suppresses.
+    "noqa-comments",
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "test/**" = [
     # Scripts in a directory, not a package.
-    "INP001",
+    "implicit-namespace-package",
     # The tests run programs by design: the launcher, compilers, bwrap, QEMU.
     # Every argument vector is built from paths, never a shell string.
-    "S603",
-    "S607",
+    "subprocess-without-shell-equals-true",
+    "start-process-with-partial-path",
     # Tests make files in /tmp and give them odd modes on purpose: the kernel's
     # answers about exactly those are what they check.
-    "S103",
-    "S108",
+    "bad-file-permissions",
+    "hardcoded-temp-file",
     # Random trees and mazes for the oracles, not secrets.
-    "S311",
+    "suspicious-non-cryptographic-random-usage",
 ]
 "src/gdb.py" = [
     # Data the launcher carries for gdb, not part of a package.
-    "INP001",
+    "implicit-namespace-package",
 ]
 
 [tool.ruff.lint.flake8-tidy-imports]

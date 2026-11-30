@@ -203,7 +203,7 @@ def failed_opens(log: str) -> list[str]:
     """The opens the launcher's log records as failed, as `errno path`."""
     out = []
     try:
-        with open(log, errors="replace") as f:
+        with open(log, encoding="utf-8", errors="replace") as f:
             for line in f:
                 m = re.match(r"open (-\d+) (.*)", line.rstrip("\n"))
                 if m:
@@ -226,7 +226,7 @@ def fresh(work: str, inputs: str, files: tuple[str, ...]) -> None:
     }
     for f in files:
         if f in texts:
-            with open(os.path.join(work, f), "w") as out:
+            with open(os.path.join(work, f), "w", encoding="utf-8") as out:
                 out.write(texts[f])
         elif f.endswith(".tar.gz"):
             with tarfile.open(os.path.join(inputs, f)) as t:

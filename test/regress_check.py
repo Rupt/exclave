@@ -29,7 +29,7 @@ def cpu_level_known(ctx: Ctx) -> None:
     start = [os.path.join(ex, ".exclave", "launcher"), ctx.vbin("cat"), "/dev/null"]
     for level, known in ((baseline, True), (baseline + "-v9", False), (other, False)):
         os.remove(manifest)  # the copy's files are links to the fixture's
-        with open(manifest, "w") as f:
+        with open(manifest, "w", encoding="utf-8") as f:
             f.write(f'exclave 1\n\ncpu "{level}"\n')
         errors, _warnings, out = check(ex)
         named = [e for e in errors if e.startswith(f'cpu "{level}": not a level')]
@@ -52,10 +52,10 @@ def wrap_refuses_unreadable(ctx: Ctx) -> None:
     shutil.rmtree(ex, ignore_errors=True)
     os.makedirs(os.path.join(ex, "tree", "usr", "bin"))
     os.makedirs(os.path.join(ex, "tree", "etc"))
-    with open(os.path.join(ex, "tree", "usr", "bin", "hi"), "w") as f:
+    with open(os.path.join(ex, "tree", "usr", "bin", "hi"), "w", encoding="utf-8") as f:
         f.write("#!/bin/sh\necho hi\n")
     os.chmod(os.path.join(ex, "tree", "usr", "bin", "hi"), 0o755)
-    with open(os.path.join(ex, "tree", "etc", "private"), "w") as f:
+    with open(os.path.join(ex, "tree", "etc", "private"), "w", encoding="utf-8") as f:
         f.write("secret\n")
     os.chmod(os.path.join(ex, "tree", "etc", "private"), 0)
     try:
@@ -128,11 +128,11 @@ def prune_and_check_with_logs(ctx: Ctx) -> str:
     ]
     for v in planted:
         os.makedirs(os.path.dirname(os.path.join(ex2, "tree", v.lstrip("/"))), exist_ok=True)
-        with open(os.path.join(ex2, "tree", v.lstrip("/")), "w") as f:
+        with open(os.path.join(ex2, "tree", v.lstrip("/")), "w", encoding="utf-8") as f:
             f.write("a licence no workload reads\n")
     # a shortcut to a program the workload ran, and one to a file it never touched
     unused = os.path.join(ex2, "tree", "usr", "share", "exclave-unused")
-    with open(unused, "w") as f:
+    with open(unused, "w", encoding="utf-8") as f:
         f.write("no workload reads this\n")
     os.symlink("tree" + ctx.vbin(ctx.gcc), os.path.join(ex2, "cc"))
     os.symlink("tree/usr/share/exclave-unused", os.path.join(ex2, "unused"))
@@ -150,7 +150,7 @@ def prune_and_check_with_logs(ctx: Ctx) -> str:
         p = os.path.join(root2, v.lstrip("/"))
         os.makedirs(os.path.dirname(p), exist_ok=True)
         if text is None:
-            with open(p, "w") as f:
+            with open(p, "w", encoding="utf-8") as f:
                 f.write("a certificate no workload reads\n")
         else:
             os.symlink(text, p)
@@ -166,7 +166,7 @@ def prune_and_check_with_logs(ctx: Ctx) -> str:
     copy_exclave(ex2, ex3)
     manifest = os.path.join(ex3, ".exclave", "manifest")
     os.remove(manifest)
-    with open(manifest, "w") as f:
+    with open(manifest, "w", encoding="utf-8") as f:
         f.write('exclave 1\n\nown "/etc/ssl/certs"\n')
     rc, out, err = run([*TOOL, "check", ex3])
     expect(
@@ -236,13 +236,13 @@ def static_check_loader_model(ctx: Ctx) -> str | None:
     os.makedirs(base, exist_ok=True)
     src = os.path.join(ctx.work, "rp")
     os.makedirs(src, exist_ok=True)
-    with open(os.path.join(src, "bar.c"), "w") as f:
+    with open(os.path.join(src, "bar.c"), "w", encoding="utf-8") as f:
         f.write("int bar(void) { return 1; }\n")
-    with open(os.path.join(src, "foo.c"), "w") as f:
+    with open(os.path.join(src, "foo.c"), "w", encoding="utf-8") as f:
         f.write("int bar(void); int foo(void) { return bar(); }\n")
-    with open(os.path.join(src, "prog.c"), "w") as f:
+    with open(os.path.join(src, "prog.c"), "w", encoding="utf-8") as f:
         f.write("int foo(void); int main(void) { return foo(); }\n")
-    with open(os.path.join(src, "dst.c"), "w") as f:
+    with open(os.path.join(src, "dst.c"), "w", encoding="utf-8") as f:
         f.write("int bar(void); int main(void) { return bar(); }\n")
     gcc = wrapper(ctx, ctx.gcc)
     built = os.path.join(src, "out")  # built on the host side, then placed in the tree by hand:
@@ -479,7 +479,7 @@ def static_check_loader_model(ctx: Ctx) -> str | None:
     # a host record takes a path back from the tree by the launcher's longest prefix (8.1): over the
     # loader's directory it leaves the exclave no loader the launcher will take, and the check must
     # say so rather than read the tree alone
-    with open(os.path.join(hand2, ".exclave", "manifest"), "w") as f:
+    with open(os.path.join(hand2, ".exclave", "manifest"), "w", encoding="utf-8") as f:
         f.write(f'exclave 1\n\nhost "/usr/{ctx.ldso_dir}"\n')
     errors, _warnings, _out = check(hand2)
     expect(
@@ -489,9 +489,9 @@ def static_check_loader_model(ctx: Ctx) -> str | None:
     # a library the workload built in its own directory is a note, not an error
     bld = os.path.join(ctx.work, "bld")
     os.makedirs(bld, exist_ok=True)
-    with open(os.path.join(bld, "foo.c"), "w") as f:
+    with open(os.path.join(bld, "foo.c"), "w", encoding="utf-8") as f:
         f.write("int foo(void) { return 42; }\n")
-    with open(os.path.join(bld, "usefoo.c"), "w") as f:
+    with open(os.path.join(bld, "usefoo.c"), "w", encoding="utf-8") as f:
         f.write(
             "#include <stdio.h>\n"
             'int foo(void); int main(void) { printf("%d\\n", foo()); return 0; }\n'

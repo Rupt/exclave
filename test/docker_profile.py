@@ -173,7 +173,7 @@ def build(
                 b.emit(BPF.LD_ABS, 0, 0, lo)
                 j2 = b.emit(BPF.JEQ_K, 0, 0, val & 0xFFFFFFFF)
                 skip += [(j1, 2), (j2, 2)]
-            elif op in ("SCMP_CMP_LT", "SCMP_CMP_LE", "SCMP_CMP_GT", "SCMP_CMP_GE"):
+            elif op in {"SCMP_CMP_LT", "SCMP_CMP_LE", "SCMP_CMP_GT", "SCMP_CMP_GE"}:
                 b.emit(BPF.LD_ABS, 0, 0, lo)  # 32-bit compare: enough for the profile's uses
                 if op == "SCMP_CMP_GE":
                     j = b.emit(BPF.JGE_K, 0, 0, val)
@@ -204,7 +204,7 @@ def build(
 def assemble(
     profile_path: str, ex: str | None = None, kernel: tuple[int, int] | None = None
 ) -> bytes:
-    with open(profile_path) as f:
+    with open(profile_path, encoding="utf-8") as f:
         profile = json.load(f)
     """Assemble the profile into a BPF program for this machine (build), refusing what it lacks."""
     table = kernel_table(ex)
@@ -235,7 +235,7 @@ def main() -> int:
     ex = tree.fresh_exclave(os.path.abspath(args.exclave), os.path.join(work, "exclave"))
     root = os.path.join(ex, "tree")
     cc = tree.compiler(root, MACHINE) or "cc"
-    with open(os.path.join(work, "hello.c"), "w") as f:
+    with open(os.path.join(work, "hello.c"), "w", encoding="utf-8") as f:
         f.write(
             (
                 "#include <errno.h>\n#include <stdio.h>\n#include <pthread.h>\n#include <spawn.h>\n"

@@ -96,7 +96,7 @@ def format_files(texts: list[bytes], *, check: bool) -> tuple[dict[int, str], li
             capture_output=True,
             check=False,
         )
-        if p_.returncode not in (0, 1):
+        if p_.returncode not in {0, 1}:
             sys.exit(f"FAIL format exited {p_.returncode}: {p_.stderr.decode(errors='replace')}")
         said = {}
         for line in p_.stdout.decode("utf-8", "surrogateescape").splitlines():
@@ -130,7 +130,7 @@ def properties(rng: random.Random, cases: int, c_parser: str | None) -> int:
     for _ in range(cases):
         # the encoding's properties; a path's own spelling rules are the mutations' (6.2)
         b = rand_bytes(rng, path=True).replace(b"/", b"_")
-        if b in (b".", b".."):
+        if b in {b".", b".."}:
             b = b"_" + b
         values.append(b)
         canonical.append(f"exclave 1\n\nown {quote(b'/' + b)}\n".encode())
@@ -187,7 +187,7 @@ def near_manifest(rng: random.Random) -> bytes:
         key = rng.choice(["own", "host", "data", "cpu", "cpu", "bogus"])
         val = rand_bytes(rng)
         recs.append(
-            "{} {}".format(key, quote((b"/" if key in ("own", "host", "data") else b"") + val))
+            "{} {}".format(key, quote((b"/" if key in {"own", "host", "data"} else b"") + val))
         )
     if rng.random() < 0.3:
         recs.insert(rng.randint(0, len(recs)), "# " + rand_bytes(rng).decode("utf-8", "replace"))

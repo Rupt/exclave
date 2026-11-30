@@ -545,7 +545,7 @@ def kernel_table(path: str | None = None, roots: Sequence[str] = ("/",)) -> dict
             raise SystemExit(
                 "no syscall table on the host" + (" or in the exclave" if len(roots) > 1 else "")
             )
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         table = parse_table(f.read())
     for nr, name in EXTRA.items():
         table.setdefault(name, nr)
@@ -565,7 +565,7 @@ def running_table() -> dict[str, int]:
     )
     if not os.path.exists(path):
         return {}
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return parse_table(f.read())
 
 
@@ -603,7 +603,7 @@ def launcher_lists() -> tuple[set[str], set[str], set[str], int]:
 
     Then the filter's ceiling.
     """
-    with open(os.path.join(REPO, "src", "filter.c")) as f:
+    with open(os.path.join(REPO, "src", "filter.c"), encoding="utf-8") as f:
         src = f.read()
 
     def block(name: str) -> set[str]:
@@ -628,13 +628,13 @@ def trap_digest() -> tuple[int, str]:
     the argument an argument trap reads; the ioctl requests it traps; and the syscall page's
     address in src/sys.h, its judge slot and the handler-call slot's return.
     """
-    with open(os.path.join(REPO, "src", "filter.c")) as f:
+    with open(os.path.join(REPO, "src", "filter.c"), encoding="utf-8") as f:
         src = f.read()
-    with open(os.path.join(REPO, "src", "common.h")) as f:
+    with open(os.path.join(REPO, "src", "common.h"), encoding="utf-8") as f:
         m = re.search(r"#define FILTER_VERSION (\d+)", f.read())
         assert m, "no FILTER_VERSION in src/common.h"
         version = int(m.group(1))
-    with open(os.path.join(REPO, "src", "sys.h")) as f:
+    with open(os.path.join(REPO, "src", "sys.h"), encoding="utf-8") as f:
         sys_h = f.read()
     page = re.search(r"#define SC_PAGE (0x[0-9a-f]+)UL", sys_h)
     assert page, "no SC_PAGE in src/sys.h"

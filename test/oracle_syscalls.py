@@ -401,7 +401,7 @@ def make_maze(root: str, host: str, launcher: str | None = None) -> None:
     xd = os.path.join(maze, "xd")
     os.makedirs(os.path.join(xd, ".real") if launcher else xd)
     prog = os.path.join(xd, ".real", "prog") if launcher else os.path.join(xd, "prog")
-    with open(prog, "w") as fh:
+    with open(prog, "w", encoding="utf-8") as fh:
         fh.write("#!/bin/sh\n")
     os.chmod(prog, 0o755)
     if launcher:
@@ -410,7 +410,7 @@ def make_maze(root: str, host: str, launcher: str | None = None) -> None:
     # every file a size of its own, as the host area's (host_reset), so that a stat tells which
     # file a path reached
     for f, size in ((MAZE_FILE, 7), ("/maze/d0/f1", 8), ("/maze/f2", 9)):
-        with open(os.path.join(root, f.lstrip("/")), "w") as fh:
+        with open(os.path.join(root, f.lstrip("/")), "w", encoding="utf-8") as fh:
             fh.write("x" * size)
     links = [
         *MAZE_LINKS.values(),
@@ -454,7 +454,7 @@ def make_maze(root: str, host: str, launcher: str | None = None) -> None:
     # a socket file in the tree, for bind and connect
     tree.socket_file(os.path.join(maze, "sock"))
     # a file its owner cannot write: access(W_OK) is EACCES before EROFS
-    with open(os.path.join(maze, "ro444"), "w") as f:
+    with open(os.path.join(maze, "ro444"), "w", encoding="utf-8") as f:
         f.write("ro\n")
     os.chmod(os.path.join(maze, "ro444"), 0o444)
 
@@ -653,7 +653,7 @@ class Forms:
             ]
         ] + [("fault_null", "n:")]
         # a name in the host's trust directory, renamed or linked to and from the others
-        self.few += [(n, S(p)) for n, p in self.trust if n in ("ca_hash", "ca_absent")]
+        self.few += [(n, S(p)) for n, p in self.trust if n in {"ca_hash", "ca_absent"}]
         # descriptor-relative forms: (label, dirfd token, path token)
         rel_ex = [
             "",
@@ -870,7 +870,7 @@ def generate(
         # an identity file's watches in a group of their own: a watch descriptor names an inode
         # within one process, so a watch on the link and one on its target are told apart by the
         # follow and no-follow answers side by side, and the numbering of the others stays
-        group = "inotify_identity" if n in ("passwd", "resolv") else None
+        group = "inotify_identity" if n in {"passwd", "resolv"} else None
         add("inotify_add_watch", n, "I:", p, I(IN_MODIFY))
         add("inotify_add_watch", n + "/dont_follow", "I:", p, I(IN_MODIFY | IN_DONT_FOLLOW))
         add("inotify_add_watch", n + "/onlydir", "I:", p, I(IN_MODIFY | IN_ONLYDIR))
@@ -1194,7 +1194,7 @@ def generate(
     tmp_new = ("tmp_new", S(f"/tmp/exclave-probe-{os.getpid()}/new"))
     for n1, p1 in dots:
         for n2, p2 in [
-            (n, p) for n, p in two if n in ("exclave_file", "host_file", "host_missing")
+            (n, p) for n, p in two if n in {"exclave_file", "host_file", "host_missing"}
         ] + [tmp_new]:
             for lab, x, y in ((f"{n1}->{n2}", p1, p2), (f"{n2}->{n1}", p2, p1)):
                 add("rename", lab, x, y)
@@ -1385,9 +1385,9 @@ def host_reset(host: str, forms: Forms, probe: str) -> None:
         os.remove("/tmp/" + REL_SOCK)
     os.makedirs(host + "/hdir")
     os.makedirs(host + "/hempty")  # for an rmdir that succeeds
-    with open(host + "/hfile", "w") as f:
+    with open(host + "/hfile", "w", encoding="utf-8") as f:
         f.write("hello\n")
-    with open(host + "/hdir/inner", "w") as f:
+    with open(host + "/hdir/inner", "w", encoding="utf-8") as f:
         f.write("inner text\n")
     set_probe_xattrs(host, (("/hfile", "hfile"), ("/hdir", "hdir"), ("/hdir/inner", "inner")))
     for name, target in (
@@ -1423,7 +1423,7 @@ def run_bwrap(root: str, host: str, _bindir: str, probe: str, cases: str) -> tup
             and not os.path.islink(r)
             and not os.listdir(r)
             and os.path.isdir(p)
-            and p not in ("/proc", "/dev")
+            and p not in {"/proc", "/dev"}
         ):
             args += ["--bind", p, p]
     for p in ("/var/tmp",):
@@ -1605,7 +1605,7 @@ def writable_in_bwrap(forms: Forms, root: str, host: str, bindir: str) -> set[st
     ]
     script = os.path.join(bindir, "writable.sh")
     os.makedirs(host, exist_ok=True)  # bwrap starts in the host area, which the reset remakes
-    with open(script, "w") as f:
+    with open(script, "w", encoding="utf-8") as f:
         f.write("".join(f'[ -w "{p}" ] && echo "{p}"\n' for _n, p in dirs) + "exit 0\n")
     _rc, out, _err = run_bwrap(root, host, bindir, forms.sh, script)
     found = set(out.split())
@@ -1751,7 +1751,7 @@ def named_paths(name: str, toks: list[str], host: str) -> tuple[str, ...]:
         elif t.startswith("f:"):
             base = bytes.fromhex(t[2:].partition(":")[2]).decode("utf-8", "surrogateescape")
             out.append(base)
-        elif (r := raw_of(t)) and not (i == 0 and name in ("symlink", "symlinkat")):
+        elif (r := raw_of(t)) and not (i == 0 and name in {"symlink", "symlinkat"}):
             if r.startswith("/"):
                 out.append(r)
             elif base is not None:
@@ -1795,7 +1795,7 @@ def alike(call: str, a: str, b: str) -> bool:
 
     The errno, which an exec's answer carries in its child's wait status.
     """
-    x, y = exec_errnos(a, b) if call in ("execve", "execveat") else errnos(a, b)
+    x, y = exec_errnos(a, b) if call in {"execve", "execveat"} else errnos(a, b)
     return x == y and failed(a) == failed(b)
 
 
@@ -1850,7 +1850,7 @@ def under(path: str, top: str) -> bool:
 
 def only_looks(name: str, toks: list[str]) -> bool:
     """Whether a case leaves what its paths name as it found it, whatever its answer."""
-    if name not in ("open", "openat", "openat2"):
+    if name not in {"open", "openat", "openat2"}:
         return name in LOOKS
     if name == "openat2":
         how = [t for t in toks if t.startswith("h:")]
@@ -1955,7 +1955,7 @@ EXPECTED: list[tuple[str | None, Callable[[str, str, str, Ctx], object], str]] =
             KERNEL < (6, 10)
             and (
                 label.endswith(("/empty_path", "_empty", "_empty_to_exclave"))
-                or label in ("fd_empty", "hostfd_empty", "hostfd_empty_to_exclave")
+                or label in {"fd_empty", "hostfd_empty", "hostfd_empty_to_exclave"}
             )
             and errnos(b, o)[0] == errno.ENOENT
             and failed(o)
@@ -2067,7 +2067,7 @@ EXPECTED: list[tuple[str | None, Callable[[str, str, str, Ctx], object], str]] =
             "dot_last" in label
             and "tmp_new" in label
             and errnos(b, o)[0] == errno.EXDEV
-            and errnos(b, o)[1] in (errno.EBUSY, errno.EEXIST)
+            and errnos(b, o)[1] in {errno.EBUSY, errno.EEXIST}
             and len({tree.mount_of(p) for p in c.paths}) == 1
         ),
         (
@@ -2086,7 +2086,7 @@ EXPECTED: list[tuple[str | None, Callable[[str, str, str, Ctx], object], str]] =
             and (
                 alike(c.call, twin, o)
                 or (
-                    c.call in ("getxattr", "lgetxattr", "getxattrat")
+                    c.call in {"getxattr", "lgetxattr", "getxattrat"}
                     and not failed(twin)
                     and errnos(o, o)[0] == errno.ENODATA
                 )
@@ -2164,13 +2164,13 @@ EXPECTED: list[tuple[str | None, Callable[[str, str, str, Ctx], object], str]] =
         "bind",
         lambda label, b, o, _c: (
             label
-            in (
+            in {
                 "new_top",
                 "root/after_chdir_rel",
                 "root_dotdot/after_chdir_rel",
                 "rel_root_by_dotdot/after_chdir_rel",
                 "proc_root_slash/after_chdir_rel",
-            )
+            }
             and errnos(b, o) == (errno.EROFS, errno.EACCES)
         ),
         (
@@ -2183,7 +2183,7 @@ EXPECTED: list[tuple[str | None, Callable[[str, str, str, Ctx], object], str]] =
         lambda _label, b, o, c: (
             NEW_TOP in c.paths
             and errnos(b, o)[0] == errno.EROFS
-            and errnos(b, o)[1] in (errno.EACCES, errno.ENOENT, errno.EXDEV)
+            and errnos(b, o)[1] in {errno.EACCES, errno.ENOENT, errno.EXDEV}
         ),
         (
             "a new top-level name is the host's (8.1 rule 2): the host's / answers EACCES for a "
@@ -2349,7 +2349,7 @@ EXPECTED.extend(
         lambda label, b, o, _c: (
             KERNEL < (6, 13)
             and label.endswith(("/empty_name", "/bad_flags", "/too_big"))
-            and errnos(b, o)[1] in (errno.E2BIG, errno.EINVAL, errno.ERANGE)
+            and errnos(b, o)[1] in {errno.E2BIG, errno.EINVAL, errno.ERANGE}
         ),
         (
             "an xattr call's name, flags and size: read after the lookup until 6.13, before it "
@@ -2503,7 +2503,7 @@ def main() -> int:
     named = {p for _label, n, toks, _group in cases for p in host_names(n, toks, host)}
     keep = frozenset(p for p in named if changeable(p))
     try:
-        with open("/proc/sys/fs/protected_hardlinks") as f:
+        with open("/proc/sys/fs/protected_hardlinks", encoding="utf-8") as f:
             loose_links = f.read().strip() == "0"
     except OSError:
         loose_links = True
@@ -2514,7 +2514,7 @@ def main() -> int:
         if only_looks(n, toks)
         or not (
             host_names(n, toks, host) & keep
-            or (loose_links and n in ("link", "linkat") and host_names(n, toks, host))
+            or (loose_links and n in {"link", "linkat"} and host_names(n, toks, host))
         )
     ]
     if whole != len(cases):
@@ -2526,7 +2526,7 @@ def main() -> int:
         )
     marks = host_marks(keep)
     if args.only:
-        cases = [c for c in cases if args.only in (c[1], c[3])]
+        cases = [c for c in cases if args.only in {c[1], c[3]}]
     names = []
     for c in cases:
         if c[3] not in names:
@@ -2549,12 +2549,12 @@ def main() -> int:
     for name in names:  # one run per group, the host area reset before each world
         mine = [c for c in cases if c[3] == name]
         path = os.path.join(bindir, "cases-" + name)
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.writelines(
                 f"{i} {nr[n]} {' '.join(toks)}\n" for i, (label, n, toks, _) in enumerate(mine)
             )
         here = [] if native_off else native_cases(mine, host, unsafe)
-        with open(path + ".native", "w") as f:
+        with open(path + ".native", "w", encoding="utf-8") as f:
             f.writelines(f"{i} {nr[mine[i][1]]} {' '.join(t)}\n" for i, t in here)
         world = "bwrap"
         nat: tuple[int, str, str] = (0, "", "")

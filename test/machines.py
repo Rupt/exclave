@@ -38,7 +38,7 @@ UNIFIED = {"close_range": 436, "pidfd_getfd": 438}
 @functools.cache
 def numbers() -> dict[str, dict[str, int | None]]:
     """The syscall numbers src/sys.h lays out, by architecture: None for a form marked ABSENT."""
-    with open(os.path.join(REPO, "src", "sys.h")) as f:
+    with open(os.path.join(REPO, "src", "sys.h"), encoding="utf-8") as f:
         sysh = f.read()
     # the architecture block that lays the numbers out, whichever of sys.h's blocks it is
     block = next(b for b in sysh.split("#if defined(__x86_64__)")[1:] if "NR_read = " in b)

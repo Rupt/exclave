@@ -27,7 +27,7 @@ STRUCT = re.compile(r"^struct\s+([a-z_]\w*)\s*\{")
 def defined(path: str) -> dict[str, int]:
     """Return each name the header defines with the number of times it defines it."""
     names: dict[str, int] = {}
-    with open(os.path.join(REPO, path)) as f:
+    with open(os.path.join(REPO, path), encoding="utf-8") as f:
         for line in f:
             for pattern in (DEFINE, FUNCTION, STRUCT):
                 m = pattern.match(line)
@@ -47,7 +47,7 @@ def main() -> int:
     ]
     text = c_text = ""
     for p in sources:
-        with open(p) as f:
+        with open(p, encoding="utf-8") as f:
             body = f.read() + "\n"
         text += body
         if p.endswith(".c"):

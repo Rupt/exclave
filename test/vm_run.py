@@ -46,7 +46,7 @@ def main() -> int:
             for p in [*args.files, args.script]:
                 vm.scp(p, os.path.basename(p))
             rc, out = vm.ssh(f"sh {os.path.basename(args.script)} 2>&1", timeout=3600)
-            with open(os.path.join(work, name + ".log"), "w") as f:
+            with open(os.path.join(work, name + ".log"), "w", encoding="utf-8") as f:
                 f.write(out)
             tail = " | ".join(line.strip() for line in out.strip().splitlines()[-3:])
             matrix.log(name, uname, f"rc={rc:d}", tail)

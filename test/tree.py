@@ -360,7 +360,7 @@ def mount_of(path: str) -> str:
     """The mount point holding path, the longest in /proc/self/mountinfo."""
     real = os.path.realpath(path)
     best = "/"
-    with open("/proc/self/mountinfo") as mountinfo:
+    with open("/proc/self/mountinfo", encoding="utf-8") as mountinfo:
         for entry in mountinfo:
             mp = entry.split()[4].encode().decode("unicode_escape")
             if (real == mp or real.startswith(mp.rstrip("/") + "/")) and len(mp) > len(best):
@@ -647,7 +647,7 @@ def wrap_unchecked(ex: str, manifest: bytes) -> None:
     p = subprocess.run([*TOOL, "hash", ex], capture_output=True, text=True, check=False)
     if p.returncode or not p.stdout.startswith("b3:"):
         sys.exit(f"exclave hash {ex}: {p.stdout}{p.stderr}")
-    with open(os.path.join(ex, ".exclave", "hashes"), "w") as f:
+    with open(os.path.join(ex, ".exclave", "hashes"), "w", encoding="utf-8") as f:
         f.write(
             f'hashes 1\n\nlauncher "{b3(launcher)}"\n\n'
             f'manifest "{b3(manifest)}"\n\ntree "{p.stdout.strip()}"\n'
@@ -834,7 +834,7 @@ def add_test_files(root: str) -> None:
     marker = os.path.join(root, "usr", "share", "exclave-test-marker")
     if os.path.lexists(marker):
         os.remove(marker)
-    with open(marker, "w") as f:
+    with open(marker, "w", encoding="utf-8") as f:
         f.write("marker\n")
     socket_file(os.path.join(root, "usr", "share", "exclave-test.sock"))
 

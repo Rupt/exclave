@@ -150,7 +150,7 @@ def main() -> None:
         ("spawnb", SPAWN_C),
         ("spawn100k", SPAWN100K_C),
     ):
-        with open(os.path.join(work, name + ".c"), "w") as f:
+        with open(os.path.join(work, name + ".c"), "w", encoding="utf-8") as f:
             f.write(src)
         p = run(
             [cgcc, "-O2", "-o", os.path.join(work, name), os.path.join(work, name + ".c")],
@@ -160,66 +160,66 @@ def main() -> None:
         if p.returncode:
             raise SystemExit(p.stderr.decode())
     statb, spawnb = os.path.join(work, "statb"), os.path.join(work, "spawnb")
-    rows.append(
-        (
-            "stat(), three-component exclave path, ns per call",
-            best(lambda: int(native(statb, "/usr/include/stdio.h"))),
-            best(lambda: int(inside(statb, "/usr/include/stdio.h"))),
-        )
-    )
-    rows.append(
-        (
-            "stat(), seven-component exclave path, ns per call",
-            best(lambda: int(native(statb, "/usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h"))),
-            best(lambda: int(inside(statb, "/usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h"))),
-        )
+    rows.extend(
+        [
+            (
+                "stat(), three-component exclave path, ns per call",
+                best(lambda: int(native(statb, "/usr/include/stdio.h"))),
+                best(lambda: int(inside(statb, "/usr/include/stdio.h"))),
+            ),
+            (
+                "stat(), seven-component exclave path, ns per call",
+                best(
+                    lambda: int(native(statb, "/usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h"))
+                ),
+                best(
+                    lambda: int(inside(statb, "/usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h"))
+                ),
+            ),
+        ]
     )
     hostfile = os.path.join(work, "statb.c")
-    rows.append(
-        (
-            f"stat(), {hostfile.count('/'):d}-component host path, ns per call",
-            best(lambda: int(native(statb, hostfile))),
-            best(lambda: int(inside(statb, hostfile))),
-        )
-    )
-    rows.append(
-        (
+    rows.extend(
+        [
             (
-                "stat(), relative name in the working directory, "
-                f"{work.count('/'):d} components deep on the host, ns per call"
+                f"stat(), {hostfile.count('/'):d}-component host path, ns per call",
+                best(lambda: int(native(statb, hostfile))),
+                best(lambda: int(inside(statb, hostfile))),
             ),
-            best(lambda: int(native(statb, "statb.c"))),
-            best(lambda: int(inside(statb, "statb.c"))),
-        )
+            (
+                (
+                    "stat(), relative name in the working directory, "
+                    f"{work.count('/'):d} components deep on the host, ns per call"
+                ),
+                best(lambda: int(native(statb, "statb.c"))),
+                best(lambda: int(inside(statb, "statb.c"))),
+            ),
+        ]
     )
     callsb = os.path.join(work, "callsb")
-    rows.append(
-        (
-            "realpath() of the working directory, ns per call",
-            best(lambda: int(native(callsb, "r", work))),
-            best(lambda: int(inside(callsb, "r", work))),
-        )
-    )
-    rows.append(
-        (
-            "getppid(), untrapped, ns per call",
-            best(lambda: int(native(callsb, "g"))),
-            best(lambda: int(inside(callsb, "g"))),
-        )
-    )
-    rows.append(
-        (
-            "posix_spawn of /usr/bin/true, us per spawn",
-            best(lambda: int(native(spawnb))),
-            best(lambda: int(inside(spawnb))),
-        )
-    )
-    rows.append(
-        (
-            "page faults of each process posix_spawn starts",
-            int(native(spawnb, "f")),
-            int(inside(spawnb, "f")),
-        )
+    rows.extend(
+        [
+            (
+                "realpath() of the working directory, ns per call",
+                best(lambda: int(native(callsb, "r", work))),
+                best(lambda: int(inside(callsb, "r", work))),
+            ),
+            (
+                "getppid(), untrapped, ns per call",
+                best(lambda: int(native(callsb, "g"))),
+                best(lambda: int(inside(callsb, "g"))),
+            ),
+            (
+                "posix_spawn of /usr/bin/true, us per spawn",
+                best(lambda: int(native(spawnb))),
+                best(lambda: int(inside(spawnb))),
+            ),
+            (
+                "page faults of each process posix_spawn starts",
+                int(native(spawnb, "f")),
+                int(inside(spawnb, "f")),
+            ),
+        ]
     )
     # 17.4: 100 000 spawns from one process, RSS before and after, one run
     spawn100k = os.path.join(work, "spawn100k")
@@ -230,7 +230,7 @@ def main() -> None:
             inside(spawn100k),
         )
     )
-    with open(os.path.join(work, "hello.c"), "w") as f:
+    with open(os.path.join(work, "hello.c"), "w", encoding="utf-8") as f:
         f.write('#include <stdio.h>\nint main(void) { printf("hello\\n"); return 0; }\n')
 
     def thirty(gcc: str) -> None:
@@ -250,12 +250,12 @@ def main() -> None:
     proj = os.path.join(work, "proj")
     os.makedirs(proj)
     for i in range(60):
-        with open(os.path.join(proj, f"f{i:d}.c"), "w") as f:
+        with open(os.path.join(proj, f"f{i:d}.c"), "w", encoding="utf-8") as f:
             f.write(
                 f"int f{i:d}(int x) "
                 f"{{ int s = 0; for (int i = 0; i < x; i++) s += i * {i + 1:d}; return s; }}\n"
             )
-    with open(os.path.join(proj, "main.c"), "w") as f:
+    with open(os.path.join(proj, "main.c"), "w", encoding="utf-8") as f:
         f.write(
             "".join(f"int f{i:d}(int);\n" for i in range(60))
             + "int main(void) { int s = 0;\n"
@@ -309,7 +309,7 @@ def main() -> None:
                 stderr=subprocess.DEVNULL,
                 check=False,
             )
-            with open(os.path.join(work, "sc.txt")) as f:
+            with open(os.path.join(work, "sc.txt"), encoding="utf-8") as f:
                 return int(f.read().strip().splitlines()[-1].split()[3])
 
         rows.append(

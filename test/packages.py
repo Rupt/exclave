@@ -47,7 +47,7 @@ def tar_bytes(
                 t.addfile(ti, io.BytesIO(val))
                 continue
             ti.type = TYPES[kind]
-            if kind in ("sym", "hard"):
+            if kind in {"sym", "hard"}:
                 assert isinstance(val, str)
                 ti.linkname = val
             t.addfile(ti)
@@ -131,10 +131,10 @@ def cpio(entries: Sequence[Member]) -> bytes:
     A hard link is an entry of its target's inode with no data: the target, written first here,
     carries the content, and each link counts in both entries' link count.
     """
-    out, ino = b"", 1
+    out = b""
     inodes: dict[str, int] = {}
     links = {n: 1 + sum(1 for _, k, v, _ in entries if k == "hard" and v == n) for n, *_ in entries}
-    for n, kind, val, mode in entries:
+    for ino, (n, kind, val, mode) in enumerate(entries, start=1):
         body = b""
         number, nlink = ino, links[n]
         if kind == "dir":
@@ -157,7 +157,6 @@ def cpio(entries: Sequence[Member]) -> bytes:
         rec += b"\0" * (-len(rec) % 4) + body
         rec += b"\0" * (-len(rec) % 4)
         out += rec
-        ino += 1
     nm = b"TRAILER!!!\0"
     h = b"070701" + b"".join(b"%08x" % v for v in (0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, len(nm), 0))
     out += h + nm

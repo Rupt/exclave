@@ -143,7 +143,7 @@ def exclave(ctx: Ctx, name: str) -> tuple[str, str]:
     ex = os.path.join(ctx.work, name)
     os.makedirs(os.path.join(ex, ".exclave"))
     shutil.copy(tree.BUILD_LAUNCHER, os.path.join(ex, ".exclave", "launcher"))
-    with open(os.path.join(ex, ".exclave", "manifest"), "w") as f:
+    with open(os.path.join(ex, ".exclave", "manifest"), "w", encoding="utf-8") as f:
         f.write("exclave 1\n")
     root = os.path.join(ex, "tree")
     put(root, "/etc/ld.so.conf", b"")
@@ -158,7 +158,7 @@ def check(ctx: Ctx, ex: str, *logs: str) -> tuple[int, list[str], list[str]]:
     A status but 0 or 1, or a panic's trace, fails the test.
     """
     rc, out, err = run([ctx.tool, "check", ex, *logs])
-    expect(rc in (0, 1) and "panic" not in err, f"check exited {rc}: {err[-1500:]}")
+    expect(rc in {0, 1} and "panic" not in err, f"check exited {rc}: {err[-1500:]}")
     errors, warnings = tree.check_lines(out)
     return rc, errors, warnings
 

@@ -88,7 +88,7 @@ def main() -> int:
     if not compilers:
         sys.exit("no gcc or clang in the exclave")
     src = os.path.join(work, "hello.c")
-    with open(src, "w") as f:
+    with open(src, "w", encoding="utf-8") as f:
         f.write(HELLO)
     env = {"PATH": "/usr/bin:/bin"}
     # the banner in libc.so.6, any glibc

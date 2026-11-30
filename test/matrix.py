@@ -227,7 +227,7 @@ def ssh_key(work: str) -> str:
     key = os.path.join(work, "id_ed25519")
     if not os.path.exists(key):
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
-    with open(key + ".pub") as f:
+    with open(key + ".pub", encoding="utf-8") as f:
         return f.read().strip()
 
 
@@ -328,7 +328,7 @@ def without_tk(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
     return (
         None
         if base.startswith(("libtcl", "libtk", "_tkinter", "tcl9", "tk9"))
-        or base in ("tkinter", "idlelib", "turtledemo")
+        or base in {"tkinter", "idlelib", "turtledemo"}
         else info
     )
 
@@ -358,9 +358,9 @@ def boot(
     elif not any(fetch(u, image) for u in row.urls):
         return None, "image not available"
     seed = os.path.join(work, name + "-seed.iso")
-    with open(os.path.join(work, name + "-user-data"), "w") as f:
+    with open(os.path.join(work, name + "-user-data"), "w", encoding="utf-8") as f:
         f.write(user_data(row.family, pubkey, row.kernel_package, prepared=prepared))
-    with open(os.path.join(work, name + "-meta-data"), "w") as f:
+    with open(os.path.join(work, name + "-meta-data"), "w", encoding="utf-8") as f:
         instance = f"exclave-{name}" + ("-ready" if prepared else "")
         f.write(f"instance-id: {instance}\nlocal-hostname: {name}\n")
     subprocess.run(
@@ -380,7 +380,7 @@ def boot(
     # a kernel to install and reboot into takes the emulated VM most of its allowance
     if not vm.wait(deadline=600 * slow * (2 if row.kernel_package else 1)):
         vm.stop()
-        with open(vm.qemu_log, errors="replace") as f:
+        with open(vm.qemu_log, encoding="utf-8", errors="replace") as f:
             said = " | ".join(f.read()[-300:].split())
         return None, f"did not come up (see {name}-console.log)" + (f": {said}" if said else "")
     return vm, ""
@@ -903,7 +903,7 @@ def main() -> int:
             if arch == MACHINE and release:
                 # the release taken as a consumer takes it, with the host's own tools
                 _rc, out = vm.ssh("cd m/rel && " + RECIPE, timeout=600 * slow)
-                with open(os.path.join(work, name + "-recipe.log"), "w") as f:
+                with open(os.path.join(work, name + "-recipe.log"), "w", encoding="utf-8") as f:
                     f.write(out)
                 recipe, recipe_fails = take_release(out)
                 log(name, recipe)
@@ -929,7 +929,7 @@ def main() -> int:
                 f"--fixture $PWD/fixture --work $PWD/work --budget {60 * slow:d} 2>&1",
                 timeout=2400 * slow,
             )
-            with open(os.path.join(work, name + "-suite.log"), "w") as f:
+            with open(os.path.join(work, name + "-suite.log"), "w", encoding="utf-8") as f:
                 f.write(out)
             suites = [x for x in out.splitlines() if "tests," in x]
             suite = (
@@ -1018,9 +1018,9 @@ def main() -> int:
                 statuses = re.findall(r"^oracle exit status (\d+)$", out, re.MULTILINE)
                 # (77: it said it cannot run on this kernel, test/harness.py)
                 oracle_failed = len(statuses) != len(steps) or any(
-                    s not in ("0", str(CANNOT_RUN)) for s in statuses
+                    s not in {"0", str(CANNOT_RUN)} for s in statuses
                 )
-                with open(os.path.join(work, name + "-oracles.log"), "w") as f:
+                with open(os.path.join(work, name + "-oracles.log"), "w", encoding="utf-8") as f:
                     f.write(out)
                 keep = [
                     x.strip()
@@ -1071,7 +1071,7 @@ def main() -> int:
     ]
     text = "\n".join(table) + "\n"
     print(text)
-    with open(os.path.join(REPO, "build", "matrix-results.md"), "w") as f:
+    with open(os.path.join(REPO, "build", "matrix-results.md"), "w", encoding="utf-8") as f:
         f.write(text)
     return 1 if any(r.failed for r in results) else 0
 

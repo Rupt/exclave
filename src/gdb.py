@@ -198,7 +198,8 @@ class _Hook(gdb.Breakpoint):
         _guarded(self._hook)
         return False
 
-    def _hook(self) -> None:
+    @staticmethod
+    def _hook() -> None:
         state = {"root": _exclave_tree(), "loaded": set(), "brk": None}
         _add(state, _path("exclave_original_path"), _var("exclave_original_base"))
         interp = _path("exclave_interp_path")

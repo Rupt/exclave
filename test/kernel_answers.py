@@ -1273,7 +1273,7 @@ OLD_INTERP = "signal=11" if kernel.version() < (6, 7) else "status=42"
 def binfmt_misc_handlers() -> bool:
     """Whether this host registered a binfmt_misc handler, for any machine."""
     d = "/proc/sys/fs/binfmt_misc"
-    return os.path.isdir(d) and any(e not in ("register", "status") for e in os.listdir(d))
+    return os.path.isdir(d) and any(e not in {"register", "status"} for e in os.listdir(d))
 
 
 FOREIGN: str | tuple[str, ...] = ("ENOEXEC", "signal=11") if binfmt_misc_handlers() else "ENOEXEC"

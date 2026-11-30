@@ -76,7 +76,7 @@ def isolation(ctx: Ctx) -> str | None:
     # prints no line, only the SIGSYS, hence the name.
     lines: list[str] = []
     pending: dict[str, str] = {}
-    with open(tr) as trace:
+    with open(tr, encoding="utf-8") as trace:
         for line in trace:
             m = re.match(r"^(\d+)\s+(.*)", line)
             pid, rest = (m.group(1), m.group(2)) if m else ("", line)
@@ -95,11 +95,11 @@ def isolation(ctx: Ctx) -> str | None:
             continue
         name, args = m.group(1), m.group(2)
         paths = re.findall(r'"((?:[^"\\]|\\.)*)"', args)
-        if name in ("execve", "execveat", "readlink", "readlinkat") and paths:
+        if name in {"execve", "execveat", "readlink", "readlinkat"} and paths:
             # the rest are argv strings, or the link's text (Fedora's /usr/bin/ld ->
             # ../../etc/alternatives/ld)
             paths = paths[:1]
-        elif name in ("symlink", "symlinkat") and paths:
+        elif name in {"symlink", "symlinkat"} and paths:
             # the link's text is stored as written; only the link's own name is looked up
             paths = paths[-1:]
         for given in paths:
@@ -179,7 +179,7 @@ def host_walk_one_step(ctx: Ctx) -> None:
     base = os.path.join(ctx.work, f"deephost-{os.getpid()}")
     deep = os.path.join(base, "h1", "h2", "h3", "h4")
     os.makedirs(deep, exist_ok=True)
-    with open(os.path.join(deep, "f"), "w") as f:
+    with open(os.path.join(deep, "f"), "w", encoding="utf-8") as f:
         f.write("deep\n")
     if not os.path.lexists(os.path.join(deep, "lnk")):
         os.symlink("/usr", os.path.join(deep, "lnk"))
@@ -242,7 +242,7 @@ def mounted_once(path: str) -> bool:
     real = os.path.realpath(path)
     dev = os.stat(real).st_dev
     best, mm, lines = -1, None, []
-    with open("/proc/self/mountinfo") as mountinfo:
+    with open("/proc/self/mountinfo", encoding="utf-8") as mountinfo:
         for entry in mountinfo:
             f = entry.split()
             mp = f[4].encode().decode("unicode_escape")
@@ -339,7 +339,7 @@ def cwd_rules(ctx: Ctx) -> str | None:
     expect(rc and "Read-only" in err, f"write in tree/ cwd: {err!r}")
     sub = os.path.join(ctx.work, "sub", "sub2")
     os.makedirs(sub, exist_ok=True)
-    with open(os.path.join(sub, "file"), "w") as f:
+    with open(os.path.join(sub, "file"), "w", encoding="utf-8") as f:
         f.write("deep\n")
     rc, out, err = run(
         [wrapper(ctx, "sh"), "-c", "pwd; cd sub && pwd && cat sub2/file"], cwd=ctx.work, env=ctx.env
@@ -348,9 +348,9 @@ def cwd_rules(ctx: Ctx) -> str | None:
     inc, outd = os.path.join(ctx.work, "inc"), os.path.join(ctx.work, "out")
     os.makedirs(inc, exist_ok=True)
     os.makedirs(outd, exist_ok=True)
-    with open(os.path.join(inc, "x.h"), "w") as f:
+    with open(os.path.join(inc, "x.h"), "w", encoding="utf-8") as f:
         f.write("#define X 41\n")
-    with open(os.path.join(ctx.work, "sub", "y.c"), "w") as f:
+    with open(os.path.join(ctx.work, "sub", "y.c"), "w", encoding="utf-8") as f:
         f.write(
             '#include "x.h"\n#include <stdio.h>\nint main(void){printf("%d\\n", X+1);return 0;}\n'
         )
@@ -381,7 +381,7 @@ def cwd_rules(ctx: Ctx) -> str | None:
         rc == 0 and f"launcher 2 cwd given to the host {ctx.work}\n" in read_text(log),
         f"the rule-4 log line: {read_text(log)[:400]!r}",
     )
-    with open(log, "a") as f:
+    with open(log, "a", encoding="utf-8") as f:
         f.write(f"open 3 {ctx.work}/sub/libown.so.1\n")
     _errors, warnings, out = check(ctx.exclave, log)
     expect(
@@ -413,7 +413,7 @@ def cwd_given_for_the_run(ctx: Ctx) -> str | None:
     if not ctx.cwd_given:
         skip("the work directory lies under a volatile directory, the host's by rule 3")
     probe = os.path.join(ctx.work, f"cwd-run-{os.getpid()}")
-    with open(probe, "w") as f:
+    with open(probe, "w", encoding="utf-8") as f:
         f.write("of the run\n")
     prog = os.path.join(ctx.progs, "mem_layout")
     sh, cat = ctx.vbin("sh"), ctx.vbin("cat")
@@ -436,7 +436,7 @@ def cwd_given_for_the_run(ctx: Ctx) -> str | None:
             [wrapper(ctx, "cat"), probe], cwd="/", env=dict(ctx.env, EXCLAVE_CWD=ctx.work)
         )
         expect(
-            rc != 0 and out == "" and "No such file" in err,
+            rc != 0 and not out and "No such file" in err,
             f"a start from / is given nothing, whatever its caller sets: rc={rc} {out!r} {err!r}",
         )
         script = f"cd {ctx.work} || exit 9; {cat} {probe}; {sh} -c 'cd /; {cat} {probe}'; echo end"

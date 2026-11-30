@@ -50,7 +50,7 @@ def read_graph(paths: list[str]) -> Graph:
     calls: dict[str, set[str]] = {}
     files: dict[str, str] = {}
     for f in paths:
-        with open(f) as ci:
+        with open(f, encoding="utf-8") as ci:
             lines = list(ci)
         source = ""
         for line in lines:
@@ -112,7 +112,10 @@ def main() -> int:
         )
     # exec_target's frames: one per interpreter, as deep as BINPRM_MAX_DEPTH, and the program's own
     with open(
-        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "common.h")
+        os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "common.h"
+        ),
+        encoding="utf-8",
     ) as f:
         depth = re.search(r"#define BINPRM_MAX_DEPTH (\d+)", f.read())
     if not depth:
@@ -161,7 +164,7 @@ def main() -> int:
     for t in sorted(reached):
         if frames[t] > LIMIT_FRAME:
             fails.append(f"{base(t)}: frame {frames[t]:d} over {LIMIT_FRAME:d}")
-        if kinds[t] not in ("static", "dynamic,bounded"):
+        if kinds[t] not in {"static", "dynamic,bounded"}:
             fails.append(f"{base(t)}: unbounded dynamic frame ({kinds[t]})")
     nfuncs = len({base(t) for t in reached})
     print(

@@ -332,7 +332,7 @@ def judge(name: str, rc: int, out: str, hostdir: str, root: str) -> list[str]:
         bad = [x for x in out.splitlines() if x.startswith("FAIL")]
         if rc != 3:
             bad += kernel_answers.openat2_pathless_wrong(out)
-        return bad or ([] if rc in (0, 3) else [out])
+        return bad or ([] if rc in {0, 3} else [out])
     if name == "magic_links":
         wrong = kernel_answers.magic_links_wrong(
             out,
@@ -471,7 +471,7 @@ def main() -> int:
     tree.identity_links(root)
     for world in (root, os.path.join(ex, "tree")):
         tree.add_test_files(world)
-    with open(os.path.join(work, "hello.c"), "w") as f:
+    with open(os.path.join(work, "hello.c"), "w", encoding="utf-8") as f:
         f.write(
             "#include <stdio.h>\n"
             'int main(int c, char **v) { printf("hello %d\\n", c); return 0; }\n'
