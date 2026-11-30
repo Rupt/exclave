@@ -403,7 +403,7 @@ def make_maze(root: str, host: str, launcher: str | None = None) -> None:
     prog = os.path.join(xd, ".real", "prog") if launcher is not None else os.path.join(xd, "prog")
     with open(prog, "w", encoding="utf-8") as fh:
         fh.write("#!/bin/sh\n")
-    os.chmod(prog, 0o755)
+    tree.make_executable(prog)
     if launcher is not None:
         os.link(launcher, os.path.join(xd, "prog"))
     os.makedirs(os.path.join(host, "hreal", ".real"), exist_ok=True)
@@ -1356,11 +1356,11 @@ def rmtree(d: str) -> None:
     """Rmtree after a chmod case may have taken the directories' permissions away."""
     if not os.path.isdir(d):
         return
-    os.chmod(d, 0o755)
+    tree.make_executable(d)
     for top, dirs, _files in os.walk(d):
         for x in dirs:
             if not os.path.islink(os.path.join(top, x)):
-                os.chmod(os.path.join(top, x), 0o755)
+                tree.make_executable(os.path.join(top, x))
     shutil.rmtree(d)
 
 
@@ -1377,7 +1377,7 @@ def host_reset(host: str, forms: Forms, probe: str) -> None:
         data = f.read()
     with open(probe + ".reset", "wb") as f:
         f.write(data)
-    os.chmod(probe + ".reset", 0o755)
+    tree.make_executable(probe + ".reset")
     os.replace(probe + ".reset", probe)
     rmtree(os.path.dirname(host))
     rmtree(f"/tmp/exclave-probe-{os.getpid()}")

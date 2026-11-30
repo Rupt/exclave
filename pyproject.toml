@@ -118,12 +118,11 @@ ignore = [
     # Every argument vector is built from paths, never a shell string.
     "subprocess-without-shell-equals-true",
     "start-process-with-partial-path",
-    # Tests make files in /tmp and give them odd modes on purpose: the kernel's
-    # answers about exactly those are what they check.
-    "bad-file-permissions",
+]
+# The oracles and these tests ask the kernel about the host's /tmp, /var/tmp and /dev/shm,
+# which are the host's by rule (8.1): those paths are what they check.
+"test/{oracle_syscalls,oracle_ns,regress_paths,regress_ownership}.py" = [
     "hardcoded-temp-file",
-    # Random trees and mazes for the oracles, not secrets.
-    "suspicious-non-cryptographic-random-usage",
 ]
 "src/gdb.py" = [
     # Data the launcher carries for gdb, not part of a package.

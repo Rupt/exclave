@@ -54,7 +54,7 @@ def wrap_refuses_unreadable(ctx: Ctx) -> None:
     os.makedirs(os.path.join(ex, "tree", "etc"))
     with open(os.path.join(ex, "tree", "usr", "bin", "hi"), "w", encoding="utf-8") as f:
         f.write("#!/bin/sh\necho hi\n")
-    os.chmod(os.path.join(ex, "tree", "usr", "bin", "hi"), 0o755)
+    tree.make_executable(os.path.join(ex, "tree", "usr", "bin", "hi"))
     with open(os.path.join(ex, "tree", "etc", "private"), "w", encoding="utf-8") as f:
         f.write("secret\n")
     os.chmod(os.path.join(ex, "tree", "etc", "private"), 0)
@@ -470,7 +470,7 @@ def static_check_loader_model(ctx: Ctx) -> str | None:
     bad = os.path.join(hand2, "tree", "usr", "bin", "broken")
     with open(bad, "wb") as f:
         f.write(b"\x7fELF\x02\x01\x01\x00garbage")
-    os.chmod(bad, 0o755)
+    tree.make_executable(bad)
     errors, _warnings, _out = check(hand2)
     expect(
         any("broken" in e_ and ("malformed" in e_ or "not ELF64" in e_) for e_ in errors),
@@ -569,7 +569,7 @@ def mixed_tree_refused(ctx: Ctx) -> None:
     with open(os.path.join(d, "usr", "bin", "false"), "wb") as f:
         f.write(src)
     for n in ("true", "false"):
-        os.chmod(os.path.join(d, "usr", "bin", n), 0o755)
+        tree.make_executable(os.path.join(d, "usr", "bin", n))
     os.symlink(ctx.interp, os.path.join(d, "usr", "bin", "ld-glibc"))  # so that one loader resolves
     os.makedirs(os.path.join(d, ctx.ldso_dir), exist_ok=True)
     shutil.copy2(ctx.payload(ctx.interp), os.path.join(d, ctx.interp.lstrip("/")))

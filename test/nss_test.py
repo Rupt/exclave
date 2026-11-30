@@ -124,7 +124,7 @@ def main() -> int:
         )
     server = socketserver.ThreadingUnixStreamServer(path, Handler)
     server.daemon_threads = True
-    os.chmod(path, 0o666)
+    os.chmod(path, 0o666)  # noqa: S103 -- every user of the exclave asks this socket
     threading.Thread(target=server.serve_forever, daemon=True).start()
     fails = 0
     try:

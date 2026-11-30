@@ -410,7 +410,7 @@ def busybox_links_stay_in_the_tree(ctx: Ctx) -> None:
     d = os.path.join(ctx.work, "busybox-escape")
     os.makedirs(d, exist_ok=True)
     escape = os.path.join(ctx.work, f"escaped-{os.getpid()}")
-    host = f"/tmp/exclave-escaped-{os.getpid()}"
+    host = f"/tmp/exclave-escaped-{os.getpid()}"  # noqa: S108 -- the host's /tmp, where an escape would land
     for case, line in (
         ("dotdot", f"../../{os.path.basename(escape)}"),
         ("link", f"usr/hostdir/{os.path.basename(host)}"),
@@ -426,7 +426,7 @@ def busybox_links_stay_in_the_tree(ctx: Ctx) -> None:
                 ("etc/busybox-paths.d", "dir", None, 0o755),
                 ("etc/busybox-paths.d/busybox", "file", f"{line}\n".encode(), 0o644),
                 ("usr", "dir", None, 0o755),
-                ("usr/hostdir", "sym", "/tmp", 0o777),
+                ("usr/hostdir", "sym", "/tmp", 0o777),  # noqa: S108 -- a link to the host's /tmp, the escape tried
             ],
         )
         out = os.path.join(ctx.work, f"busybox-{case}.exclave")

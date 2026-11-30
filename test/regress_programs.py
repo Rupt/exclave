@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import time
 
+import tree
 from harness import expect, read_bytes, run, skip, test
 from suite import Ctx, copy_exclave, hello_source, inside, wrapper
 
@@ -72,7 +73,7 @@ def interp_from_original(ctx: Ctx) -> str | None:
     exe = os.path.join(ctx.work, "other-true")
     with open(exe, "wb") as f:
         f.write(src[:i] + other + src[i + len(interp) :])
-    os.chmod(exe, 0o755)
+    tree.make_executable(exe)
     rc, out, err = inside(ctx, exe)
     expect(
         rc == 127 and os.path.basename(ctx.other_interp) in err and "does not have" in err,

@@ -191,7 +191,7 @@ VMS: list[VmRow] = [
 ]
 
 # the file cloud-init makes once a VM is ready, which VM.wait looks for
-READY = "/var/tmp/exclave-ready"
+READY = "/var/tmp/exclave-ready"  # noqa: S108 -- the guest's, which cloud-init writes
 
 # what a VM installs for the oracles; Python is not among them: the pinned one, which pinned_python
 # makes, is in the payload

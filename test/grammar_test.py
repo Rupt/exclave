@@ -266,7 +266,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--c-parser", default=os.path.join(REPO, "build", "gate", "manifest_test"))
     args = ap.parse_args()
-    rng = random.Random(args.seed)
+    rng = random.Random(args.seed)  # noqa: S311 -- reproducible manifests from a seed, not secrets
     c_parser = args.c_parser if os.path.exists(args.c_parser) else None
     bad = properties(rng, args.cases, c_parser)
     print(

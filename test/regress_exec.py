@@ -128,14 +128,14 @@ def exec_modes(ctx: Ctx) -> None:
         os.chmod(q, mode)
         victims.append(q)
     shutil.copy2(os.path.join(ctx.progs, "exec"), os.path.join(perm, "velf"))
-    os.chmod(os.path.join(perm, "velf"), 0o455)
+    os.chmod(os.path.join(perm, "velf"), 0o455)  # noqa: S103 -- a mode that lets others run it but not its owner, which exec judges
     victims.append(os.path.join(perm, "velf"))
     rc, out, err = inside(ctx, p, ["perm", *victims])
     expect(rc == 0 and "FAIL" not in out, f"perm: {out!r} {err!r}")
     hs = os.path.join(ctx.work, "host-script.sh")
     with open(hs, "w", encoding="utf-8") as f:
         f.write("#!/bin/sh\necho host script ok $1 $0\n")
-    os.chmod(hs, 0o755)
+    tree.make_executable(hs)
     rc, out, err = inside(ctx, p, ["script", hs])
     expect(rc == 0 and out == f"host script ok arg1 {hs}\n", f"host script: {out!r} {err!r}")
     rc, out, err = inside(ctx, hs, ["z"])
@@ -191,7 +191,7 @@ def script_argv0_as_given(ctx: Ctx) -> None:
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, "s.sh"), "w", encoding="utf-8") as f:
         f.write('#!/bin/sh\necho "argv0=$0 n=$#"\n')
-    os.chmod(os.path.join(d, "s.sh"), 0o755)
+    tree.make_executable(os.path.join(d, "s.sh"))
     _rc, out, err = run([wrapper(ctx, "sh"), "-c", "./s.sh a b"], cwd=d, env=ctx.env)
     expect(
         out == "argv0=./s.sh n=2\n", f"a host script inside, by a relative path: {out!r} {err!r}"
@@ -332,7 +332,7 @@ def argv_unbounded(ctx: Ctx) -> None:
     hs = os.path.join(ctx.work, "many.sh")
     with open(hs, "w", encoding="utf-8") as f:
         f.write("#!/bin/sh\necho many $#\n")
-    os.chmod(hs, 0o755)
+    tree.make_executable(hs)
     rc, out, err = run([wrapper(ctx, "sh"), "-c", f"{hs} $(seq 20000)"], cwd=ctx.work, env=ctx.env)
     expect(
         rc == 0 and out == "many 20000\n",
@@ -346,7 +346,7 @@ def shebang_without_newline(ctx: Ctx) -> None:
     p = os.path.join(ctx.work, "nonl.sh")
     with open(p, "w", encoding="utf-8") as f:
         f.write("#!/bin/sh")
-    os.chmod(p, 0o755)
+    tree.make_executable(p)
     rc, _out, err = inside(ctx, p)
     expect(rc == 0, f"no-newline shebang: rc={rc} {err!r}")
 
@@ -381,7 +381,7 @@ def shebang_buffer_rules(ctx: Ctx) -> None:
         p = os.path.join(ctx.work, f"shebang-{name}")
         with open(p, "w", encoding="utf-8") as f:
             f.write(text)
-        os.chmod(p, 0o755)
+        tree.make_executable(p)
         rc, out, err = inside(ctx, exe, ["script", p])
         expect(
             want in err if want else rc == 0, f"{name} exec'd from inside: rc={rc} {out!r} {err!r}"
@@ -414,7 +414,7 @@ def exec_vectors(ctx: Ctx) -> None:
     hs = os.path.join(ctx.work, "vec-script.sh")
     with open(hs, "w", encoding="utf-8") as f:
         f.write('#!/bin/sh\necho "$0 $#"\n')
-    os.chmod(hs, 0o755)
+    tree.make_executable(hs)
     rc, out, err = inside(ctx, p, ["vectors", ctx.vbin("true"), p, hs], timeout=60)
     expect(rc == 0 and "FAIL" not in out, out + err)
     # a NULL argv reaches the program as this kernel makes it, one empty string since 5.18 and in
@@ -491,7 +491,7 @@ def another_process_exe_relative_interpreter(ctx: Ctx) -> None:
     os.symlink(ctx.vbin("sh"), os.path.join(d, "relinterp-bin", "sh"))
     with open(os.path.join(d, ".real", "s"), "w", encoding="utf-8") as f:
         f.write("#!relinterp-bin/sh\necho ready\nread x\n")
-    os.chmod(os.path.join(d, ".real", "s"), 0o755)
+    tree.make_executable(os.path.join(d, ".real", "s"))
     os.link(os.path.join(ex2, ".exclave", "launcher"), os.path.join(d, "s"))
     # another working directory, where the walk meets a link, whose text it reads, and then fails
     other = os.path.join(ex2, "tree", "opt", "relinterp-reader")
@@ -896,11 +896,11 @@ def data_directory(ctx: Ctx) -> None:
     moved = os.path.join(ctx.work, "sdk-loader")
     with open(moved, "wb") as f:
         f.write(src[:i] + b"/opt/sdk/ld.so".ljust(len(interp), b"\0") + src[i + len(interp) :])
-    os.chmod(moved, 0o755)
+    tree.make_executable(moved)
     script = os.path.join(ctx.work, "sdk-script")
     with open(script, "w", encoding="utf-8") as f:
         f.write("#!/opt/sdk/prog child\n")
-    os.chmod(script, 0o755)
+    tree.make_executable(script)
     for target, refusal, what in (
         ("/opt/sdk/prog", "Permission denied", "a program under a data directory"),
         (moved, "/opt/sdk/ld.so", "a program whose loader is under a data directory"),

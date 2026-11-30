@@ -207,7 +207,7 @@ def unpack_and_wrap(ctx: Ctx) -> str | None:
     # the exclave is a directory between the two steps: put an ELF in by hand, then wrap it
     with open(os.path.join(out, "tree", "usr", "bin", "t2"), "wb") as f:
         f.write(true_bytes)
-    os.chmod(os.path.join(out, "tree", "usr", "bin", "t2"), 0o755)
+    tree.make_executable(os.path.join(out, "tree", "usr", "bin", "t2"))
     rc, o, e = run([*TOOL, "wrap", out])
     expect(
         rc == 1 and "does not resolve" in o,
@@ -301,7 +301,7 @@ def unpack_and_wrap(ctx: Ctx) -> str | None:
     os.makedirs(os.path.join(hand, "tree", "usr", "bin"))
     with open(os.path.join(hand, "tree", "usr", "bin", "hi"), "w", encoding="utf-8") as f:
         f.write("#!/bin/sh\necho hi\n")
-    os.chmod(os.path.join(hand, "tree", "usr", "bin", "hi"), 0o755)
+    tree.make_executable(os.path.join(hand, "tree", "usr", "bin", "hi"))
     rc, o, e = run([*TOOL, "wrap", hand])
     expect(rc == 0, "wrap of a bare tree: " + o + e)
     lock = tree.records(os.path.join(hand, ".exclave", "hashes"))
@@ -514,7 +514,7 @@ def wrap_refusals(ctx: Ctx) -> None:
     h1 = run([*TOOL, "hash", d])[1].strip()
     with open(os.path.join(d, "tree", "usr", "bin", ".real", "stray"), "wb") as f:
         f.write(true_bytes)
-    os.chmod(os.path.join(d, "tree", "usr", "bin", ".real", "stray"), 0o755)
+    tree.make_executable(os.path.join(d, "tree", "usr", "bin", ".real", "stray"))
     h2 = run([*TOOL, "hash", d])[1].strip()
     expect(h1 != h2, "a stray original must change the tree hash")
     for cmd in ("wrap", "unwrap", "check"):
@@ -624,7 +624,7 @@ def wrap_refusals(ctx: Ctx) -> None:
     os.makedirs(sys_)
     with open(os.path.join(sys_, "true"), "wb") as f:
         f.write(true_bytes)
-    os.chmod(os.path.join(sys_, "true"), 0o755)
+    tree.make_executable(os.path.join(sys_, "true"))
     with open(os.path.join(dp, ".exclave", "manifest"), "wb") as f:
         f.write(b'exclave 1\n\ndata "/opt/sysroot"\n')
     rc, o, e = run([*TOOL, "wrap", dp])
@@ -878,7 +878,7 @@ def wrap_takes_a_launcher(ctx: Ctx) -> str | None:
     os.makedirs(os.path.join(ex, "tree", "usr", "bin"))
     for name, src in (("theirs", other), ("ours", ctx.launcher)):
         shutil.copyfile(src, os.path.join(ex, "tree", "usr", "bin", name))
-        os.chmod(os.path.join(ex, "tree", "usr", "bin", name), 0o755)
+        tree.make_executable(os.path.join(ex, "tree", "usr", "bin", name))
     rc, o, e = run([*TOOL, "caches", ex])
     expect(rc == 1 and "wrap makes one" in e, "caches refuses an exclave not wrapped: " + o + e)
     rc, o, e = run([*TOOL, "wrap", ex, other])

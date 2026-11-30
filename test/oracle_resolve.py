@@ -178,7 +178,7 @@ def main() -> int:
     ap.add_argument("--keep", action="store_true")
     args = ap.parse_args()
     seed = head_seed() if args.seed is None else args.seed
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311 -- reproducible trees from a seed, not secrets
     if not kernel.has("openat2"):
         return cannot_run(
             "the resolution oracle", "openat2 is not available on this kernel (5.6 and later)"

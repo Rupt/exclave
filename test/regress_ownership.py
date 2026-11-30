@@ -299,7 +299,7 @@ def ownership_fails_closed(ctx: Ctx) -> None:
             f"an unlistable directory must be the exclave's: {err!r}",
         )
     finally:
-        os.chmod(secret, 0o755)
+        tree.make_executable(secret)
     # built by the exclave's gcc: runs inside, like every built program
     press = os.path.join(ctx.progs, "fdpress")
     # the exclave's libc as the maps show it

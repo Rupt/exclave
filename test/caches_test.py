@@ -623,7 +623,7 @@ def in_place(given: str, work: str) -> None:
     for path, body in IN_PLACE.items():
         with open(os.path.join(root, path), "w", encoding="utf-8") as f:
             f.write("#!/bin/sh\n" + body + "\ntrue\n")
-        os.chmod(os.path.join(root, path), 0o755)
+        tree.make_executable(os.path.join(root, path))
     rc, out = tool("wrap", ex)
     holds(rc == 0, f"{name}: the copy with in-place generators wraps", out[-300:])
     rc, out = tool("caches", ex)

@@ -63,7 +63,12 @@ PROG_CFLAGS = ("-O1", "-g", "-pthread")
 PROG_LIBS = ("-lm", "-ldl")
 # The host's volatile directories (8.1), always the host's; test/tables_test.py holds the tuple to
 # the launcher's, the command's and unpack's.
-VOLATILE = ("/proc", "/dev", "/sys", "/tmp", "/var/tmp", "/run")
+VOLATILE = ("/proc", "/dev", "/sys", "/tmp", "/var/tmp", "/run")  # noqa: S108 -- the host's own directories, named as the design names them
+
+
+def make_executable(path: str) -> None:
+    """Give a file the mode an executable in a tree has."""
+    os.chmod(path, 0o755)  # noqa: S103 -- every program in a tree is readable and runnable by all
 
 
 def tree_real_dir(root: str, d: str) -> str | None:

@@ -357,7 +357,7 @@ def make_exclave(ctx: Ctx) -> None:
     root = os.path.join(ex, "tree")
     os.makedirs(os.path.join(ex, ".exclave"))
     shutil.copy2(ctx.launcher_src, os.path.join(ex, ".exclave", "launcher"))
-    os.chmod(os.path.join(ex, ".exclave", "launcher"), 0o755)
+    tree.make_executable(os.path.join(ex, ".exclave", "launcher"))
     shutil.copytree(ctx.tree, root, symlinks=True, copy_function=tree.link_or_copy)
     # a copy made under a setgid directory inherits the bit; the suite tests the launcher, not the
     # copy

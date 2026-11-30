@@ -377,7 +377,7 @@ def cross_exclave_distinct_launchers(ctx: Ctx) -> None:
     with open(padded, "wb") as f:
         # a different file of a different size, still the launcher
         f.write(read_bytes(ctx.launcher) + b"\0" * 64)
-    os.chmod(padded, 0o755)
+    tree.make_executable(padded)
     tree.relink(ex2, padded)
     # a new file, not a write through the hard links the copy shares with the first tree
     which = "/usr/share/exclave-test-which"
@@ -520,7 +520,7 @@ def adversarial(ctx: Ctx) -> None:
     """
     d = os.path.join(ctx.work, "advhost")
     # the interpreter chains' #! lines, which a deep work directory would outgrow
-    short = f"/tmp/exclave-adv-{os.getpid()}"
+    short = f"/tmp/exclave-adv-{os.getpid()}"  # noqa: S108 -- the host's /tmp, short enough for a #! line
     for p in (d, short):
         shutil.rmtree(p, ignore_errors=True)
         os.makedirs(p)
