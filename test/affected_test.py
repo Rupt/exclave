@@ -21,16 +21,17 @@ CASES: tuple[tuple[str, frozenset[str], frozenset[str]], ...] = (
     ("unpack/rules.go", frozenset({"go", "unpack", "suite"}), frozenset({"every"})),
     ("tool/check.go", frozenset({"go", "suite"}), frozenset({"every"})),
     ("test/progs/probe.c", frozenset({"oracles"}), frozenset({"every"})),
-    ("src/handler.c", frozenset({*affected.STEPS, "every", "matrix"}), frozenset()),
-    ("docs/DESIGN.md", frozenset(), frozenset({*affected.STEPS, "every", "matrix"})),
-    ("a-path-nothing-names", frozenset({*affected.STEPS, "every"}), frozenset()),
+    ("src/handler.c", frozenset({*affected.STEPS, "every", "matrix"}), frozenset[str]()),
+    ("docs/DESIGN.md", frozenset[str](), frozenset({*affected.STEPS, "every", "matrix"})),
+    ("a-path-nothing-names", frozenset({*affected.STEPS, "every"}), frozenset[str]()),
 )
 
 
 def gate_steps() -> set[str]:
     """The steps scripts/gate runs when a change reaches them, by its `has NAME` tests."""
     with open(os.path.join(affected.REPO, "scripts", "gate"), encoding="utf-8") as f:
-        return set(re.findall(r"\bhas (\w+)(?: &&|; then)", f.read())) - {"every", "matrix"}
+        steps = {str(s) for s in re.findall(r"\bhas (\w+)(?: &&|; then)", f.read())}
+    return steps - {"every", "matrix"}
 
 
 def main() -> int:

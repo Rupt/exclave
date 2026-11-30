@@ -431,7 +431,7 @@ def tree_facts(ctx: Ctx) -> None:
     ctx.vbin, ctx.vreal, ctx.payload = vbin, vreal, payload
     true = payload("true")
     interp = tree.interp(true) if os.path.exists(true) else machines.HERE.glibc_loader
-    assert interp, f"{true} names no loader"
+    assert interp is not None, f"{true} names no loader"
     ctx.interp = interp
     ctx.ldso_dir, ctx.ldso_name = ctx.interp.split("/")[1], os.path.basename(ctx.interp)
     ctx.musl = tree.musl(ctx.root, ctx.machine)

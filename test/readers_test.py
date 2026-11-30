@@ -72,7 +72,7 @@ def elf(
     body = strtab + b"\0" * (-len(strtab) % 8)
     dyn_off = start + len(body)
     tags = [(DT_NEEDED, o if needed_at is None else needed_at) for o in offsets]
-    tags += [(DT_SONAME, so_at)] if soname else []
+    tags += [(DT_SONAME, so_at)] if soname is not None else []
     tags += [(DT_STRTAB, str_off if strtab_at is None else strtab_at)]
     tags += [(DT_STRSZ, len(strtab) if strsz is None else strsz), (DT_NULL, 0)]
     dyn = b"".join(struct.pack("<qQ", t, v) for t, v in tags)

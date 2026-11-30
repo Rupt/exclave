@@ -44,7 +44,7 @@ def main() -> int:
         "args", nargs="*", help="arguments; HOSTDIR is replaced by a fresh writable host directory"
     )
     args = ap.parse_args()
-    if why := tree.bwrap_unusable():
+    if (why := tree.bwrap_unusable()) is not None:
         sys.exit(f"{why}; the kernel's world cannot be made here")
     # the two worlds, kept between runs and held while this one lasts (tree.kept_worlds)
     ex, root = tree.kept_worlds(os.path.abspath(args.exclave), "exercise")

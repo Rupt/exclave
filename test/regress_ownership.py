@@ -186,7 +186,9 @@ def native_identity_run(ctx: Ctx, hostdir: str, paths: list[str]) -> list[str]:
     is not the tree's. Returns the lines.
     """
     loader = ctx.payload(ctx.interp)
-    libdir = os.path.dirname(ctx.payload(ctx.libc)) if ctx.libc else os.path.dirname(loader)
+    libdir = (
+        os.path.dirname(ctx.payload(ctx.libc)) if ctx.libc is not None else os.path.dirname(loader)
+    )
     prog = os.path.join(ctx.progs, "identity_nofollow")
     rc, out, err = run([loader, "--library-path", libdir, prog, hostdir, *paths], cwd=ctx.work)
     expect(rc == 0, f"identity_nofollow natively: rc={rc} {err!r}")
@@ -301,7 +303,7 @@ def ownership_fails_closed(ctx: Ctx) -> None:
     # built by the exclave's gcc: runs inside, like every built program
     press = os.path.join(ctx.progs, "fdpress")
     # the exclave's libc as the maps show it
-    libc_real = ".real/" + (os.path.basename(ctx.libc) if ctx.libc else ctx.ldso_name)
+    libc_real = ".real/" + (os.path.basename(ctx.libc) if ctx.libc is not None else ctx.ldso_name)
     for spare in ("0", "1"):
         rc, out, err = inside(ctx, press, [spare, cat, "/proc/self/maps"])
         # the exec's own open, or the launcher's; musl's posix_spawn wants a pipe first
@@ -553,7 +555,8 @@ def reach_exclave(ctx: Ctx, name: str, own: int, empty: int) -> tuple[str, list[
     ex2 = os.path.join(ctx.work, name)
     copy_exclave(ctx.exclave, ex2)
     root2 = os.path.join(ex2, "tree")
-    files, holders = [], []
+    files: list[str] = []
+    holders: list[str] = []
     for i in range(own):
         os.makedirs(os.path.join(root2, f"reach-own-{i}"))
         with open(os.path.join(root2, f"reach-own-{i}", "marker"), "w", encoding="utf-8"):
@@ -619,7 +622,7 @@ def top_level_read_on_reach(ctx: Ctx) -> str | None:
             rc == 0 and out.splitlines() == want,
             f"80 new top-level directories, by the tree: rc={rc} {wrong!r} {err!r}",
         )
-    if not shutil.which("strace"):
+    if shutil.which("strace") is None:
         return "no strace: what a start opens is unchecked"
     tr = os.path.join(ctx.work, f"reach-{os.getpid()}.trace")
     true = os.path.join(root2, ctx.vbin("true").lstrip("/"))
@@ -894,7 +897,9 @@ def trust_directory_host(ctx: Ctx) -> None:
         skip("this user can write the host's trust directory, which is not the test's to change")
     hash_, pem = found
     loader = ctx.payload(ctx.interp)
-    libdir = os.path.dirname(ctx.payload(ctx.libc)) if ctx.libc else os.path.dirname(loader)
+    libdir = (
+        os.path.dirname(ctx.payload(ctx.libc)) if ctx.libc is not None else os.path.dirname(loader)
+    )
     prog = os.path.join(ctx.progs, "trustdir")
     rc, out, err = run([loader, "--library-path", libdir, prog, hash_, pem], cwd=ctx.work)
     expect(rc == 0, f"trustdir natively: rc={rc} {err!r}")

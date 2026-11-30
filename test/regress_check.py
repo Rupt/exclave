@@ -400,7 +400,7 @@ def static_check_loader_model(ctx: Ctx) -> str | None:
     # a hand-made tree with the loader at /usr/lib64 and no ld.so.cache is wrapped; the loader
     # satisfies its own soname and its default directories come from the loader itself. without /lib
     # the host's would be searched.
-    if not ctx.libc:
+    if ctx.libc is None:
         return "no libc.so.6 in the tree (musl): the hand-made glibc layout is not made"
     hand2 = os.path.join(ctx.work, "hand2.exclave")
     shutil.rmtree(hand2, ignore_errors=True)

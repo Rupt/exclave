@@ -38,7 +38,9 @@ def _openat2() -> bool:
     """openat2 (5.6), by a call that opens: a filter above this process may refuse it otherwise."""
     libc = ctypes.CDLL(None, use_errno=True)
     how = (ctypes.c_uint64 * 3)(O_PATH, 0, 0)
-    fd = libc.syscall(machines.nr("openat2"), -100, b"/", ctypes.byref(how), ctypes.c_size_t(24))
+    fd = int(
+        libc.syscall(machines.nr("openat2"), -100, b"/", ctypes.byref(how), ctypes.c_size_t(24))
+    )
     if fd >= 0:
         os.close(fd)
     return fd >= 0
@@ -48,13 +50,13 @@ def _get_auxv() -> bool:
     """prctl(PR_GET_AUXV) (6.4), which answers the vector's length."""
     libc = ctypes.CDLL(None, use_errno=True)
     buf = ctypes.create_string_buffer(16)
-    return libc.prctl(PR_GET_AUXV, buf, ctypes.c_ulong(16), 0, 0) >= 0
+    return int(libc.prctl(PR_GET_AUXV, buf, ctypes.c_ulong(16), 0, 0)) >= 0
 
 
 def _mdwe() -> bool:
     """prctl(PR_SET_MDWE) (6.3), asked by PR_GET_MDWE: setting it would bind this process."""
     libc = ctypes.CDLL(None, use_errno=True)
-    return libc.prctl(PR_GET_MDWE, 0, 0, 0, 0) >= 0
+    return int(libc.prctl(PR_GET_MDWE, 0, 0, 0, 0)) >= 0
 
 
 # What is not a syscall's mere presence. The range of close_range's probe is one descriptor no

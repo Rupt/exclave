@@ -1056,7 +1056,7 @@ def magic_links_missing(hostdir: str) -> set[str]:
     exclave: a memfd, an O_TMPFILE file in hostdir, statx and faccessat2. A line for a call it
     answers with an error is the kernel's own answer, and the only failure the program may print.
     """
-    lines = set()
+    lines: set[str] = set()
     try:
         os.close(os.memfd_create("magic"))
     except OSError as e:

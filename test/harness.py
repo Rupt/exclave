@@ -137,7 +137,7 @@ def run_tests[T: Test[Any]](
             )
         _Clock.deadline = None
         why = after(t) if after else None
-        if why:
+        if why is not None:
             print(f"FAIL {t.__name__:<{width}} {time.monotonic() - t0:5.1f}s {why}")
             if t not in failed:
                 failed.append(t)
@@ -189,7 +189,7 @@ def run(
             with contextlib.suppress(subprocess.TimeoutExpired):
                 e.output, e.stderr = p.communicate(timeout=5)
             raise
-    return p.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+    return int(p.returncode), out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 
 def last_words(e: subprocess.TimeoutExpired) -> str:

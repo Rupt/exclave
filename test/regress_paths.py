@@ -29,7 +29,7 @@ def isolation(ctx: Ctx) -> str | None:
     path the program gave is the exclave's own only in the trapped call, which its SIGSYS line
     marks, and the handler's re-issue names the tree's real path.
     """
-    if not shutil.which("strace"):
+    if shutil.which("strace") is None:
         skip("no strace")
     tr = os.path.join(ctx.work, "trace")
     src = hello_source(ctx)
@@ -220,7 +220,7 @@ def host_walk_one_step(ctx: Ctx) -> None:
     expect(rc != 0 and "No such file" in err, f"a missing directory in the middle: {err!r}")
     # these answers hold with or without the one-step check; where the launcher would use it, it
     # must have run
-    if shutil.which("strace") and kernel.has("openat2") and mounted_once(ctx.root):
+    if shutil.which("strace") is not None and kernel.has("openat2") and mounted_once(ctx.root):
         trace = os.path.join(ctx.work, f"deephost-{os.getpid()}.trace")
         run(
             ["strace", "-f", "-e", "trace=openat2", "-o", trace, cat, os.path.join(deep, "f")],

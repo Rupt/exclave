@@ -298,7 +298,7 @@ def oracle_step(script: str, opts: str, lines: int) -> str:
 def free_port() -> int:
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
-    p = s.getsockname()[1]
+    p = int(s.getsockname()[1])
     s.close()
     return p
 
@@ -633,7 +633,7 @@ class VM:
             else:
                 log(self.name, "not kept:", p.stderr.decode()[-200:])
         for f in (self.overlay, self.seed, self.varstore):
-            if f:
+            if f is not None:
                 with contextlib.suppress(FileNotFoundError):
                     os.remove(f)
 
@@ -678,22 +678,22 @@ def pack_payload(
         info = tarfile.TarInfo("repo/COMMIT")
         info.size = len(commit) + 1
         t.addfile(info, io.BytesIO(commit.encode() + b"\n"))
-        if docker_profile:
+        if docker_profile is not None:
             t.add(docker_profile, arcname="docker-seccomp.json")
         # the Go regression's programs, built here for the VM's machine: the VMs have no go
         go = tree.go_toolchain()
-        if go:
+        if go is not None:
             for n, p in tree.go_build(go, os.path.join(work, "go-" + arch), arch, work):
                 t.add(p, arcname=f"repo/build/go/{arch}/{n}")
             fwd = tree.go_build_cgo(go, os.path.join(work, "go-" + arch), arch, work)
-            if fwd:
+            if fwd is not None:
                 t.add(fwd, arcname=f"repo/build/go/{arch}/go_fwd")
-        if arch == MACHINE and release:
+        if arch == MACHINE and release is not None:
             out = os.path.join(release, "out")
             for f in sorted(os.listdir(out)):
                 t.add(os.path.join(out, f), arcname="rel/" + f)
         t.add(exclave, arcname="ex")
-        if fixture:
+        if fixture is not None:
             t.add(fixture, arcname="fixture")
         t.add(built("launcher", arch), arcname="repo/build/launcher")
         t.add(built("exclave", arch), arcname="repo/build/exclave")
@@ -812,7 +812,7 @@ def main() -> int:
         and (r.arch == "x86_64" or args.arm64 or r.name in only)
     ]
     for prog in ["cloud-localds", *sorted({"qemu-system-" + r.arch for r in rows})]:
-        if not shutil.which(prog):
+        if shutil.which(prog) is None:
             sys.exit(f"need {prog}")
     exclaves: dict[str, str] = {}  # machine to its gcc exclave, told by the launcher it carries
     for given in args.exclave:
@@ -900,7 +900,7 @@ def main() -> int:
             if not unpack_payload(vm, payload, python):
                 return failure(uname, "cannot unpack the payload")
             recipe_fails: list[str] = []
-            if arch == MACHINE and release:
+            if arch == MACHINE and release is not None:
                 # the release taken as a consumer takes it, with the host's own tools
                 _rc, out = vm.ssh("cd m/rel && " + RECIPE, timeout=600 * slow)
                 with open(os.path.join(work, name + "-recipe.log"), "w", encoding="utf-8") as f:

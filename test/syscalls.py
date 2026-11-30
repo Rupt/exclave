@@ -518,8 +518,8 @@ def parse_table(text: str) -> dict[str, int]:
     count and arch_specific_syscall a reserved slot.
     """
     text = selected_lines(text)
-    base = {n: int(v) for n, v in re.findall(r"#define __NR3264_([a-z0-9_]+)\s+(\d+)", text)}
-    table = {n: int(v) for n, v in re.findall(r"#define __NR_([a-z0-9_]+)\s+(\d+)", text)}
+    base = {str(n): int(v) for n, v in re.findall(r"#define __NR3264_([a-z0-9_]+)\s+(\d+)", text)}
+    table = {str(n): int(v) for n, v in re.findall(r"#define __NR_([a-z0-9_]+)\s+(\d+)", text)}
     for n, o in re.findall(r"#define __NR_([a-z0-9_]+)\s+__NR3264_([a-z0-9_]+)", text):
         if o in base:
             table[n] = base[o]
@@ -539,7 +539,7 @@ def kernel_table(path: str | None = None, roots: Sequence[str] = ("/",)) -> dict
                 if os.path.exists(os.path.join(r, rel)):
                     path = os.path.join(r, rel)
                     break
-            if path:
+            if path is not None:
                 break
         else:
             raise SystemExit(

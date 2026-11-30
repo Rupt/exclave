@@ -174,7 +174,7 @@ def relative_to_a_renamed_directory(ctx: Ctx) -> str | None:
     rc, out, err = inside(ctx, prog, [d], timeout=120)
     expect(rc == 0 and "FAIL" not in out, "from the directory: " + out + err)
     if (
-        not shutil.which("bwrap")
+        shutil.which("bwrap") is None
         or subprocess.run(
             ["bwrap", "--dev-bind", "/", "/", "true"],
             check=False,
@@ -256,7 +256,7 @@ def go_paths(ctx: Ctx) -> str | None:
     neither.
     """
     go, prebuilt = tree.go_toolchain(), os.path.join(REPO, "build", "go", platform.machine())
-    if go:
+    if go is not None:
         try:
             exes = tree.go_build(go, ctx.progs, platform.machine(), ctx.work)
         except RuntimeError as e:
@@ -290,7 +290,7 @@ def go_forwarding(ctx: Ctx) -> str | None:
     """
     go, prebuilt = tree.go_toolchain(), os.path.join(REPO, "build", "go", platform.machine())
     exe = None
-    if go:
+    if go is not None:
         try:
             exe = tree.go_build_cgo(
                 go, os.path.join(ctx.work, f"go_fwd-{os.getpid()}"), platform.machine(), ctx.work
@@ -305,7 +305,7 @@ def go_forwarding(ctx: Ctx) -> str | None:
         )
     if exe is None:
         skip(
-            ("no C compiler for cgo" if go else "no go toolchain")
+            ("no C compiler for cgo" if go is not None else "no go toolchain")
             + " and no go_fwd in build/go/"
             + platform.machine()
         )

@@ -194,7 +194,7 @@ def main() -> int:
         # /maze is a non-empty top-level directory: the exclave's by the tree alone (8.1)
         f.write("exclave 1\n")
     cc = tree.compiler(root, platform.machine())
-    if not cc:
+    if cc is None:
         sys.exit("no C compiler in the exclave")
     gcc = tree.tool(root, cc)
     prog = os.path.join(work, "resolve")

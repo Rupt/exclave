@@ -39,7 +39,7 @@ PROJECTS: dict[str, tuple[str, str | None, str, str]] = {
 
 
 def sh(cmd: str, cwd: str, env: dict[str, str], ex: str | None = None) -> tuple[int, str]:
-    if ex:
+    if ex is not None:
         p = subprocess.run(
             [os.path.join(ex, "tree", "usr", "bin", "sh"), "-c", cmd],
             cwd=cwd,
@@ -102,7 +102,7 @@ def main() -> int:
             src = os.path.join(d, next(e for e in os.listdir(d) if e.startswith(prefix)))
             c = ex if world == "exclave" else None
             ct = 0.0
-            if conf:
+            if conf is not None:
                 ct, rc, out = timed(conf, src, env, c)
                 if rc:
                     failures.append(f"{name} {world} configure: {out[-800:]}")
@@ -119,7 +119,7 @@ def main() -> int:
         rows.append(
             (
                 name,
-                f"{h[0]:.1f} / {k[0]:.1f}" if conf else "-",
+                f"{h[0]:.1f} / {k[0]:.1f}" if conf is not None else "-",
                 "{} / {}".format(
                     f"{h[1]:.1f}" if h[1] is not None else "fail",
                     f"{k[1]:.1f}" if k[1] is not None else "fail",

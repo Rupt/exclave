@@ -146,7 +146,7 @@ def properties(rng: random.Random, cases: int, c_parser: str | None) -> int:
             bad += 1
             print(f"FAIL every byte of {b!r} escaped: {said.get(i)} -> {after[i]!r}")
     # the launcher's decoding, which a wrong hex digit or code point would leave accepting all
-    if c_parser:
+    if c_parser is not None:
         for spelt, texts in (("canonical", canonical), ("every byte escaped", escaped)):
             for b, line in zip(values, c_parse(c_parser, texts), strict=True):
                 if line != f"ok {(b'/' + b).hex()}":

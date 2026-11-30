@@ -264,7 +264,7 @@ def run_launcher(
         "LANG": "en_GB.UTF-8",
         "TZ": "Asia/Tokyo",
     }
-    if prog:
+    if prog is not None:
         return run(
             [os.path.join(ex, ".exclave", "launcher"), prog, *cmd],
             cwd=work,
@@ -460,7 +460,7 @@ def main() -> int:
     ap.add_argument("--keep", action="store_true")
     args = ap.parse_args()
     why = tree.bwrap_unusable()
-    if why:
+    if why is not None:
         return cannot_run("the namespace oracle", why)
     work = os.path.abspath(args.work)
     if os.path.exists(work):

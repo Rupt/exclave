@@ -244,7 +244,7 @@ def unpack_and_wrap(ctx: Ctx) -> str | None:
         with open(path, "wb") as f:
             f.write(data)
     for given in (None, other, back):
-        if given:
+        if given is not None:
             rc, o, e = run([*TOOL, "relink", out, given])
             expect(rc == 0 and read_bytes(launcher) == read_bytes(given), "relink: " + o + e)
         lock = tree.records(os.path.join(out, ".exclave", "hashes"))
@@ -402,7 +402,7 @@ def tree_by_hand(ctx: Ctx) -> str | None:
     The package's data member is extracted by hand into tree/, and wrap alone makes the directory
     an exclave: the tool needs no package reader. Skips where ar is missing.
     """
-    if not shutil.which("ar"):
+    if shutil.which("ar") is None:
         skip("no ar")
     d = os.path.join(ctx.work, "hand-debs")
     os.makedirs(d, exist_ok=True)
@@ -703,7 +703,7 @@ def ld_so_cache_as_ldconfig_writes_it(ctx: Ctx) -> str | None:
     prints. And the command reads such a cache: a hand-made tree whose libc only the cache names
     wraps, and with the cache cut short its check finds no libc.
     """
-    if ctx.musl or not ctx.libc:
+    if ctx.musl or ctx.libc is None:
         skip("musl reads no ld.so.cache")
     copies = []
     for which in ("ldconfig", "writer"):
@@ -723,11 +723,11 @@ def ld_so_cache_as_ldconfig_writes_it(ctx: Ctx) -> str | None:
             and name != "libc.so.6"
             and os.path.isfile(p)
             and not os.path.islink(p)
-            and tree.soname(p)
+            and tree.soname(p) is not None
         ):
             sample = name
             break
-    if not sample:
+    if sample is None:
         skip("no library with a soname beside libc")
     hwcaps = os.path.join(libdir.lstrip("/"), "glibc-hwcaps", "x86-64-v3")
     for root in copies:

@@ -242,7 +242,7 @@ def main() -> None:
     rows.append(
         (
             "thirty gcc -O0 hello.c, s",
-            best(lambda: _time(lambda: thirty(hgcc))) if hgcc else None,
+            best(lambda: _time(lambda: thirty(hgcc))) if hgcc is not None else None,
             best(lambda: _time(lambda: thirty(cgcc))),
         )
     )
@@ -278,11 +278,11 @@ def main() -> None:
     rows.append(
         (
             "61-file project, -O1 -c each then link, s",
-            best(lambda: _time(lambda: project(hgcc))) if hgcc else None,
+            best(lambda: _time(lambda: project(hgcc))) if hgcc is not None else None,
             best(lambda: _time(lambda: project(cgcc))),
         )
     )
-    if args.sqlite and os.path.exists(args.sqlite) and hgcc:
+    if args.sqlite and os.path.exists(args.sqlite) and hgcc is not None:
         rows.append(
             (
                 "gcc -O2 -c sqlite3.c, s",
@@ -298,7 +298,7 @@ def main() -> None:
         ):
             same = fh.read() == fc.read()
         rows.append(("sqlite3.o identical", "yes" if same else "no", ""))
-    if shutil.which("strace"):
+    if shutil.which("strace") is not None:
 
         def count(gcc: str) -> int:
             subprocess.run(
@@ -315,7 +315,7 @@ def main() -> None:
         rows.append(
             (
                 "syscalls for one gcc -O0 hello.c, all processes",
-                count(hgcc) if hgcc else None,
+                count(hgcc) if hgcc is not None else None,
                 count(cgcc),
             )
         )

@@ -58,7 +58,9 @@ def kernel_table(ex: str | None = None) -> dict[str, int]:
 
     A gcc exclave ships linux-libc-dev.
     """
-    return syscalls.kernel_table(roots=([os.path.join(ex, "tree")] if ex else []) + ["/"])
+    return syscalls.kernel_table(
+        roots=([os.path.join(ex, "tree")] if ex is not None else []) + ["/"]
+    )
 
 
 class BPF:
@@ -225,7 +227,7 @@ def main() -> int:
     ap.add_argument("--profile", required=True)
     ap.add_argument("--work", default=os.path.join(REPO, "build", "docker-work"))
     args = ap.parse_args()
-    if why := tree.bwrap_unusable():
+    if (why := tree.bwrap_unusable()) is not None:
         return cannot_run("the Docker-profile run", why)
     work = os.path.abspath(args.work)
     if os.path.exists(work):

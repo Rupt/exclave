@@ -88,7 +88,7 @@ def interp_from_original(ctx: Ctx) -> str | None:
     )
     # one world (7.4.5): a loader on a host path, the shape of a Nix or --dynamic-linker binary, is
     # refused
-    if not ctx.libc:
+    if ctx.libc is None:
         return "musl's libc is its loader; the host-path loader case needs libc.so.6 beside one"
     hostlib = os.path.join(ctx.work, "hostworld")
     os.makedirs(hostlib, exist_ok=True)
@@ -182,7 +182,7 @@ def gconv_and_locale(ctx: Ctx) -> None:
 @test
 def rust(ctx: Ctx) -> str | None:
     rustc = shutil.which("rustc") or shutil.which("rustc", path=os.path.expanduser("~/.cargo/bin"))
-    if not rustc:
+    if rustc is None:
         skip("no rustc")
     if ctx.musl:
         skip("the host's rustc targets glibc; the exclave has musl")
@@ -217,7 +217,7 @@ def gdb_hooks(ctx: Ctx) -> str | None:
     the positional entry's re-exec does not confuse gdb.
     """
     gdb = shutil.which("gdb")
-    if not gdb:
+    if gdb is None:
         skip("no gdb")
     rc, out, err = run([gdb, "-batch", "-nx", "-ex", "python print(gdb.VERSION)"])
     if rc or not out.strip():
@@ -350,7 +350,7 @@ def gdb_attach(ctx: Ctx) -> str | None:
     refuses to continue: that is why the kernel's copy stays the launcher's.
     """
     gdb = shutil.which("gdb")
-    if not gdb:
+    if gdb is None:
         skip("no gdb")
     rc, out, err = run([gdb, "-batch", "-nx", "-ex", "python print(gdb.VERSION)"])
     if rc or not out.strip():

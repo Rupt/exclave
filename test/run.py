@@ -125,7 +125,7 @@ def main() -> int:
             "see README.md"
         )
     drift = input_drift(args.exclave) if args.exclave else None
-    if drift:
+    if drift is not None:
         sys.exit(drift)
     # The pruned fixture (17) is the given exclave pruned to what the suite touches. The first run
     # on an exclave makes it, and every later run uses it until the exclave changes.
@@ -136,16 +136,16 @@ def main() -> int:
         fixture, sources = keys
         if args.fixture:
             fixture = os.path.abspath(args.fixture)
-    if fixture and os.path.isdir(os.path.join(fixture, "tree")):
+    if fixture is not None and os.path.isdir(os.path.join(fixture, "tree")):
         tree_ = os.path.join(fixture, "tree")
         made, made_skips = read_stamp(fixture)
         print(
             f"fixture: {fixture}"
             + (" (made with other sources: a failure is rechecked)" if made != sources else "")
         )
-    elif fixture and args.fixture:
+    elif fixture is not None and args.fixture:
         print(f"fixture: no {fixture}; the whole exclave, and none is made")
-    elif fixture:
+    elif fixture is not None:
         logging = True
         print("fixture: none yet for this exclave; this run makes it")
     on_fixture = tree_ != os.path.abspath(args.tree)
@@ -155,7 +155,7 @@ def main() -> int:
     except CompileError as e:
         # a program needs what the prune left out of a fixture made before it existed (a header,
         # say): the whole exclave decides, and this run makes the fixture afresh
-        if not on_fixture or not fixture:
+        if not on_fixture or fixture is None:
             sys.exit(str(e))
         print(f"fixture: {e.name} does not compile on it; remade from the whole exclave")
         shutil.rmtree(fixture, ignore_errors=True)
@@ -182,7 +182,7 @@ def main() -> int:
     recheck += [
         t for t in skipped if on_fixture and not args.fixture and t.__name__ not in made_skips
     ]
-    if recheck and fixture:
+    if recheck and fixture is not None:
         for t in recheck:
             what = "failed on a fixture made with other sources" if t in failed else "skipped"
             print(f"RECHECK {t.__name__} {what}: run again on the whole exclave")
@@ -205,13 +205,13 @@ def main() -> int:
             shutil.rmtree(fixture, ignore_errors=True)
         if not args.keep and not again:
             shutil.rmtree(whole.work, ignore_errors=True)
-    if on_fixture and fixture and os.path.isdir(fixture) and (stale or recheck or ran):
+    if on_fixture and fixture is not None and os.path.isdir(fixture) and (stale or recheck or ran):
         # A fixture made with other sources is still enough for these when every test passes, and
         # the stamp is renewed after a whole run; unless another run has found otherwise and
         # removed it.
         with contextlib.suppress(FileNotFoundError):
             write_stamp(fixture, sources if not failed and not args.k else made, made_skips)
-    if logging and fixture and not failed and not args.k:
+    if logging and fixture is not None and not failed and not args.k:
         make_fixture(ctx, fixture, sources, {t.__name__ for t in skipped})
     print(
         f"{len(order)} tests, {len(failed)} failures, {len(skipped)} skipped"

@@ -74,18 +74,20 @@ def tree_real_dir(root: str, d: str) -> str | None:
     where the launcher gives the copy no place: a file on the way, a loop, a link that cannot be
     read, or a directory under a volatile one, which is the host's.
     """
-    cur, rest, hops = "", [p for p in d.split("/") if p], 0
+    parts: list[str] = []  # the components resolved so far
+    rest, hops = [p for p in d.split("/") if p], 0
     while rest:
         comp = rest.pop(0)
         if comp == ".":
             continue
         if comp == "..":
-            cur = cur.rsplit("/", 1)[0] if "/" in cur else ""
+            if parts:
+                parts.pop()
             continue
-        cand = cur + "/" + comp
+        cand = "/" + "/".join([*parts, comp])
         real = os.path.join(root, cand.lstrip("/"))
         if not os.path.lexists(real) or (os.path.isdir(real) and not os.path.islink(real)):
-            cur = cand
+            parts.append(comp)
             continue
         if not os.path.islink(real):
             return None
@@ -98,8 +100,8 @@ def tree_real_dir(root: str, d: str) -> str | None:
             return None
         rest = [p for p in text.split("/") if p] + rest
         if text.startswith("/"):
-            cur = ""
-    cur = cur or "/"
+            parts.clear()
+    cur = "/" + "/".join(parts)
     if under_volatile(cur):
         return None
     return cur
@@ -243,15 +245,17 @@ def resolve(root: str, vpath: str) -> str:
 
     Returns the path unchanged if a component is missing or the links loop.
     """
-    cur, rest, hops = "", [p for p in vpath.split("/") if p], 0
+    parts: list[str] = []  # the components resolved so far
+    rest, hops = [p for p in vpath.split("/") if p], 0
     while rest:
         comp = rest.pop(0)
         if comp == ".":
             continue
         if comp == "..":
-            cur = cur.rsplit("/", 1)[0] if "/" in cur else ""
+            if parts:
+                parts.pop()
             continue
-        cand = cur + "/" + comp
+        cand = "/" + "/".join([*parts, comp])
         real = os.path.join(root, cand.lstrip("/"))
         if not os.path.lexists(real):
             return vpath
@@ -262,10 +266,10 @@ def resolve(root: str, vpath: str) -> str:
             t = os.readlink(real)
             rest = [p for p in t.split("/") if p] + rest
             if t.startswith("/"):
-                cur = ""
+                parts.clear()
             continue
-        cur = cand
-    return cur or "/"
+        parts.append(comp)
+    return "/" + "/".join(parts)
 
 
 def libc(root: str, machine: str) -> str:
@@ -498,7 +502,7 @@ def licence_files(root: str) -> set[str]:
     and licenses/; and apk's database, /lib/apk/db/installed, which records Alpine's licences by
     name.
     """
-    found = []
+    found: list[str] = []
     for dirpath, dirnames, _ in os.walk(root):
         if not dirpath.endswith("/usr/share"):
             continue
@@ -514,7 +518,7 @@ def licence_files(root: str) -> set[str]:
                 found += [os.path.join(d, n) for n in filenames]
     apk_db = os.path.join(root, "lib", "apk", "db", "installed")
     return {"/" + os.path.relpath(f, root) for f in found} | (
-        {"/lib/apk/db/installed"} if os.path.lexists(apk_db) else set()
+        {"/lib/apk/db/installed"} if os.path.lexists(apk_db) else set[str]()
     )
 
 
@@ -802,7 +806,7 @@ def identity_dir_binds(root: str, *, targets: bool = False) -> list[str]:
 
 def bwrap_unusable() -> str | None:
     """Why the kernel's world cannot be made here, or None: bwrap missing or namespaces denied."""
-    if not shutil.which("bwrap"):
+    if shutil.which("bwrap") is None:
         return "no bwrap"
     if subprocess.run(
         ["bwrap", "--ro-bind", "/", "/", "true"],
@@ -943,7 +947,7 @@ def go_build_cgo(go: str, out_dir: str, machine: str, work: str) -> str | None:
     here, and raises RuntimeError with go's message on any other failure.
     """
     cc = "gcc" if machine == platform.machine() else f"{machine}-linux-gnu-gcc"
-    if not shutil.which(cc):
+    if shutil.which(cc) is None:
         return None
     env = dict(
         os.environ,

@@ -656,7 +656,7 @@ def adversarial(ctx: Ctx) -> None:
             continue
         if w in lacks and (
             lacks[w] in lines
-            if lacks[w]
+            if lacks[w] is not None
             else any(line.startswith(w.split(": ")[0] + ": ") for line in lines)
         ):
             continue
@@ -741,7 +741,9 @@ def sve_across_traps(ctx: Ctx) -> str:
     if ctx.machine != "aarch64":
         skip("aarch64 only: x86-64's frame names the trap's save area, which sigframe reads")
     loader = ctx.payload(ctx.interp)
-    libdir = os.path.dirname(ctx.payload(ctx.libc)) if ctx.libc else os.path.dirname(loader)
+    libdir = (
+        os.path.dirname(ctx.payload(ctx.libc)) if ctx.libc is not None else os.path.dirname(loader)
+    )
     prog = os.path.join(ctx.progs, "sve_frame")
     rc, out, err = run([loader, "--library-path", libdir, prog], cwd=ctx.work)
     expect(rc == 0, f"sve_frame natively: rc={rc} {out!r} {err!r}")
@@ -776,7 +778,9 @@ def start_page_faults(ctx: Ctx) -> str:
     """
     prog = os.path.join(ctx.progs, "spawn_faults")
     loader = ctx.payload(ctx.interp)
-    libdir = os.path.dirname(ctx.payload(ctx.libc)) if ctx.libc else os.path.dirname(loader)
+    libdir = (
+        os.path.dirname(ctx.payload(ctx.libc)) if ctx.libc is not None else os.path.dirname(loader)
+    )
     true = ctx.payload("true")
     # an applet's link leads to busybox, which is told its applet
     applet = ["true"] if os.path.basename(true) == "busybox" else []
@@ -840,7 +844,7 @@ def start_reads_once(ctx: Ctx) -> str | None:
     its headers read through that descriptor; and no real path is lstat'ed twice, since a
     classification makes its wrapper check from its own lstat.
     """
-    if not shutil.which("strace"):
+    if shutil.which("strace") is None:
         skip("no strace")
     tr = os.path.join(ctx.work, f"start-{os.getpid()}.trace")
     rc, _out, err = run(
@@ -899,7 +903,7 @@ def start_maps_once(ctx: Ctx) -> str | None:
     at a fork given for the span's first page. Each of the three had a mapping of its own, and the
     strings an opening.
     """
-    if not shutil.which("strace"):
+    if shutil.which("strace") is None:
         skip("no strace")
     tr = os.path.join(ctx.work, f"maps-{os.getpid()}.trace")
     rc, _out, err = run(

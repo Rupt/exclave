@@ -327,7 +327,7 @@ def guest(args: argparse.Namespace) -> None:
     with open(os.path.join(out, "times.txt"), "w", encoding="utf-8") as f:
         for side in SIDES:
             f.write(f"{side} " + " | ".join(times[side]) + "\n")
-    if shutil.which("strace"):
+    if shutil.which("strace") is not None:
         for side, c in (
             ("native", [prog["native", strace_n]]),
             ("launcher", [launcher, prog["launcher", strace_n]]),

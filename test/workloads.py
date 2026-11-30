@@ -244,7 +244,7 @@ def main() -> int:
     ap.add_argument("-k", default="", help="only the workloads whose name contains this")
     args = ap.parse_args()
     why = tree.bwrap_unusable()
-    if why:
+    if why is not None:
         print(f"{why}; the workloads cannot be compared here")
         return 0
     inputs, top = os.path.abspath(args.inputs), os.path.abspath(args.work)

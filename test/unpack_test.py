@@ -655,7 +655,8 @@ def jks_entries(path: str) -> list[tuple[str, int, bytes]] | None:
     mac = hashlib.sha1(key + body).digest()  # noqa: S324  JKS keys its digest with SHA-1
     if mac != digest or body[:8] != b"\xfe\xed\xfe\xed\0\0\0\2":
         return None
-    at, out = 12, []
+    at = 12
+    out: list[tuple[str, int, bytes]] = []
     for _ in range(int.from_bytes(body[8:12])):
         assert body[at : at + 4] == b"\0\0\0\2"  # a trusted certificate
         n = int.from_bytes(body[at + 4 : at + 6])
@@ -674,7 +675,7 @@ def jks_entries(path: str) -> list[tuple[str, int, bytes]] | None:
 
 def certificates(work: str, names: Sequence[str]) -> dict[str, bytes] | None:
     """A small self-signed certificate's DER for each name, made by openssl, or None without it."""
-    if not shutil.which("openssl"):
+    if shutil.which("openssl") is None:
         return None
     out = {}
     for i, name in enumerate(names):
@@ -981,8 +982,8 @@ def synthesis_stays_in_the_tree(ctx: Ctx) -> str | None:
     etc_out: list[Member] = [("etc", "sym", ctx.host, 0o777)]
     root, _ = accepted(ctx, "write-through", [package(ctx, "deb", "base-passwd", master + etc_out)])
     at = landing(root, ctx.host)
-    note = None if at else UNREAD
-    if at:
+    note = None if at is not None else UNREAD
+    if at is not None:
         expect(
             read_text(os.path.join(at, "passwd")).startswith("root:x:0:0"),
             "/etc/passwd is not in the tree",

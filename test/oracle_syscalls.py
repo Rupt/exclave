@@ -399,12 +399,12 @@ def make_maze(root: str, host: str, launcher: str | None = None) -> None:
     rmtree(maze)
     os.makedirs(os.path.join(root, MAZE_DIR.lstrip("/")))
     xd = os.path.join(maze, "xd")
-    os.makedirs(os.path.join(xd, ".real") if launcher else xd)
-    prog = os.path.join(xd, ".real", "prog") if launcher else os.path.join(xd, "prog")
+    os.makedirs(os.path.join(xd, ".real") if launcher is not None else xd)
+    prog = os.path.join(xd, ".real", "prog") if launcher is not None else os.path.join(xd, "prog")
     with open(prog, "w", encoding="utf-8") as fh:
         fh.write("#!/bin/sh\n")
     os.chmod(prog, 0o755)
-    if launcher:
+    if launcher is not None:
         os.link(launcher, os.path.join(xd, "prog"))
     os.makedirs(os.path.join(host, "hreal", ".real"), exist_ok=True)
     # every file a size of its own, as the host area's (host_reset), so that a stat tells which
@@ -1537,7 +1537,7 @@ def run_native(root: str, host: str, probe: str, cases: str) -> tuple[int, str, 
     """
     interp = tree.interp(probe)
     cmd = [probe]
-    if interp:
+    if interp is not None:
         loader = os.path.join(root, tree.resolve(root, interp).lstrip("/"))
         libc = os.path.join(root, tree.resolve(root, tree.libc(root, MACHINE)).lstrip("/"))
         cmd = [loader, "--library-path", os.path.dirname(libc), probe]
@@ -1751,7 +1751,9 @@ def named_paths(name: str, toks: list[str], host: str) -> tuple[str, ...]:
         elif t.startswith("f:"):
             base = bytes.fromhex(t[2:].partition(":")[2]).decode("utf-8", "surrogateescape")
             out.append(base)
-        elif (r := raw_of(t)) and not (i == 0 and name in {"symlink", "symlinkat"}):
+        elif (
+            (r := raw_of(t)) is not None and r and not (i == 0 and name in {"symlink", "symlinkat"})
+        ):
             if r.startswith("/"):
                 out.append(r)
             elif base is not None:
@@ -2396,7 +2398,7 @@ def main() -> int:
         "--expected", action="store_true", help="print the differences accepted under a reason too"
     )
     args = ap.parse_args()
-    if why := tree.bwrap_unusable():
+    if (why := tree.bwrap_unusable()) is not None:
         return cannot_run("the syscall probe", why)
     given, work = os.path.abspath(args.exclave), os.path.abspath(args.work)
     rmtree(work)
@@ -2454,7 +2456,7 @@ def main() -> int:
     bindir = os.path.join(work, "bin")
     os.makedirs(bindir)
     cc = tree.compiler(root, MACHINE)
-    if not cc:
+    if cc is None:
         sys.exit("no C compiler in the exclave")
     # the probe compiled through the build's launcher
     gcc = os.path.join(ex, "tree", tree.vbin(root, cc).lstrip("/"))
@@ -2477,7 +2479,11 @@ def main() -> int:
     # world-writable zone file behind /etc/localtime), is the host's to keep: the cases that change
     # it are left out, since the three worlds would otherwise change one host file in turn and
     # each see the last one's leftovers; /tmp is sticky, so the cases there are safe (generate)
-    here = {n for n, p in forms.paths if n in BOUND and (d := raw_of(p)) and os.access(d, os.W_OK)}
+    here = {
+        n
+        for n, p in forms.paths
+        if n in BOUND and (d := raw_of(p)) is not None and os.access(d, os.W_OK)
+    }
     # a name in the trust directory, a missing one among them, is the host's to keep where this user
     # can write the directory, as root can
     if forms.trust and os.access("/etc/ssl/certs", os.W_OK):
@@ -2637,7 +2643,7 @@ def main() -> int:
                     print(f"DEFECT {n} {label}\n     kernel: {b}\n     launcher: {o}")
                 continue
             why = expected(n, label, b, o, ctx)
-            if why:
+            if why is not None:
                 accepted += 1
                 if args.expected:
                     print(

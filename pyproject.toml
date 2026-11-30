@@ -169,3 +169,19 @@ possibly-missing-import = "error"
 redundant-condition-strict = "error"
 # Every suppression names the rule it hides.
 blanket-ignore-comment = "error"
+# And the rest ty leaves off: a cast between unrelated types, a decorator that loses the function's
+# type, the old positional-parameter spelling, a sentinel misnamed, a generic without its argument,
+# a class built on a dynamic base, an assignment, return or yield the types do not prove, an
+# override without @override, and a truth test of a value that may be None, whose falsy values
+# the test then confuses with None.
+disjoint-cast = "error"
+dynamic-function-decorator-return = "error"
+invalid-legacy-positional-parameter = "error"
+mismatched-sentinel-name = "error"
+missing-type-argument = "error"
+unsupported-dynamic-base = "error"
+unsound-assignment = "error"
+unsound-return-statement = "error"
+unsound-yield = "error"
+missing-override-decorator = "error"
+truthiness-test-of-none-union = "error"

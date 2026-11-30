@@ -149,7 +149,7 @@ def dependencies(path: str, seen: dict[str, set[str]]) -> set[str]:
         names: list[str] = []
         if isinstance(node, ast.Import):
             names = [a.name for a in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module:
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
             names = [node.module]
         for name in names:
             top = name.split(".")[0]

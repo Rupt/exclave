@@ -38,11 +38,11 @@ def c_block(path: str, name: str) -> str:
     if m is None:
         msg = f"{path} has no array {name}"
         raise ValueError(msg)
-    return m.group(1)
+    return str(m.group(1))
 
 
 def c_strings(path: str, name: str) -> tuple[str, ...]:
-    return tuple(re.findall(r'"([^"]*)"', c_block(path, name)))
+    return tuple(str(x) for x in re.findall(r'"([^"]*)"', c_block(path, name)))
 
 
 def go_strings(path: str, name: str) -> tuple[str, ...]:
@@ -51,7 +51,7 @@ def go_strings(path: str, name: str) -> tuple[str, ...]:
     if m is None:
         msg = f"{path} has no slice {name}"
         raise ValueError(msg)
-    return tuple(re.findall(r'"([^"]*)"', m.group(1)))
+    return tuple(str(x) for x in re.findall(r'"([^"]*)"', m.group(1)))
 
 
 def c_define(path: str, name: str) -> str:
@@ -60,7 +60,7 @@ def c_define(path: str, name: str) -> str:
     if m is None:
         msg = f"{path} has no #define {name}"
         raise ValueError(msg)
-    return m.group(1)
+    return str(m.group(1))
 
 
 def c_syscalls(path: str, name: str) -> set[str]:

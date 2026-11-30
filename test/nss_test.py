@@ -23,6 +23,7 @@ import struct
 import subprocess
 import sys
 import threading
+from typing import cast, override
 lazy import socket
 
 import tree
@@ -55,8 +56,9 @@ def answer(cmd: int, body: bytes) -> tuple[int, bytes]:
 class Handler(socketserver.BaseRequestHandler):
     """One client: requests answered until it closes."""
 
+    @override
     def handle(self) -> None:
-        conn: socket.socket = self.request
+        conn = cast("socket.socket", self.request)
         while True:
             head = recv_all(conn, 16)
             if head is None:

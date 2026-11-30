@@ -28,6 +28,7 @@ import sys
 import threading
 import time
 import zlib
+from typing import override
 lazy from collections.abc import Callable, Sequence
 
 from harness import TESTS, Test, cannot_run, expect, run_tests, select, test
@@ -169,7 +170,7 @@ def fetch_debs(
             "debs",
             "--out",
             out,
-            *(["--keyring", keyring] if keyring else []),
+            *(["--keyring", keyring] if keyring is not None else []),
             "--mirror",
             "file://" + mirror,
             "--arch",
@@ -352,7 +353,7 @@ def fetch_apks(work: str, mirror: str, key: str | None, name: str) -> tuple[int,
             "apks",
             "--out",
             out,
-            *(["--key", key] if key else []),
+            *(["--key", key] if key is not None else []),
             "--mirror",
             "file://" + mirror,
             "--branch",
@@ -551,13 +552,15 @@ def debs_interrupted_downloading(work: str) -> None:
     release = threading.Event()
 
     class Stalling(http.server.SimpleHTTPRequestHandler):
+        @override
         def do_GET(self) -> None:
             if "/pool/" in self.path:
                 release.wait(30)
                 return
             super().do_GET()
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 the base class names it
+        @override
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
     server = http.server.ThreadingHTTPServer(
@@ -744,7 +747,7 @@ def main() -> int:
     ap.add_argument("--work", default=os.path.join(REPO, "build", "fetch-test"))
     ap.add_argument("-k", dest="select", default="")
     args = ap.parse_args()
-    missing = [t for t in ("gpg", "openssl") if not shutil.which(t)]
+    missing = [t for t in ("gpg", "openssl") if shutil.which(t) is None]
     if missing:
         return cannot_run("the fetchers' test", f"{', '.join(missing)} not installed")
     work = os.path.abspath(args.work)

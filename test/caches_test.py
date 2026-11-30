@@ -80,7 +80,7 @@ def real(root: str, v: str) -> str | None:
 
 def first(root: str, *vs: str) -> str | None:
     """The first of the virtual paths the tree holds."""
-    return next((v for v in vs if real(root, v)), None)
+    return next((v for v in vs if real(root, v) is not None), None)
 
 
 def desktop_types(apps: str) -> dict[str, set[str]]:
@@ -179,7 +179,7 @@ class Generators:
         self.gio_dirs = [
             d
             for d in (f"{lib}/gio/modules" for lib in libs)
-            if (r := real(root, d)) and glob.glob(os.path.join(r, "*.so"))
+            if (r := real(root, d)) is not None and glob.glob(os.path.join(r, "*.so"))
         ]
         self.gio = first(
             root,
@@ -214,8 +214,8 @@ class Generators:
         icons = real(root, "/usr/share/icons")
         indexed = {
             tree.resolve(root, f"/usr/share/icons/{n}")
-            for n in (os.listdir(icons) if icons and os.path.isdir(icons) else [])
-            if real(root, f"/usr/share/icons/{n}/index.theme")
+            for n in (os.listdir(icons) if icons is not None and os.path.isdir(icons) else [])
+            if real(root, f"/usr/share/icons/{n}/index.theme") is not None
         }
         # a theme whose index names no directory, as the cursor theme default, gets no cache
         self.bare = sorted(t for t in indexed if not icon_dirs(root, t))
@@ -393,7 +393,7 @@ def one(given: str, work: str, *, machinery: bool) -> None:
     )
     sh = tree.tool(root, "sh")
     icons = real(root, "/usr/share/icons")
-    if icons and os.path.isdir(icons):
+    if icons is not None and os.path.isdir(icons):
         # a cursor theme's index, as /usr/share/icons/default holds one: no directory of icons
         os.makedirs(os.path.join(icons, "zz-cursors"))
         with open(os.path.join(icons, "zz-cursors", "index.theme"), "w", encoding="utf-8") as f:
@@ -494,7 +494,7 @@ def runs_again(
         # a copy that loses the times, as cp -r does: the font directories' change, so their
         # caches are stale and fontconfig writes its own, until exclave caches remakes them
         fonts = real(root, "/usr/share/fonts")
-        for d, _dirs, _files in os.walk(fonts) if fonts else []:
+        for d, _dirs, _files in os.walk(fonts) if fonts is not None else []:
             st = os.stat(d)
             os.utime(d, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
         stale = gens.state()["fonts"]
