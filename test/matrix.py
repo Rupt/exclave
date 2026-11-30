@@ -39,7 +39,7 @@ import urllib.request
 
 import machines
 import tree
-from suite import fixture_keys
+from suite import fixture_of
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -633,8 +633,8 @@ def pack_payload(
     # packed afresh every run, so the VMs never test a stale tree
     log("packing the test tree for", arch)
     with tarfile.open(payload, "w:gz", compresslevel=1) as t:
-        # src and tool: the sources the suite's fixture is stamped with
-        for d in ("test", "src", "tool"):
+        # the sources the suite's fixture is stamped with (suite.fixture_of)
+        for d in ("test", "src", "tool", "unpack"):
             t.add(os.path.join(REPO, d), arcname="repo/" + d)
         # the text the launcher carries, which exclave_readme compares
         t.add(os.path.join(REPO, "LICENSE"), arcname="repo/LICENSE")
@@ -809,12 +809,10 @@ def main() -> int:
     if MACHINE in exclaves and not reproduced:
         log("no launcher was built inside the exclave here; REPRODUCE_ROW compares no build")
 
-    def fixture_of(ex: str) -> str | None:
+    def fixture_made(ex: str) -> str | None:
         """The suite's pruned fixture of ex made here (17), whatever sources it was made with."""
-        keys = fixture_keys(ex)
-        name = os.path.basename(ex).replace(".exclave", "")
-        path = os.path.join(REPO, "build", "fixtures", f"{name}-{keys[0]}") if keys else ""
-        return path if keys and os.path.isdir(os.path.join(path, "tree")) else None
+        keys = fixture_of(ex)
+        return keys[0] if keys and os.path.isdir(os.path.join(keys[0], "tree")) else None
 
     commit = (
         subprocess.run(
@@ -835,7 +833,7 @@ def main() -> int:
                 commit=commit,
                 docker_profile=args.docker_profile,
                 release=release if arch == MACHINE else None,
-                fixture=fixture_of(exclaves[arch]),
+                fixture=fixture_made(exclaves[arch]),
             )
         return payloads[arch]
 

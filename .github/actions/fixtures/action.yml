@@ -14,9 +14,8 @@ runs:
       id: key
       shell: bash
       run: >
-        echo "key=fixtures-${{ runner.arch }}-${{ hashFiles('test/regress_*.py', 'test/run.py',
-        'test/harness.py', 'test/suite.py', 'test/tree.py', 'test/packages.py', 'test/progs/**', 'src/**',
-        'tool/**', 'unpack/**') }}" >> "$GITHUB_OUTPUT"
+        echo "key=fixtures-${{ runner.arch }}-${{ hashFiles('test/*.py', 'test/progs/**', 'src/**', 'tool/**',
+        'unpack/**') }}" >> "$GITHUB_OUTPUT"
     - name: the fixture, saved when the job ends
       if: inputs.save == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

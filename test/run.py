@@ -55,7 +55,7 @@ from harness import TESTS, run_tests, select
 from suite import (
     REPO,
     CompileError,
-    fixture_keys,
+    fixture_of,
     input_drift,
     left_alone,
     make_fixture,
@@ -130,11 +130,10 @@ def main() -> int:
     # The pruned fixture (17) is the given exclave pruned to what the suite touches. The first run
     # on an exclave makes it, and every later run uses it until the exclave changes.
     fixture, sources, made, made_skips, logging = None, "", "", set[str](), False
-    keys = fixture_keys(args.exclave) if args.exclave else None
+    keys = fixture_of(args.exclave) if args.exclave else None
     tree_ = os.path.abspath(args.tree)
     if keys:
-        name = os.path.basename(os.path.abspath(args.exclave)).replace(".exclave", "")
-        fixture, sources = os.path.join(REPO, "build", "fixtures", f"{name}-{keys[0]}"), keys[1]
+        fixture, sources = keys
         if args.fixture:
             fixture = os.path.abspath(args.fixture)
     if fixture and os.path.isdir(os.path.join(fixture, "tree")):

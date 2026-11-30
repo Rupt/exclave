@@ -813,6 +813,12 @@ def add_test_files(root: str) -> None:
     socket_file(os.path.join(root, "usr", "share", "exclave-test.sock"))
 
 
+def exclave_key(ex: str) -> str:
+    """A short hash of ex's hashes file, which hashes its tree: what names a copy kept of it."""
+    with open(os.path.join(ex, ".exclave", "hashes"), "rb") as f:
+        return hashlib.blake2b(f.read(), digest_size=6).hexdigest()
+
+
 def kept_worlds(src: str, driver: str) -> tuple[str, str]:
     """The two worlds an oracle runs in, kept between its runs.
 
@@ -823,8 +829,7 @@ def kept_worlds(src: str, driver: str) -> tuple[str, str]:
     caller holds them, locked, until it exits; what a driver adds to either is its own to redo on
     every run. A copy made on every run cost the oracles about half their time.
     """
-    with open(os.path.join(src, ".exclave", "hashes"), "rb") as f:
-        key = hashlib.blake2b(f.read(), digest_size=6).hexdigest()
+    key = exclave_key(src)
     top = os.path.join(REPO, "build", "kept", driver)
     os.makedirs(top, exist_ok=True)
     name = os.path.basename(os.path.normpath(src)).removesuffix(".exclave") + "-" + key

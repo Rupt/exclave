@@ -180,22 +180,22 @@ def left_alone(ctx: Ctx) -> str | None:
     return f"the test changed the shared exclave: {', '.join(changed)}"
 
 
-def fixture_keys(ex: str) -> tuple[str, str] | None:
-    """Return the keys of the pruned fixture (17): the exclave's and the sources'.
+def fixture_of(ex: str) -> tuple[str, str] | None:
+    """Return the pruned fixture of ex (17), where it is kept, and the key of its sources.
 
-    The fixture is named by a hash of the exclave's hashes file, which hashes its tree, so each
-    exclave has its own. What the tests touch depends on the sources of the suite, the tool and the
-    launcher, and the fixture keeps their key as a stamp. A fixture made with other sources is
-    almost always still enough, and a failure on it is checked again on the whole exclave. Returns
-    None when the exclave has no hashes file.
+    The fixture is named by the exclave's name and tree.exclave_key, so each exclave has its own.
+    What the tests touch depends on the sources of the suite, the tool and the launcher, and the
+    fixture keeps their key as a stamp. A fixture made with other sources is almost always still
+    enough, and a failure on it is checked again on the whole exclave. Returns None when the
+    exclave has no hashes file.
     """
-    hashes = os.path.join(ex, ".exclave", "hashes")
-    if not os.path.isfile(hashes):
+    if not os.path.isfile(os.path.join(ex, ".exclave", "hashes")):
         return None
-    # the suite's own files: its driver, harness, fixtures, groups and the helpers they import
-    names = sorted(f for f in os.listdir(HERE) if f.startswith("regress_") and f.endswith(".py"))
-    names += ["run.py", "harness.py", "suite.py", "tree.py", "packages.py"]
-    files = [os.path.join(HERE, f) for f in names]
+    name = os.path.basename(os.path.abspath(ex)).removesuffix(".exclave")
+    path = os.path.join(REPO, "build", "fixtures", f"{name}-{tree.exclave_key(ex)}")
+    # the suite's own files and every helper of test/ it may import, its programs, the launcher's
+    # sources, and the command's; the matrix carries the same into its VMs (matrix.pack_payload)
+    files = sorted(os.path.join(HERE, f) for f in os.listdir(HERE) if f.endswith(".py"))
     files += sorted(os.path.join(HERE, "progs", f) for f in os.listdir(os.path.join(HERE, "progs")))
     files += sorted(
         os.path.join(REPO, "src", f)
@@ -213,7 +213,7 @@ def fixture_keys(ex: str) -> tuple[str, str] | None:
     sources = hashlib.blake2b(digest_size=6)
     for f in files:
         sources.update(os.path.basename(f).encode() + b"\0" + read_bytes(f) + b"\0")
-    return hashlib.blake2b(read_bytes(hashes), digest_size=6).hexdigest(), sources.hexdigest()
+    return path, sources.hexdigest()
 
 
 # in a fixture: the key of the sources it was made with, then the name of each test that skipped
