@@ -7,14 +7,14 @@ launcher inside it and the command from that, and scripts/release makes a releas
 exclave under WORK, wrapped again by that command, since a release is of what the command makes.
 A copy wrapped with another launcher is refused, as are a directory
 that is not empty and, without the allowance this test makes itself, a tree with changes its
-commit does not hold; a release of no exclave holds the commands' archive, named for the version
-and the machine, and the sums.
+commit does not hold; a release of no exclave holds the commands' archive alone, named for the
+machine.
 Then, in a directory that holds nothing but the release's files, the recipe of docs/RELEASE.md
-runs: the sums are checked, the archives are unpacked, the commands executable as they unpack,
+runs: the archives are unpacked, the commands executable as they unpack,
 the release's own `exclave` checks the exclave and its `exclave-fetch` runs, its tree hash is the
 one the hashes file records, a program in it runs, and NOTICES names Go and every module go.mod
-requires with its licence. A tampered archive fails the sums. Prints one line per step;
-the exit status is the number of failures.
+requires with its licence. A changed archive fails to unpack, by zstd's own check. Prints one
+line per step; the exit status is the number of failures.
 """
 
 import argparse
@@ -85,14 +85,15 @@ def main() -> int:
         return len(FAILED)
     rc, out = run([RELEASE, release, toolchain, ex], work, env=ANY_TREE)
     step("a directory that is not empty is refused", rc == 2 and "is not empty" in out, out[-300:])
-    # a release of no exclave: the commands' archive and the sums
+    # a release of no exclave: the commands' archive alone
     alone = release + "-commands"
     rc, out = run([RELEASE, alone, toolchain], work, env=ANY_TREE)
     files = sorted(os.listdir(alone)) if rc == 0 else []
-    wanted = sorted([PKG + ".tar.gz", "SHA256SUMS"])
-    step("a release of the commands alone", rc == 0 and files == wanted, f"{files} {out[-300:]}")
-    rc, out = run(["sha256sum", "-c", "SHA256SUMS"], alone)
-    step("its sums check", rc == 0, out)
+    step(
+        "a release of the commands alone",
+        rc == 0 and files == [PKG + ".tar.gz"],
+        f"{files} {out[-300:]}",
+    )
     # without the allowance a release is of a commit: refused where the tree holds more
     rc, described = run(["git", "describe", "--always", "--dirty", "--exclude=*"], REPO)
     if rc == 0 and described.strip().endswith("-dirty"):
@@ -106,8 +107,6 @@ def main() -> int:
     # the consumer's directory: the release's files and nothing of the checkout
     consumer = os.path.join(work, "consumer")
     shutil.copytree(release, consumer)
-    rc, out = run(["sha256sum", "-c", "SHA256SUMS"], consumer)
-    step("the sha256 sums check", rc == 0, out)
     rc, out = run(["tar", "-xzf", PKG + ".tar.gz"], consumer)
     unpacked = sorted(os.listdir(os.path.join(consumer, PKG))) if rc == 0 else []
     step(
@@ -172,8 +171,9 @@ def main() -> int:
         b = f.read(1)
         f.seek(64)
         f.write(bytes([b[0] ^ 1]))
-    rc, out = run(["sha256sum", "-c", "SHA256SUMS"], consumer)
-    step("a changed archive fails the sums", rc != 0 and "FAILED" in out, out)
+    shutil.rmtree(os.path.join(consumer, name), ignore_errors=True)
+    rc, out = run(["tar", "--zstd", "-xf", name + ".tar.zst"], consumer)
+    step("a changed archive fails to unpack", rc != 0, out[-300:])
     print(f"release: {'every step passed' if not FAILED else f'{len(FAILED)} steps failed'}")
     return len(FAILED)
 

@@ -1,9 +1,9 @@
 # Making a release
 
 A release is the `exclave` command and `exclave-fetch` for x86-64 in one
-archive with their version and licences, `exclave-x86_64.tar.gz`, and
-its sums, `SHA256SUMS`, attached to a GitHub release of the tag `vN`.
-The names carry no version, so that every release's are the same and
+archive with their version and licences, `exclave-x86_64.tar.gz`,
+attached to a GitHub release of the tag `vN`, whose page gives its
+SHA-256. The names carry no version, so that every release's are the same and
 the latest is at `releases/latest/download/NAME`
 (`docs/DESIGN.md` 6.7 and 10.5). aarch64 is experimental and is not
 released (`docs/DESIGN.md` 13 item 66). `N` is the next ordinal, 1 for
@@ -36,8 +36,8 @@ scripts/release-publish N
    finds becomes a test in the gate.
 4. Makes the files with `scripts/release build/release-vN
    build/inputs/gcc13.exclave`, the launcher and commands built inside
-   the gcc exclave, and checks them: the archive and the sums, every
-   sum, and the command it holds naming itself `exclave N+COMMIT`,
+   the gcc exclave, and checks them: the archive alone, unpacking
+   whole, and the command it holds naming itself `exclave N+COMMIT`,
    `COMMIT` the commit at `HEAD`.
 
 Logs go under `build/release-prepare/`. A failure is met by a fix in a
@@ -64,22 +64,21 @@ defect is fixed in a commit of its own, which takes the release back to
 
 ## Taking a release
 
-With the release's files in a directory, the archive unpacks to
+With the release's archive in a directory, it unpacks to
 `exclave-x86_64/`, its commands executable as they unpack, since an
 archive keeps the mode a download would lose, beside `VERSION`, the
 line `exclave version` prints:
 
 ```bash
-sha256sum -c SHA256SUMS
 tar -xzf exclave-x86_64.tar.gz
 exclave-x86_64/exclave version
 ```
 
 `test/release_test.py` and the kernel matrix take a release so, the
-matrix with each host's own `sha256sum` and `tar`. The sums tell a
-damaged or altered file from the one they name; a release carries no
-signature, so that the sums are the releaser's is the release page's
-to say.
+matrix with each host's own `tar`. An archive's own check, gzip's or
+zstd's, fails the unpacking of a damaged file; a release carries no
+signature and no sums file, so that a file is the releaser's is the
+release page's to say, which gives each file's SHA-256.
 
 ## An exclave in a release
 
@@ -100,7 +99,6 @@ scripts/release build/release-vN build/inputs/gcc13.exclave APP.exclave
 An exclave is taken as `test/release_test.py` takes one:
 
 ```bash
-sha256sum -c SHA256SUMS
 tar --zstd -xf APP.exclave.tar.zst     # or, where tar has no --zstd: zstd -dc APP.exclave.tar.zst | tar -xf -
 exclave-x86_64/exclave check APP.exclave
 ```

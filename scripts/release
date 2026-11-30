@@ -2,15 +2,16 @@
 # scripts/release DIR TOOLCHAIN [EXCLAVE...] — a release (docs/DESIGN.md 10.5): under DIR, exclave-ARCH.tar.gz,
 # ARCH this machine's, an archive of the directory exclave-ARCH holding the command, exclave, and exclave-fetch,
 # executable as they unpack, with VERSION, the line `exclave version` prints, LICENSE and, as NOTICES, the licence
-# texts of Go and of the Go modules they link; the names carry no version, so that every release's are the same; each exclave named as NAME.exclave.tar.zst, zstd's level 19; and SHA256SUMS over every file
-# there. The commands' archive is gzip's, which every host's tar unpacks, and the same bytes from the same files:
-# names sorted, no owner, the commit's time. The launcher is built inside TOOLCHAIN, a gcc
-# exclave, and the command here from it, by scripts/reproduce, so that its bytes are that compiler's; each exclave
-# must be wrapped with that launcher, and passes `exclave check` first. A release is of a commit and of nothing else:
-# DIR must be empty or absent, since every file in it is summed, and a tree with changes its commit does not hold is
-# refused, since the build would name itself -dirty. The release test and the matrix, which run the recipe on the
-# tree as it stands, set EXCLAVE_RELEASE_UNCOMMITTED=1. docs/RELEASE.md says how a release is made, checked and taken
-# with nothing but its own files; test/release_test.py runs that recipe.
+# texts of Go and of the Go modules they link; the names carry no version, so that every release's are the same;
+# and each exclave named as NAME.exclave.tar.zst, zstd's level 19. The commands' archive is gzip's, which every
+# host's tar unpacks, and the same bytes from the same files: names sorted, no owner, the commit's time. The
+# launcher is built inside TOOLCHAIN, a gcc exclave, and the command here from it, by scripts/reproduce, so that
+# its bytes are that compiler's; each exclave must be wrapped with that launcher, and passes `exclave check` first.
+# A release is of a commit and of nothing else: DIR must be empty or absent, since every file in it is released,
+# and a tree with changes its commit does not hold is refused, since the build would name itself -dirty. The
+# release test and the matrix, which run the recipe on the tree as it stands, set EXCLAVE_RELEASE_UNCOMMITTED=1.
+# docs/RELEASE.md says how a release is made, checked and taken with nothing but its own files; test/release_test.py
+# runs that recipe.
 set -eu
 . "$(dirname -- "$0")/lib.sh"
 [ $# -ge 2 ] || {
@@ -24,7 +25,7 @@ shift 2
     exit 2
 }
 if [ -e "$dir" ] && [ -n "$(ls -A "$dir")" ]; then
-    echo "release: $dir is not empty: every file in it would be summed with the release's" >&2
+    echo "release: $dir is not empty: every file in it would be published with the release" >&2
     exit 2
 fi
 # what scripts/reproduce copies, untracked files with it, and the name the build takes from the commit
@@ -98,5 +99,4 @@ tar -C "$stage" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$when"
 rm -rf "$stage"
 cd "$dir"
 set -- *
-sha256sum "$@" >"$release_sums"
-echo "release: $dir holds $(($# + 1)) files, their sums among them; $version"
+echo "release: $dir holds $# files; $version"

@@ -95,9 +95,8 @@ CENTOS7_REPO=https://vault.centos.org/7.9.2009/os/x86_64 CENTOS7_KEY=RPM-GPG-KEY
 # shellcheck disable=SC2034  # read by scripts/inputs and scripts/example
 CENTOS7_KEY_B3=0f486068ef5f812ec4780aa667408c34cc2a66e7ac15e66d29cc9c534dfe79ca
 
-# The archive of a release's commands (DESIGN.md 10.5) and its sums, as scripts/release names them, for this machine
+# The archive of a release's commands (DESIGN.md 10.5), as scripts/release names it, for this machine
 release_pkg="exclave-$(uname -m)"
-release_sums=SHA256SUMS
 
 # go_build ARCH OUT PKG VERSION: the Go command PKG, a package path from the current directory, for ARCH, static
 # (cgo off and the paths trimmed, above) and stripped, VERSION in it as `exclave version` prints it. scripts/build
@@ -312,23 +311,23 @@ release_head() {
     release_dir=$ROOT/build/release-v$1
 }
 
-# release_files N: release_dir holds release N's files, built from HEAD: the commands' archive and the sums, each
-# sum right, and the command in the archive and its VERSION naming it exclave N+COMMIT, COMMIT as scripts/build
-# names HEAD; prints that name.
+# release_files N: release_dir holds release N's file, built from HEAD: the commands' archive, which unpacks whole
+# (gzip's check), and the command in it and its VERSION naming it exclave N+COMMIT, COMMIT as scripts/build names
+# HEAD; prints that name.
 release_files() {
     pkg=$release_pkg
     [ "$(find "$release_dir" -mindepth 1 -maxdepth 1 -printf "%f\n" 2>/dev/null | LC_ALL=C sort | tr "\n" " ")" = \
-        "$release_sums $pkg.tar.gz " ] || {
+        "$pkg.tar.gz " ] || {
         echo "release: $release_dir does not hold release $1's files: run scripts/release-prepare $1" >&2
-        return 1
-    }
-    (cd "$release_dir" && sha256sum --quiet -c "$release_sums") || {
-        echo "release: a file in $release_dir does not match its sum" >&2
         return 1
     }
     name="exclave $(build_version)"
     unpacked=$(mktemp -d)
-    tar -C "$unpacked" -xzf "$release_dir/$pkg.tar.gz"
+    tar -C "$unpacked" -xzf "$release_dir/$pkg.tar.gz" || {
+        rm -rf "$unpacked"
+        echo "release: $release_dir/$pkg.tar.gz does not unpack: run scripts/release-prepare $1" >&2
+        return 1
+    }
     got=$("$unpacked/$pkg/exclave" version 2>&1) || got="no command that runs"
     [ "$(cat "$unpacked/$pkg/VERSION" 2>/dev/null)" = "$got" ] || got="$got, its VERSION another"
     rm -rf "$unpacked"

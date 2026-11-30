@@ -3937,25 +3937,24 @@ of threads (on the Alpine exclave, 6% larger than xz's and unpacked in
 a tenth of its time, 0.19 s against 1.98 s, November 2026), an archive
 that keeps the hard links, sorted
 and without owners, made only after the exclave passes `check` and
-only if it is wrapped with that launcher; and `SHA256SUMS`
-over every file there. With no exclave named the
+only if it is wrapped with that launcher. With no exclave named the
 release is the commands' archive, which is all a person needs to make
 an exclave of their own (10.1). A release is of a commit and of nothing
-else: `DIR` must be empty, since every file in it is summed,
+else: `DIR` must be empty, since every file in it is released,
 and a tree with changes its commit does not hold is refused,
 since the build would name itself `-dirty` (6.7); the release test
 and the matrix, which run the recipe on the tree as it stands, say so
 with `EXCLAVE_RELEASE_UNCOMMITTED=1`. A consumer needs nothing of the
-checkout: the sums are checked;
-the archives are unpacked; and the release's own `exclave check` compares
-the tree with the hashes file and runs the static check, so what runs
-is what the sums file names. A release carries no signature of its
-own: the sums tell a damaged or altered file from the one they name,
-and that the sums are the releaser's is the channel's to say, a
-release page served over HTTPS. `docs/RELEASE.md` gives the commands, and
+checkout: the archives are unpacked, which gzip's and zstd's own
+checks hold whole; and the release's own `exclave check` compares the
+tree with the hashes file and runs the static check. A release carries
+no signature and no sums file of its own: an archive's check tells a
+damaged file, and that a file is the releaser's is the channel's to
+say, a release page served over HTTPS that gives each file's SHA-256.
+`docs/RELEASE.md` gives the commands, and
 `test/release_test.py`, a step of `scripts/extra`, runs them on a
 release of the gcc exclave and on one of the commands alone, with a
-tampered archive failing the sums, and `NOTICES`
+changed archive failing to unpack, and `NOTICES`
 naming Go and every module `go.mod` requires (17). A release of the
 commands alone is made by two scripts in turn (`docs/RELEASE.md`):
 `scripts/release-prepare N`, on the reference machine, commits
@@ -4039,11 +4038,11 @@ natively on each row:
 
 - **The release's recipe.** A release of the commands, made on the
   reference machine by `scripts/release` (10.5), is taken in the VM
-  as `docs/RELEASE.md` gives it, with the host's own `sha256sum`: the
-  sums checked, the commands made runnable, the release's own
-  `exclave version`, and its `exclave check` of the row's exclave, a
-  program of which then runs. The sums, the version, the check and
-  the program pass on every row.
+  as `docs/RELEASE.md` gives it, with the host's own `tar`: the
+  commands' archive unpacked, the commands runnable as they unpack,
+  the release's own `exclave version`, and its `exclave check` of the
+  row's exclave, a program of which then runs. The unpacking, the
+  version, the check and the program pass on every row.
 
 - **`noexec`.** A program built by the exclave's gcc, placed on a
   `noexec` tmpfs, is refused with status 126, permission denied, by the
@@ -6832,7 +6831,7 @@ steps:
   made by `scripts/release`, the launcher built inside it and the
   command from that by `scripts/reproduce`, and taken
   as a consumer takes it, the recipe of `docs/RELEASE.md` step by step, with a
-  tampered archive failing the sums and `NOTICES`
+  changed archive failing to unpack and `NOTICES`
   naming Go and the modules the command links (10.5).
 
 **The suite** (`scripts/test --exclave EXCLAVE`, or `--tree DIR` for an
@@ -7025,7 +7024,7 @@ given the profile, the Docker profile run, first lifting the AppArmor
 sysctl that denies unprivileged user namespaces on Ubuntu 24.04's
 image. Three checks run outside the suite: the release's recipe, the
 commands of `docs/RELEASE.md` for taking a release run in the VM with the host's
-own `sha256sum`; a program built by the
+own `tar`; a program built by the
 exclave's gcc on a `noexec` tmpfs the VM mounts as root, run by the
 VM's shell, the positional entry and the exclave's shell; and the
 output of `test/sysroot.py` run natively. The results go to
