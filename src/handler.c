@@ -580,16 +580,17 @@ static long exec_env(struct scratch *S, const char *path, char **argv, char **en
     char **env;
     long envc = vec_read(S, S->extra, sizeof S->extra, envp, EXEC_ENV_EXTRA, &env, &big);
     if (envc < 0) return envc;
-    /* the head of every variable, VAR_HEAD bytes, which tell the launcher's own, read in one process_vm_readv for up
-     * to 256 at a time rather than one call each (16.4); a variable the batch could not read whole, near the end of a
-     * mapping, is read on its own, and the batch resumes after it. tmp holds the heads, rest the iovecs: both free
-     * until the end */
+    /* the head of every variable, VAR_HEAD bytes, which tell the launcher's own, read in one process_vm_readv for as
+     * many as tmp holds at a time rather than one call each (16.4); a variable the batch could not read whole, near
+     * the end of a mapping, is read on its own, and the batch resumes after it. tmp holds the heads, rest the iovecs:
+     * both free until the end */
     long n = 0;
     char head[VAR_HEAD], *heads = S->tmp;
     struct iovec *riov = (struct iovec *)S->rest;
+    const long batch = (long)(sizeof S->tmp / sizeof head);
     for (long i = 0; i < envc;) {
         long k = envc - i, done = 0;
-        if (k > 256) k = 256;
+        if (k > batch) k = batch;
         if (!no_readv && !keys_restricted()) {
             for (long j = 0; j < k; j++) {
                 riov[j].iov_base = env[i + j];
@@ -636,6 +637,7 @@ static long exec_env(struct scratch *S, const char *path, char **argv, char **en
     pid_t tracer = scratch_deferred(S->pid, S->tid, 1);
     int asked = tracer && sys_getppid() == tracer;
     if (asked || C.traced_pid == S->pid) env[n++] = traced;
+    if (n > envc + EXEC_ENV_EXTRA) die_invariant("exec_env added more variables than EXEC_ENV_EXTRA", n - envc);
     env[n] = 0;
     log_line("exec", 0, v);
     long r = exec_reissue(path, argv, env, asked);

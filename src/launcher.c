@@ -24,11 +24,10 @@ __asm__(".text\n.globl _start\n.type _start,%function\n_start:\n"
 #endif
 /* 7, 7.4.5: the note by which a launcher recognises another in a file; its word is FILTER_VERSION, for a person to
  * read (readelf -n): a launcher learns another's version from the filter it finds, not from a file (7.4.2) */
-#define NOTE_WORD_(g) #g
-#define NOTE_WORD(g) NOTE_WORD_(g)
 /* clang-format off */
 __asm__(".section .note.exclave,\"a\"\n .balign 4\n"
-        " .long 8\n .long 4\n .long 1\n .asciz \"exclave\"\n .balign 4\n .long " NOTE_WORD(FILTER_VERSION) "\n .text\n");
+        " .long " ASM_STR(NOTE_NAME_SIZE) "\n .long 4\n .long 1\n .asciz \"" NOTE_NAME "\"\n .balign 4\n"
+        " .long " ASM_STR(FILTER_VERSION) "\n .text\n");
 /* clang-format on */
 
 /* the launcher is the part of exclave every exclave holds, so it carries the licence's text, which the MIT licence asks
@@ -85,7 +84,11 @@ __asm__(".pushsection .exclave.page,\"ax\",@progbits\n"
         /* the re-issue slot (7.5.7), the record in r15: cmpq $0, 24(%r15); jne 1f; syscall; 2: mov %rax, 16(%r15);
          * ret; 1: mov $-EINTR, %rax; jmp 2b */
         " .org exclave_page + 80, 0\n"
-        " .byte 0x49, 0x83, 0x7f, 0x18, 0x00, 0x75, 0x07, 0x0f, 0x05, 0x49, 0x89, 0x47, 0x10, 0xc3\n"
+        ".Lreissue:\n"
+        " .byte 0x49, 0x83, 0x7f, 0x18, 0x00, 0x75, 0x07, 0x0f, 0x05\n"
+        " .ifne . - .Lreissue - " ASM_STR(REISSUE_AFTER) "\n .error \"REISSUE_AFTER is not past the syscall\"\n .endif\n"
+        " .byte 0x49, 0x89, 0x47, 0x10, 0xc3\n"
+        " .ifne . - .Lreissue - " ASM_STR(REISSUE_SKIP) "\n .error \"REISSUE_SKIP is not the redirect's path\"\n .endif\n"
         " .byte 0x48, 0xc7, 0xc0, 0xfc, 0xff, 0xff, 0xff, 0xeb, 0xf2\n"
         " .org exclave_page + 4096, 0\n"
         ".popsection\n");
@@ -111,7 +114,12 @@ __asm__(".pushsection .exclave.page,\"ax\",@progbits\n"
         /* the re-issue slot (7.5.7), the record in x27: ldr x16, [x27, #24]; cbnz x16, 1f; svc #0; 2: str x0,
          * [x27, #16]; ret; 1: mov x0, #-EINTR; b 2b */
         " .org exclave_page + 80, 0\n"
-        " .inst 0xf9400f70, 0xb5000090, 0xd4000001, 0xf9000b60, 0xd65f03c0, 0x92800060, 0x17fffffd\n"
+        ".Lreissue:\n"
+        " .inst 0xf9400f70, 0xb5000090, 0xd4000001\n"
+        " .ifne . - .Lreissue - " ASM_STR(REISSUE_AFTER) "\n .error \"REISSUE_AFTER is not past the svc\"\n .endif\n"
+        " .inst 0xf9000b60, 0xd65f03c0\n"
+        " .ifne . - .Lreissue - " ASM_STR(REISSUE_SKIP) "\n .error \"REISSUE_SKIP is not the redirect's path\"\n .endif\n"
+        " .inst 0x92800060, 0x17fffffd\n"
         " .org exclave_page + 65536, 0\n"
         ".popsection\n");
 #endif
@@ -191,14 +199,6 @@ static const char *find_env(char **envp, const char *name)
  * may lack, where the host's /etc/localtime, an identity file (8.4), is read by any libc with TZ unset. What an exclave
  * wants on PATH lives in its own /usr/local/bin, and an exclave that wants another locale ships the data and a wrapper
  * script. */
-/* clang-format off */
-static const char *denied[] = {
-    "GLIBC_TUNABLES", "GCONV_PATH", "LOCPATH", "NLSPATH", "RESOLV_HOST_CONF", "HOSTALIASES", "TZDIR",
-    "GCC_EXEC_PREFIX", "COMPILER_PATH", "LIBRARY_PATH", "PYTHONHOME",
-    "PATH", "LANG", "LANGUAGE", "TZ", "SHELL", 0,
-};
-/* clang-format on */
-static const char *fixed[] = {"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "SHELL=/bin/sh", 0};
 /* which of the launcher's own variables a string of the environment is (internal_var), 0 for none */
 static int own_var(const char *e)
 {
@@ -208,6 +208,13 @@ static int own_var(const char *e)
 }
 static int env_denied(const char *e)
 {
+    /* clang-format off */
+    static const char *const denied[] = {
+        "GLIBC_TUNABLES", "GCONV_PATH", "LOCPATH", "NLSPATH", "RESOLV_HOST_CONF", "HOSTALIASES", "TZDIR",
+        "GCC_EXEC_PREFIX", "COMPILER_PATH", "LIBRARY_PATH", "PYTHONHOME",
+        "PATH", "LANG", "LANGUAGE", "TZ", "SHELL", 0,
+    };
+    /* clang-format on */
     if (xstarts(e, "LD_") || xstarts(e, "LC_") || own_var(e)) return 1;
     for (int i = 0; denied[i]; i++) {
         size_t l = xstrlen(denied[i]);
@@ -227,9 +234,10 @@ static char **pointers(long n)
  * takes no memory; at the border, where the fixed variables are added, a vector of its own. */
 static char **env_prepare(char **envp, int boundary)
 {
+    static const char *const fixed[] = {"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "SHELL=/bin/sh", 0};
     long n = 0;
     while (envp[n]) n++;
-    char **out = boundary ? pointers(n + 6) : envp;
+    char **out = boundary ? pointers(n + (long)(sizeof fixed / sizeof fixed[0])) : envp;
     long k = 0;
     for (long i = 0; i < n; i++) {
         if (boundary ? env_denied(envp[i]) : own_var(envp[i])) continue;

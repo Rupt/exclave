@@ -41,7 +41,7 @@ void log_open(char **envp)
     C.logfd = -1;
     const char *path = 0;
     for (char **e = envp; *e; e++)
-        if (xstarts(*e, "EXCLAVE_LOG=")) path = *e + 12;
+        if (xstarts(*e, "EXCLAVE_LOG=")) path = *e + sizeof "EXCLAVE_LOG=" - 1;
     if (!path || !*path) return;
     if (path[0] != '/') die("EXCLAVE_LOG must be an absolute path", path, 0);
     long fd = sys_open(path, O_WRONLY | O_APPEND | O_CLOEXEC, 0);
@@ -126,7 +126,8 @@ void log_msg(const char *a, const char *b)
 {
     if (!log_ok()) return;
     /* the number where other lines carry a result is the log format's version (6.2) */
-    struct iovec io[12] = {iov("launcher " LOG_VERSION " ", 11), iov(a, xstrlen(a)), iov(" ", b ? 1 : 0)};
+    struct iovec io[12] = {iov("launcher " LOG_VERSION " ", sizeof "launcher " LOG_VERSION " " - 1), iov(a, xstrlen(a)),
+                           iov(" ", b ? 1 : 0)};
     log_end(io, 3, b ? b : "");
 }
 

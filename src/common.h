@@ -130,7 +130,8 @@ extern struct exclave C;
 enum { IS_EXEC = 1, IS_EXECFN, IS_COMM, IS_TRACED, IS_CWD };
 /* which of them the n bytes at s begin, by the names above, or 0 for a variable of the program's own */
 int internal_var(const char *s, long n);
-/* the variables an exec adds to a program's environment: the four but EXCLAVE_CWD's, which is there, and a spare */
+/* the most variables an exec adds to a program's environment (exec_env): EXCLAVE_EXECFN, EXCLAVE_COMM, EXCLAVE_CWD
+ * again, EXCLAVE_EXEC and EXCLAVE_TRACED */
 #define EXEC_ENV_EXTRA 5
 
 /* ---------- string helpers (str.c) ---------- */
@@ -368,6 +369,10 @@ struct trap {
 #define TRAP_MAGIC 0x7472617065786331
 #define ASM_STR_(x) #x
 #define ASM_STR(x) ASM_STR_(x)
+/* the name of the note by which a launcher recognises another in a file (7.4.5), and its size with the terminator */
+#define NOTE_NAME "exclave"
+#define NOTE_NAME_SIZE 8
+_Static_assert(sizeof NOTE_NAME == NOTE_NAME_SIZE, "the note's size is its name's with the terminator");
 #define ANSWER_NONE (-0x7fffffffffffffffL - 1)
 void exclave_on_sigsys(int sig, void *info, void *uc, struct trap *rec);
 /* the entry stub and its labels (handler.c): before the record exists, its tail's test and write, its last return */

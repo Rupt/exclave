@@ -39,6 +39,15 @@ typedef unsigned int mode_t;
 #define SC_HCALL (SC_PAGE + 48)
 #define SC_HCALL_RET (SC_PAGE + 60)
 #define SC_REISSUE (SC_PAGE + 80)
+/* the re-issue slot's offset just past its syscall instruction, and that of its path when a redirect stops the call,
+ * which the page's assembly checks against its bytes (launcher.c) */
+#if defined(__x86_64__)
+#define REISSUE_AFTER 9
+#define REISSUE_SKIP 14
+#elif defined(__aarch64__)
+#define REISSUE_AFTER 12
+#define REISSUE_SKIP 20
+#endif
 /* A syscall the architecture lacks gets a sentinel below zero, unique so that the handler's switch compiles, and
  * the filter skips it (a legacy form the kernel of the other architecture has: open, stat, fork, ...). */
 #define ABSENT(k) (-1000 - (k))

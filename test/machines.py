@@ -40,7 +40,9 @@ def numbers() -> dict[str, dict[str, int | None]]:
     """The syscall numbers src/sys.h lays out, by architecture: None for a form marked ABSENT."""
     with open(os.path.join(REPO, "src", "sys.h")) as f:
         sysh = f.read()
-    x86, a64 = sysh.split("#if defined(__x86_64__)", 1)[1].split("#elif defined(__aarch64__)", 1)
+    # the architecture block that lays the numbers out, whichever of sys.h's blocks it is
+    block = next(b for b in sysh.split("#if defined(__x86_64__)")[1:] if "NR_read = " in b)
+    x86, a64 = block.split("#elif defined(__aarch64__)", 1)
     return {
         arch: {
             n: None if v.startswith("ABSENT") else int(v)

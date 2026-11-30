@@ -108,8 +108,6 @@ _Static_assert(TRAMP_PRESENTED % 16 == 0 && TRAMP_BLOCK % 16 == 0, "the presente
 #define R_RECORD 7
 #define INSN 2
 #define UC_HEAD 304 /* the whole kernel ucontext */
-#define REISSUE_AFTER 9  /* the re-issue slot's offset past its syscall instruction */
-#define REISSUE_SKIP 14  /* its path when a redirect stops the call */
 #else
 #define UC_OF(base) ((base) + 128)
 #define INFO_OF(uc) ((uc) - 128)
@@ -122,8 +120,6 @@ _Static_assert(TRAMP_PRESENTED % 16 == 0 && TRAMP_BLOCK % 16 == 0, "the presente
 #define INSN 4
 #define UC_HEAD 184 /* uc_flags to fault_address */
 #define RESERVED 464
-#define REISSUE_AFTER 12
-#define REISSUE_SKIP 20
 #define ESR_MAGIC 0x45535201U
 #endif
 #define UC_STACK 16

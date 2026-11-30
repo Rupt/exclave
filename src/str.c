@@ -224,7 +224,10 @@ long shebang_argv(char *line, long n, char *script, char **argv, long argc, char
 
 int internal_var(const char *s, long n)
 {
-    static const char vars[][VAR_HEAD] = {VAR_EXEC "=", VAR_EXECFN "=", VAR_COMM "=", VAR_TRACED "=", VAR_CWD "="};
+    static const char vars[][VAR_HEAD] = {
+        [IS_EXEC - 1] = VAR_EXEC "=",     [IS_EXECFN - 1] = VAR_EXECFN "=", [IS_COMM - 1] = VAR_COMM "=",
+        [IS_TRACED - 1] = VAR_TRACED "=", [IS_CWD - 1] = VAR_CWD "=",
+    };
     _Static_assert(sizeof VAR_EXECFN < VAR_HEAD, "the head tells the longest name");
     for (int i = 0; i < (int)(sizeof vars / sizeof vars[0]); i++) {
         long len = (long)xstrlen(vars[i]);

@@ -248,7 +248,9 @@ static int launcher_note(int fd, const Phdr *p, unsigned char *nb)
     long n = sys_pread(fd, nb, p->p_filesz, (long)p->p_offset), o = 0;
     while (n >= 12 && o + 12 <= n) {
         uint32_t nsz = *(uint32_t *)(nb + o), dsz = *(uint32_t *)(nb + o + 4);
-        if (nsz == 8 && o + 20 <= n && xmemcmp(nb + o + 12, "exclave", 8) == 0) return 1;
+        if (nsz == NOTE_NAME_SIZE && o + 12 + NOTE_NAME_SIZE <= n &&
+            xmemcmp(nb + o + 12, NOTE_NAME, NOTE_NAME_SIZE) == 0)
+            return 1;
         o += 12 + ((nsz + 3) & ~3U) + ((dsz + 3) & ~3U);
     }
     return 0;

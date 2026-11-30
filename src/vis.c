@@ -96,7 +96,8 @@ static int own_at;
 
 static void own_top(const char *v)
 {
-    if (C.nown - own_at >= MAX_TOP_LEVEL) die("more than 256 top-level entries in tree/", C.root, 0);
+    if (C.nown - own_at >= MAX_TOP_LEVEL)
+        die("more than " ASM_STR(MAX_TOP_LEVEL) " top-level entries in tree/", C.root, 0);
     C.own[C.nown++] = v;
 }
 /* startup: the directory top[k] read after all, the exclave's where it holds anything, and no longer waiting */
