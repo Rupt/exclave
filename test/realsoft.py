@@ -17,9 +17,7 @@ import tarfile
 import time
 
 import tree
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
+from tree import REPO
 
 PROJECTS: dict[str, tuple[str, str | None, str, str]] = {
     # name: (tarball prefix, configure command or None, make command, check command)

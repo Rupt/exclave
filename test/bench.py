@@ -16,9 +16,8 @@ import time
 lazy from collections.abc import Callable
 
 import tree
+from tree import REPO
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
 GCC = "x86_64-linux-gnu-gcc-13"
 
 STAT_C = r"""

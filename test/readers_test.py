@@ -20,6 +20,7 @@ import sys
 from typing import TYPE_CHECKING, Any
 
 import machines
+import tree
 from harness import TESTS, expect, run, run_tests, select, test
 
 if TYPE_CHECKING:
@@ -27,7 +28,6 @@ if TYPE_CHECKING:
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-LAUNCHER = os.path.join(REPO, "build", "launcher")
 EM = machines.HERE.em  # the launcher's machine, the tree's
 PT_LOAD, PT_DYNAMIC, PT_INTERP = 1, 2, 3
 DT_NULL, DT_NEEDED, DT_STRTAB, DT_STRSZ, DT_SONAME = 0, 1, 5, 10, 14
@@ -142,7 +142,7 @@ def exclave(ctx: Ctx, name: str) -> tuple[str, str]:
     """
     ex = os.path.join(ctx.work, name)
     os.makedirs(os.path.join(ex, ".exclave"))
-    shutil.copy(LAUNCHER, os.path.join(ex, ".exclave", "launcher"))
+    shutil.copy(tree.BUILD_LAUNCHER, os.path.join(ex, ".exclave", "launcher"))
     with open(os.path.join(ex, ".exclave", "manifest"), "w") as f:
         f.write("exclave 1\n")
     root = os.path.join(ex, "tree")

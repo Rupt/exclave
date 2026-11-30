@@ -19,10 +19,8 @@ import sys
 import time
 
 import tree
+from tree import REPO
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
-TOOL = tree.TOOL
 MODULES = "re, collections, functools, enum, inspect, typing, pathlib, subprocess, tokenize, ast"
 
 
@@ -82,7 +80,7 @@ def main() -> int:
     print(f"with PYTHONPYCACHEPREFIX on the host: {t1 * 1000:.0f} ms")
 
     # exclave caches: the tree's own compileall run inside, its output copied into the tree
-    rc, out = run([*TOOL, "caches", ex], env, work)
+    rc, out = run([*tree.TOOL, "caches", ex], env, work)
     if rc:
         sys.exit(f"exclave caches: {out[-400:]}")
     made = next((line for line in out.split("\n") if "bytecode:" in line), "no bytecode line")

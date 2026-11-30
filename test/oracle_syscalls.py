@@ -194,7 +194,6 @@ IN_MODIFY = 2
 IN_ONLYDIR, IN_DONT_FOLLOW = 0x01000000, 0x02000000
 STATX_BASIC_STATS = 0x7FF
 # the identity files the launcher answers from the host (8.4)
-IDENTITY = tree.IDENTITY_FILES
 # a new top-level name: the host's (8.1 rule 2), where bwrap's read-only root refuses it
 NEW_TOP = "/exclave-probe-top"
 # seconds one world's run of one group may take, many times the slowest group's
@@ -1432,7 +1431,7 @@ def run_bwrap(root: str, host: str, _bindir: str, probe: str, cases: str) -> tup
             args += ["--bind", p, p]
     # the identity directories, and the directories their links lead to, which no form names (8.4)
     args += tree.identity_dir_binds(root, targets=True)
-    for f in IDENTITY:
+    for f in tree.IDENTITY_FILES:
         if os.path.exists(f) and (p := tree.tree_place(root, f)) is not None and os.path.lexists(p):
             t = os.path.realpath(f) if os.path.islink(f) else f
             # a target under a volatile directory comes with that directory's bind
@@ -2425,7 +2424,9 @@ def main() -> int:
         (os.path.join(ex, "tree"), os.path.join(ex, ".exclave", "launcher")),
     ):
         make_maze(r, host, launcher)
-    for f in IDENTITY:  # as oracle_ns: the host's link text in the copy, its target bound
+    for (
+        f
+    ) in tree.IDENTITY_FILES:  # as oracle_ns: the host's link text in the copy, its target bound
         # where the launcher maps each, through the tree's links (tree.tree_place, 8.4)
         p_ = tree.tree_place(root, f)
         if p_ is not None and os.path.islink(f) and os.path.lexists(p_):

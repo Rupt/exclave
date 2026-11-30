@@ -28,7 +28,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 
 # the identity files the launcher answers from the host (8.4)
-IDENTITY = tree.IDENTITY_FILES
 # seconds a run of either world may take; the slowest workload, a compile, takes well under one
 TIMEOUT = 60
 
@@ -163,9 +162,6 @@ WORKLOADS: list[tuple[str, Callable[[str, str], bool] | None]] = [
 ]
 
 
-EXTRA_BINDS: list[str] = []
-
-
 def norm(text: str, work: str) -> str:
     """Spell the work directory as $W."""
     return text.replace(work, "$W")
@@ -232,7 +228,7 @@ def run_bwrap(
     for k, v in spellings.workload_env().items():
         args += ["--setenv", k, v]
     args += tree.identity_dir_binds(root, targets=identity_targets)
-    for f in IDENTITY:
+    for f in tree.IDENTITY_FILES:
         if os.path.exists(f) and (p := tree.tree_place(root, f)) is not None and os.path.lexists(p):
             if os.path.islink(f):
                 # the copy carries the host's link text (8.4) and the target is bound at its own
@@ -243,7 +239,7 @@ def run_bwrap(
             else:
                 args += ["--ro-bind", f, f]
     # no "--": bwrap 0.2 rejects it; the setenv values are the whole environment
-    return run(args + EXTRA_BINDS + list(extra) + ["/bin/sh", "-c", cmd], env={}, timeout=timeout)
+    return run(args + list(extra) + ["/bin/sh", "-c", cmd], env={}, timeout=timeout)
 
 
 def run_launcher(

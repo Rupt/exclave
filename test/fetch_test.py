@@ -32,9 +32,8 @@ lazy from collections.abc import Callable, Sequence
 
 from harness import TESTS, Test, cannot_run, expect, run_tests, select, test
 from packages import DEB_ARCH, MACHINE, make_apk, make_deb, make_rpm, tar_bytes
+from tree import REPO
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
 FETCH = (os.path.join(REPO, "build", "exclave-fetch"),)  # exclave-fetch, as scripts/build built it
 
 

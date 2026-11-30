@@ -12,6 +12,7 @@ lazy import ctypes
 
 import kernel
 import kernel_answers
+import machines
 import tree
 from harness import expect, read_bytes, read_text, run, skip, test
 from suite import VOLATILE, Ctx, check, copy_exclave, exerciser_wrong, hello_source, inside, wrapper
@@ -910,7 +911,7 @@ def openat2_xdev(ctx: Ctx) -> str | None:
         bad = []
         for label, dfd, path, flags, resolve in cases:
             how = (ctypes.c_ulonglong * 3)(flags, 0, resolve)
-            r = libc.syscall(437, dfd, path.encode(), how, 24)
+            r = libc.syscall(machines.nr("openat2"), dfd, path.encode(), how, 24)
             native = "ret=0 errno=0" if r >= 0 else f"ret=-1 errno={ctypes.get_errno()}"
             if r >= 0:
                 os.close(r)

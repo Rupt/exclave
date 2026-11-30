@@ -69,7 +69,7 @@ if TYPE_CHECKING:
     from suite import Ctx
 
 # the groups whose tests are the command's logic, which no kernel changes: --kernel leaves them out
-COMMAND = ("regress_tool", "regress_check")
+COMMAND = (regress_tool.__name__, regress_check.__name__)
 # the groups of DESIGN.md 17 item 4; importing one registers its tests, in this order
 GROUPS = (
     regress_threads,

@@ -40,9 +40,7 @@ import time
 
 import oracle_ns
 import tree
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
+from tree import REPO
 
 LEAK_C = r"""#include <stdio.h>
 #include <stdlib.h>

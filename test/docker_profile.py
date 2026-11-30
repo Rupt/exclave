@@ -32,9 +32,8 @@ REPO = os.path.dirname(HERE)
 
 # seccomp's architecture word and Docker's names for this machine, whose profile entries name arches
 MACHINE = machines.NAME
-AUDIT_ARCH = machines.HERE.audit
 ARCH_NAMES = (machines.HERE.deb, MACHINE)
-RET_ALLOW, RET_ERRNO, RET_KILL, RET_LOG = 0x7FFF0000, 0x00050000, 0x80000000, 0x7FFC0000
+RET_ALLOW, RET_ERRNO, RET_KILL = 0x7FFF0000, 0x00050000, 0x80000000
 # the capabilities a default Docker container holds
 DEFAULT_CAPS = {
     "CAP_CHOWN",
@@ -112,7 +111,7 @@ def build(
     default_errno = int(profile.get("defaultErrnoRet", 1))
     b = BPF()
     b.emit(BPF.LD_ABS, 0, 0, 4)  # arch
-    b.emit(BPF.JEQ_K, 1, 0, AUDIT_ARCH)
+    b.emit(BPF.JEQ_K, 1, 0, machines.HERE.audit)
     b.emit(BPF.RET_K, 0, 0, RET_KILL)
     b.emit(BPF.LD_ABS, 0, 0, 0)  # nr
     rules: list[tuple[int, list[dict[str, Any]], int]] = []

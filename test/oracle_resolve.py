@@ -24,15 +24,13 @@ import subprocess
 import sys
 
 import kernel
+import machines
 import tree
 from harness import cannot_run, run
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 
-SYS_openat2 = 437
-# this machine's bits: aarch64's O_NOFOLLOW is not x86-64's
-O_PATH, O_NOFOLLOW = os.O_PATH, os.O_NOFOLLOW
 RESOLVE_IN_ROOT = 0x10
 # seconds the launcher's run of one maze's paths may take, a few hundred times what it takes
 TIMEOUT = 60
@@ -49,17 +47,22 @@ def kernel_resolve(
     rootfd: int, root: str, path: str, *, follow: bool
 ) -> tuple[str, None] | tuple[None, int]:
     """(virtual path, None) or (None, errno) via openat2 RESOLVE_IN_ROOT."""
-    how = OpenHow(O_PATH | (0 if follow else O_NOFOLLOW), 0, RESOLVE_IN_ROOT)
+    # this machine's bits: aarch64's O_NOFOLLOW is not x86-64's
+    how = OpenHow(os.O_PATH | (0 if follow else os.O_NOFOLLOW), 0, RESOLVE_IN_ROOT)
     rel = path.lstrip("/") or "."
     if path.startswith("/") and rel == ".":
         rel = "."
-    fd = libc.syscall(SYS_openat2, rootfd, rel.encode(), ctypes.byref(how), ctypes.sizeof(how))
+    fd = libc.syscall(
+        machines.nr("openat2"), rootfd, rel.encode(), ctypes.byref(how), ctypes.sizeof(how)
+    )
     # EAGAIN under RESOLVE_IN_ROOT means "retry": the kernel saw what it
     # took for a concurrent rename or mount (openat2(2)); RHEL 8's 4.18 says so for ..
     for _ in range(20):
         if fd >= 0 or ctypes.get_errno() != errno.EAGAIN:
             break
-        fd = libc.syscall(SYS_openat2, rootfd, rel.encode(), ctypes.byref(how), ctypes.sizeof(how))
+        fd = libc.syscall(
+            machines.nr("openat2"), rootfd, rel.encode(), ctypes.byref(how), ctypes.sizeof(how)
+        )
     if fd < 0:
         return None, ctypes.get_errno()
     real = os.readlink(f"/proc/self/fd/{fd}")

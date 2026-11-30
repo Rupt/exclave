@@ -27,9 +27,6 @@ import sys
 import oracle_ns
 import tree
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
-
 
 def main() -> int:
     ap = argparse.ArgumentParser(

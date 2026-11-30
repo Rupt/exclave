@@ -26,12 +26,7 @@ import subprocess
 import sys
 
 import tree
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
-TOOL = tree.TOOL
-UNPACK = tree.UNPACK
-
+from tree import REPO
 
 HELLO = (
     "#include <stdio.h>\n#include <stdlib.h>\n"
@@ -66,11 +61,11 @@ def main() -> int:
     os.makedirs(work)
     ex, sysroot_ex = os.path.join(work, "gcc.exclave"), os.path.join(work, "sysroot.exclave")
     tree.fresh_exclave(args.exclave, ex)  # a copy of its own, relinked with the build (17)
-    rc, out, err = run([*TOOL, "unwrap", ex])
+    rc, out, err = run([*tree.TOOL, "unwrap", ex])
     if rc:
         sys.exit("unwrap: " + out + err)
     rpms = sorted(glob.glob(os.path.join(args.rpms, "*.rpm")))
-    rc, out, err = run([*UNPACK, sysroot_ex, *rpms])
+    rc, out, err = run([*tree.UNPACK, sysroot_ex, *rpms])
     if rc:
         sys.exit("unpack: " + out + err)
     dst = os.path.join(ex, "tree", args.prefix.lstrip("/"))
@@ -79,7 +74,7 @@ def main() -> int:
     )
     with open(os.path.join(ex, ".exclave", "manifest"), "wb") as f:
         f.write(f'exclave 1\n\ndata "{args.prefix}"\n'.encode())
-    rc, out, err = run([*TOOL, "wrap", ex])
+    rc, out, err = run([*tree.TOOL, "wrap", ex])
     if rc:
         sys.exit("wrap: " + out + err)
     print([line for line in out.splitlines() if line.startswith("static check")][-1])

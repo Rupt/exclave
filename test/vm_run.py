@@ -13,9 +13,7 @@ import os
 import sys
 
 import matrix
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
+from tree import REPO
 
 
 def main() -> int:

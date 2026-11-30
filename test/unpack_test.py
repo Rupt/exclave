@@ -29,17 +29,15 @@ lazy from collections.abc import Sequence
 import tree
 from harness import TESTS, expect, read_bytes, read_text, run, run_tests, select, test
 from packages import MACHINE, MTIME, Member, compress, cpio, make_apk, make_deb, make_rpm, tar_bytes
+from tree import REPO
 
 if TYPE_CHECKING:
     from harness import Test
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
 UNPACK = tree.UNPACK
 TOOL = tree.TOOL
 FORMATS = ("deb", "apk", "rpm")
 # the host's volatile directories (8.1), as unpack strips them
-VOLATILE = tree.VOLATILE
 
 
 @dataclasses.dataclass(frozen=True)
@@ -132,7 +130,7 @@ def landing(root: str, host_path: str) -> str | None:
 
     The volatile step (8.1) leaves nothing there to read, as when the work directory is under /tmp.
     """
-    if any(host_path == v or host_path.startswith(v + "/") for v in VOLATILE):
+    if any(host_path == v or host_path.startswith(v + "/") for v in tree.VOLATILE):
         return None
     return os.path.join(root, host_path.lstrip("/"))
 

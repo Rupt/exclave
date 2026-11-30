@@ -41,9 +41,8 @@ import machines
 import tree
 from harness import CANNOT_RUN
 from suite import fixture_of
+from tree import REPO
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
 MACHINE = platform.machine()
 
 

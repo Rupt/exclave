@@ -38,7 +38,7 @@ def _openat2() -> bool:
     """openat2 (5.6), by a call that opens: a filter above this process may refuse it otherwise."""
     libc = ctypes.CDLL(None, use_errno=True)
     how = (ctypes.c_uint64 * 3)(O_PATH, 0, 0)
-    fd = libc.syscall(437, -100, b"/", ctypes.byref(how), ctypes.c_size_t(24))
+    fd = libc.syscall(machines.nr("openat2"), -100, b"/", ctypes.byref(how), ctypes.c_size_t(24))
     if fd >= 0:
         os.close(fd)
     return fd >= 0

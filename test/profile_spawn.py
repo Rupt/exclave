@@ -43,9 +43,8 @@ lazy from collections.abc import Callable
 import bench
 import matrix
 import tree
+from tree import REPO
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
 SIDES = ("native", "launcher")
 # the period of a sample: cycles where the VM has a PMU, else nanoseconds of cpu-clock
 PERIODS = {"cycles": 200003, "cpu-clock": 50000}

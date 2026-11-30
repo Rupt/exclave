@@ -27,9 +27,7 @@ lazy import socket
 
 import tree
 from harness import cannot_run
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
+from tree import REPO
 
 # SSSD's NSS protocol: a 16-byte header of four native words, the whole length, the command, a
 # status (an errno, 0 for success) and a reserved word, then the body

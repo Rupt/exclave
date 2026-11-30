@@ -27,15 +27,11 @@ import sys
 
 import tree
 from harness import FAILED, step
+from tree import REPO
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
-
-
-MACHINE = platform.machine()
 RELEASE = os.path.join(REPO, "scripts", "release")
 # the commands' archive and the directory it holds, as scripts/release names them, with no version
-PKG = f"exclave-{MACHINE}"
+PKG = f"exclave-{platform.machine()}"
 # scripts/release refuses a tree with uncommitted changes; the recipe is tested on the tree as it
 # stands
 ANY_TREE = dict(os.environ, EXCLAVE_RELEASE_UNCOMMITTED="1")

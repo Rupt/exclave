@@ -47,9 +47,8 @@ from typing import Any
 
 import tree
 from harness import FAILED, read_text, step
+from tree import REPO
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
 # a BMP image of one pixel, whose loader is a module in gdk-pixbuf's builds of Ubuntu and Alpine
 BMP = bytes.fromhex(
     "424d3a000000000000003600000028000000010000000100000001001800000000000400000013"

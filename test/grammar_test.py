@@ -23,10 +23,10 @@ import sys
 import tempfile
 lazy from collections.abc import Callable
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(HERE)
+import tree
+from tree import REPO
+
 # the command, whose Go refuses a bad file and never crashes on one; a panic would exit 2
-TOOL = os.path.join(REPO, "build", "exclave")
 
 
 def quote(b: bytes) -> str:
@@ -92,7 +92,7 @@ def format_files(texts: list[bytes], *, check: bool) -> tuple[dict[int, str], li
     with tempfile.TemporaryDirectory(prefix="grammar-") as d:
         paths = write_files(d, texts)
         p_ = subprocess.run(
-            [TOOL, "format", *(["--check"] if check else []), *paths],
+            [*tree.TOOL, "format", *(["--check"] if check else []), *paths],
             capture_output=True,
             check=False,
         )
