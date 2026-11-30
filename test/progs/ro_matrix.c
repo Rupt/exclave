@@ -220,7 +220,11 @@ int main(int argc, char **argv)
         const char *w = argv[2] ? argv[2] : "/usr/bin/x86_64-linux-gnu-gcc-13";
         char p[4096];
         const char *b = strrchr(w, '/');
+#pragma GCC diagnostic push
+/* a wrapper's path, which a tree keeps under PATH_MAX */
+#pragma GCC diagnostic ignored "-Wformat-truncation"
         snprintf(p, sizeof p, "%.*s/.real%s", (int)(b - w), w, b);
+#pragma GCC diagnostic pop
         struct stat a, c;
         int f = open(w, O_RDONLY);
         unsigned char h[4] = {0};

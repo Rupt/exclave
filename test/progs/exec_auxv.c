@@ -24,13 +24,19 @@
 #define PR_SET_MM_MAP_SIZE 15
 #endif
 
-extern char **environ;
 #ifdef __GLIBC__
 extern void *__libc_stack_end;
 #endif
 extern const Elf64_Ehdr __ehdr_start;
 extern void _start(void);
 int main(int argc, char **argv);
+
+/* an auxv entry that is an address */
+static void *aux_pointer(unsigned long type)
+{
+    unsigned long v = getauxval(type);
+    return (void *)v;
+}
 
 static const char *yes_no(int b) { return b ? "yes" : "no"; }
 
@@ -131,23 +137,23 @@ static void report(const char *L, int argc, char **argv)
            yes_no(getauxval(AT_UID) == getuid() && getauxval(AT_EUID) == geteuid() && getauxval(AT_GID) == getgid() &&
                   getauxval(AT_EGID) == getegid()));
     printf("%s AT_SECURE: %lu\n", L, getauxval(AT_SECURE));
-    printf("%s AT_PLATFORM: %s\n", L, (const char *)getauxval(AT_PLATFORM));
+    printf("%s AT_PLATFORM: %s\n", L, (const char *)aux_pointer(AT_PLATFORM));
     printf("%s AT_HWCAP nonzero: %s\n", L, yes_no(getauxval(AT_HWCAP) != 0));
     printf("%s AT_HWCAP2: %lu\n", L, getauxval(AT_HWCAP2));
     printf("%s AT_CLKTCK: %lu\n", L, getauxval(AT_CLKTCK));
     printf("%s AT_MINSIGSTKSZ: %lu\n", L, getauxval(AT_MINSIGSTKSZ));
     printf("%s AT_RSEQ_FEATURE_SIZE: %lu\n", L, getauxval(27));
     printf("%s AT_RSEQ_ALIGN: %lu\n", L, getauxval(28));
-    const unsigned char *v = (const unsigned char *)getauxval(AT_SYSINFO_EHDR);
+    const unsigned char *v = (const unsigned char *)aux_pointer(AT_SYSINFO_EHDR);
     printf("%s AT_SYSINFO_EHDR: %s\n", L, v && !memcmp(v, ELFMAG, SELFMAG) ? "an ELF" : "none");
     printf("%s AT_SYSINFO_EHDR maps: %s\n", L, mapping_of((uintptr_t)v));
     errno = 0;
     (void)getauxval(AT_EXECFD);
     printf("%s AT_EXECFD: %s\n", L, errno == ENOENT ? "absent" : "present");
-    const char *fn = (const char *)getauxval(AT_EXECFN);
+    const char *fn = (const char *)aux_pointer(AT_EXECFN);
     const char *b = fn ? strrchr(fn, '/') : 0;
     printf("%s AT_EXECFN last component: %s\n", L, fn ? (b ? b + 1 : fn) : "none");
-    const unsigned char *rnd = (const unsigned char *)getauxval(AT_RANDOM);
+    const unsigned char *rnd = (const unsigned char *)aux_pointer(AT_RANDOM);
     char hex[40] = "";
     for (int i = 0; rnd && i < 16; i++) snprintf(hex + 2 * i, 3, "%02x", rnd[i]);
     const char *parent = getenv("EXEC_AUXV_PARENT_RANDOM");
@@ -171,7 +177,7 @@ static void report(const char *L, int argc, char **argv)
     printf("%s AT_EXECFN after envp's last: %s\n", L,
            yes_no(nenv == 0 || fn == envp[nenv - 1] + strlen(envp[nenv - 1]) + 1));
     printf("%s AT_EXECFN ends 8 below the stack top: %s\n", L, yes_no(top == shi - 8));
-    const char *plat = (const char *)getauxval(AT_PLATFORM);
+    const char *plat = (const char *)aux_pointer(AT_PLATFORM);
     printf("%s AT_PLATFORM below argv[0]: %s\n", L, yes_no((uintptr_t)plat < a0 && (uintptr_t)plat > (uintptr_t)auxv));
     printf("%s AT_RANDOM below AT_PLATFORM: %s\n", L,
            yes_no((uintptr_t)rnd < (uintptr_t)plat && (uintptr_t)rnd > (uintptr_t)auxv));

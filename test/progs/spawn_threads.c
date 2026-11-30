@@ -19,7 +19,6 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-extern char **environ;
 static volatile int stop, fails;
 static char exe[4096];
 /* the first wrong answers, named: the call, its result and errno or text */

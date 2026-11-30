@@ -20,7 +20,6 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-extern char **environ;
 static const char *hd;
 static size_t page; /* the kernel's page: the images put a segment a page apart as it counts one */
 

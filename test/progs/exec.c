@@ -16,7 +16,6 @@
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <unistd.h>
-extern char **environ;
 
 int main(int argc, char **argv)
 {

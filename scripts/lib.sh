@@ -269,7 +269,7 @@ launcher_cc() {
 # host_cc ARGS...: the unit tests' compiler, for the host on its libc, whose
 # string.h declares again what sys.h declares.
 host_cc() {
-    c_compile "${CC:-gcc}" -O1 -g -Wno-redundant-decls -fno-builtin -fno-tree-loop-distribute-patterns "$@"
+    c_compile "${CC:-gcc}" -O1 -g -fno-builtin -fno-tree-loop-distribute-patterns "$@"
 }
 
 # unit_tests: the launcher's unit tests, one a line: the test's name, then the launcher's sources it is built with.

@@ -31,7 +31,6 @@
 #define CLOSE_RANGE_CLOEXEC 4
 #endif
 
-extern char **environ;
 static char self[PATH_MAX];
 static const char *marker = "/usr/share/exclave-test-marker";
 

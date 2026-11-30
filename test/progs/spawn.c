@@ -8,7 +8,6 @@
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
-extern char **environ;
 static int fails;
 /* a field of /proc/self/status in kB: VmSize counts every mapping, touched or not, so a mapping left behind per spawn
  * shows whole */

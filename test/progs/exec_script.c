@@ -20,7 +20,6 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-extern char **environ;
 static char *hd, *self;
 
 static const char *en(int e)

@@ -6,7 +6,11 @@ int main(int argc, char **argv)
 {
     (void)argv;
     int k = argc + 6;
+#pragma GCC diagnostic push
+/* the trampoline a nested function needs is what this test is about */
+#pragma GCC diagnostic ignored "-Wtrampolines"
     int add(int x) { return x + k; }
+#pragma GCC diagnostic pop
     printf("result %d\n", apply(add, 5));
     return 0;
 }

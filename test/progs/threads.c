@@ -28,7 +28,11 @@ static void *fp(void *a)
     double want = 0;
     for (int i = 1; i <= 1000; i++) want += sqrt((double)i * (double)n);
     tl += (int)n;
+#pragma GCC diagnostic push
+/* the same sums in the same order: equal exactly, or a thread saw another's state */
+#pragma GCC diagnostic ignored "-Wfloat-equal"
     return (s == want && tl == 5 + (int)n) ? 0 : (void *)2;
+#pragma GCC diagnostic pop
 }
 /* the tree's directories and regular files for the stat threads, the suite's two first */
 static char dirs[64][512] = {"/usr/share"}, files[64][512] = {"/usr/share/exclave-test-marker"};
@@ -97,7 +101,11 @@ int main(void)
     }
     void *h = dlopen("libm.so.6", RTLD_NOW);
     double (*f)(double) = h ? (double (*)(double))dlsym(h, "sqrt") : 0;
+#pragma GCC diagnostic push
+/* the square root of 4.0 is exactly 2.0 */
+#pragma GCC diagnostic ignored "-Wfloat-equal"
     if (!f || f(4.0) != 2.0) {
+#pragma GCC diagnostic pop
         fails++;
         printf("FAIL dlopen libm: %s\n", h ? "sqrt" : dlerror());
     }

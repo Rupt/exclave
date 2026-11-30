@@ -24,7 +24,6 @@
 #include <time.h>
 #include <unistd.h>
 
-extern char **environ;
 static const char *yes_no(int b) { return b ? "yes" : "no"; }
 
 static void on_term(int s) { (void)s; }

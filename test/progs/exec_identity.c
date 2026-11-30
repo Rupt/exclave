@@ -19,7 +19,12 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-extern char **environ;
+/* an auxv entry that is an address */
+static void *aux_pointer(unsigned long type)
+{
+    unsigned long v = getauxval(type);
+    return (void *)v;
+}
 
 static const char *en(int e)
 {
@@ -136,8 +141,8 @@ int main(int argc, char **argv)
             close(fd);
         }
         c[strcspn(c, "\n")] = 0;
-        printf("%s comm: %s\n%s execfn: %s\n%s argv0: %s\n", argv[3], c, argv[3], (char *)getauxval(AT_EXECFN), argv[3],
-               argv[0]);
+        printf("%s comm: %s\n%s execfn: %s\n%s argv0: %s\n", argv[3], c, argv[3], (char *)aux_pointer(AT_EXECFN),
+               argv[3], argv[0]);
         return 0;
     }
     if (argc < 2) {

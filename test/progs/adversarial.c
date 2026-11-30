@@ -39,7 +39,6 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-extern char **environ;
 #define HI (1UL << 32) /* a bit the kernel never sees in an int argument */
 #ifndef AT_MINSIGSTKSZ
 #define AT_MINSIGSTKSZ 51 /* the kernel's signal frame, for a C library whose headers predate it */
@@ -454,7 +453,11 @@ int main(int argc, char **argv)
 
     /* 8. interpreters: a loop, a chain, an empty line, a missing one; an empty file; a loader that is a directory */
     snprintf(p, sizeof p, "%s/loop.sh", sd);
+#pragma GCC diagnostic push
+/* a cut is checked: a path too long for a #! line */
+#pragma GCC diagnostic ignored "-Wformat-truncation"
     if (snprintf(q, sizeof q, "#!%s\n", p) >= (int)sizeof q) {
+#pragma GCC diagnostic pop
         fprintf(stderr, "%s: too long for a #! line\n", p);
         return 2;
     }

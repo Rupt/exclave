@@ -71,7 +71,11 @@ int main(int argc, char **argv)
     snprintf(p2, sizeof p2, "%s.moved", p);
     snprintf(a, sizeof a, "%s/a", p);
     char x[4096 + 32];
+#pragma GCC diagnostic push
+/* a path near PATH_MAX is the test's own */
+#pragma GCC diagnostic ignored "-Wformat-truncation"
     snprintf(x, sizeof x, "%s/x", a);
+#pragma GCC diagnostic pop
     int fd;
     if (mkdir(p, 0755) || mkdir(a, 0755) || (fd = open(x, O_WRONLY | O_CREAT, 0644)) < 0) {
         printf("FAIL setup: %s\n", strerror(errno));

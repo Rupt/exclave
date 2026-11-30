@@ -57,7 +57,11 @@ int main(int argc, char **argv)
     snprintf(a, sizeof a, "%s/race-%d", argv[1], (int)getpid());
     snprintf(a2, sizeof a2, "%s/race-%d.moved", argv[1], (int)getpid());
     snprintf(b, sizeof b, "%s/b", a);
+#pragma GCC diagnostic push
+/* a path near PATH_MAX is the test's own */
+#pragma GCC diagnostic ignored "-Wformat-truncation"
     snprintf(x, sizeof x, "%s/x", b);
+#pragma GCC diagnostic pop
     if (mkdir(a, 0755) || mkdir(b, 0755)) {
         printf("FAIL mkdir: %s\n", strerror(errno));
         return 1;

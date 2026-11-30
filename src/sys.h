@@ -768,12 +768,16 @@ static inline int xmemcmp(const void *a, const void *b, size_t n)
     return 0;
 }
 
-/* gcc may emit calls to these even in freestanding mode */
+/* gcc may emit calls to these even in freestanding mode; a unit test built for the host includes libc's string.h
+ * beside this, which declares them too */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wredundant-decls"
 void *memcpy(void *d, const void *s, size_t n);
 void *memset(void *d, int c, size_t n);
 void *memmove(void *d, const void *s, size_t n);
 int memcmp(const void *a, const void *b, size_t n);
 size_t strlen(const char *s);
+#pragma GCC diagnostic pop
 
 /* ---------- output helpers ---------- */
 static inline void outs(int fd, const char *s)

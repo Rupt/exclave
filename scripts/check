@@ -160,12 +160,10 @@ if $c; then
     for f in test/*_test.c test/sanitize.c test/fuzz.c test/*_fuzz.c $(unit_tests | cut -d' ' -f2- | tr ' ' '\n' | sort -u); do
         compiled "$f" host_cc -DHOST_TEST
     done
-    # the test programs too, but for string literals in an exec's argv, its natural spelling, and for what an exerciser
-    # does on purpose: compares a float it set, prints into a buffer it means to cut, makes a trampoline and casts
-    # getauxval's answer to a pointer
+    # the test programs too, but for string literals in an exec's argv, its natural spelling; what one does on purpose
+    # beyond that is excepted at the site
     for f in test/progs/*.c; do
-        run recorded "$f" quiet host_cc -pthread -Wno-discarded-qualifiers -Wno-float-equal -Wno-format-truncation \
-            -Wno-trampolines -Wno-bad-function-cast "$f" -Werror -c -o /dev/null
+        run recorded "$f" quiet host_cc -pthread -Wno-discarded-qualifiers "$f" -Werror -c -o /dev/null
     done
     for target in x86_64 aarch64; do
         for f in src/*.c; do

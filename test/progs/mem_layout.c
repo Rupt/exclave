@@ -23,8 +23,14 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-extern char **environ;
 extern char end[];
+/* an auxv entry that is an address */
+static void *aux_pointer(unsigned long type)
+{
+    unsigned long v = getauxval(type);
+    return (void *)v;
+}
+
 static char self[4096];
 
 static const char *yn(int b) { return b ? "yes" : "no"; }
@@ -53,7 +59,7 @@ static int maps_find(uintptr_t a, const char *name, uintptr_t *lo, uintptr_t *hi
 /* the image's lowest and highest mapped address, from its program headers */
 static void image_span(uintptr_t *lo, uintptr_t *hi)
 {
-    const ElfW(Phdr) *ph = (const ElfW(Phdr) *)getauxval(AT_PHDR);
+    const ElfW(Phdr) *ph = (const ElfW(Phdr) *)aux_pointer(AT_PHDR);
     size_t n = getauxval(AT_PHNUM);
     uintptr_t bias = 0;
     for (size_t i = 0; i < n; i++)
@@ -142,7 +148,7 @@ static void report(const char *label)
         printf("%s [heap] holds it: %s\n", label, yn(heap));
         printf("%s [heap] starts at the first break: %s\n", label, yn(hlo == brk0));
     }
-    const char *at_base = (const char *)getauxval(AT_BASE);
+    const char *at_base = (const char *)aux_pointer(AT_BASE);
     int has_loader = at_base != 0;
     if (has_loader) maps_find((uintptr_t)at_base, 0, &llo, &lhi);
     printf("%s image below loader: %s\n", label, has_loader ? yn(ilo < llo) : "static");
@@ -164,12 +170,12 @@ static void exe_file(const char *label)
         return;
     }
     int ok = pread(fd, &eh, sizeof eh, 0) == sizeof eh;
-    const ElfW(Ehdr) *me = (const ElfW(Ehdr) *)((uintptr_t)getauxval(AT_PHDR) - sizeof(ElfW(Ehdr)));
+    const ElfW(Ehdr) *me = (const ElfW(Ehdr) *)((const char *)aux_pointer(AT_PHDR) - sizeof(ElfW(Ehdr)));
     /* a PIE's header is mapped at its base; compare what does not move */
     printf("%s /proc/self/exe header is ours: %s\n", label,
            yn(ok && eh.e_phnum == getauxval(AT_PHNUM) && eh.e_type == me->e_type && eh.e_phoff == sizeof eh));
     close(fd);
-    const char *fn = (const char *)getauxval(AT_EXECFN);
+    const char *fn = (const char *)aux_pointer(AT_EXECFN);
     fd = open(fn, O_RDONLY);
     printf("%s AT_EXECFN opens: %s\n", label, fd < 0 ? strerror(errno) : "ok");
     if (fd >= 0) close(fd);
@@ -220,7 +226,7 @@ static void kernel_auxv(const char *label)
 static uintptr_t et_dyn_base(void)
 {
     uintptr_t slo, shi, base;
-    const ElfW(Ehdr) *eh = (const ElfW(Ehdr) *)((uintptr_t)getauxval(AT_PHDR) - sizeof(ElfW(Ehdr)));
+    const ElfW(Ehdr) *eh = (const ElfW(Ehdr) *)((const char *)aux_pointer(AT_PHDR) - sizeof(ElfW(Ehdr)));
     if (eh->e_type == ET_EXEC) {
         image_span(&slo, &shi);
         return slo & ~((uintptr_t)sysconf(_SC_PAGESIZE) - 1);
@@ -231,7 +237,7 @@ static uintptr_t et_dyn_base(void)
 #else
     base = 2 * (1UL << (64 - __builtin_clzl(shi - 1))) / 3;
 #endif
-    const ElfW(Phdr) *ph = (const ElfW(Phdr) *)getauxval(AT_PHDR);
+    const ElfW(Phdr) *ph = (const ElfW(Phdr) *)aux_pointer(AT_PHDR);
     uintptr_t align = (uintptr_t)sysconf(_SC_PAGESIZE);
     for (size_t i = 0; i < getauxval(AT_PHNUM); i++)
         if (ph[i].p_type == PT_LOAD && ph[i].p_align > align && !(ph[i].p_align & (ph[i].p_align - 1)))
@@ -253,7 +259,7 @@ static void child(const char *label)
         printf("norand image at the kernel's base: %s\n", yn(ilo == et_dyn_base()));
         printf("norand brk above image end: %s\n", yn(b >= ihi));
         printf("norand brk within 1 MB above image end: %s\n", yn(b >= ihi && b - ihi <= (1UL << 20)));
-        const char *at_base = (const char *)getauxval(AT_BASE);
+        const char *at_base = (const char *)aux_pointer(AT_BASE);
         if (at_base) maps_find((uintptr_t)at_base, 0, &llo, &lhi);
         printf("norand image below loader: %s\n", at_base ? yn(ilo < llo) : "static");
     } else if (strcmp(label, "aslr") == 0) {

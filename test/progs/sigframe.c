@@ -187,7 +187,11 @@ static const char *mapping(unsigned long a, char *out, size_t len)
             char *p = e ? e : l + strlen(l);
             char *s = p;
             while (s > l && s[-1] != ' ' && s[-1] != '/') s--;
+#pragma GCC diagnostic push
+/* a mapping's name for the report, which a cut leaves readable */
+#pragma GCC diagnostic ignored "-Wformat-truncation"
             snprintf(out, len, "%.*s", (int)(p - s), s);
+#pragma GCC diagnostic pop
             if (!*out) snprintf(out, len, "an anonymous mapping");
             return out;
         }
