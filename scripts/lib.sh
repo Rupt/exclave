@@ -233,7 +233,7 @@ c_compile() {
         -Wjump-misses-init -Wvla -Wimplicit-fallthrough -Wunused-macros -Wswitch-default -Wswitch-enum -Wpointer-arith \
         -Wshift-overflow=2 -Warray-bounds=2 -Wstringop-overflow=4 -Wformat-overflow=2 -Wformat-truncation=2 \
         -Wtrampolines -Wdouble-promotion -Wfloat-equal -Wcast-function-type -Wunused-const-variable=2 -Wmissing-noreturn \
-        -Wbad-function-cast "$@"
+        -Wbad-function-cast -Wformat-signedness -Warith-conversion "$@"
 }
 
 # launcher_cc ARCH ARGS...: the launcher's compiler for ARCH, freestanding:

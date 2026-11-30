@@ -316,7 +316,7 @@ static void show(struct arg *a, long ret)
         }
     } else if (!strcmp(a->bkind, "statx") && ret == 0) {
         unsigned char *x = (unsigned char *)a->buf;
-        unsigned mode = x[28] | (x[29] << 8);
+        unsigned mode = x[28] | ((unsigned)x[29] << 8);
         long long size;
         memcpy(&size, x + 40, 8);
         printf(" data=mode=%o", mode);

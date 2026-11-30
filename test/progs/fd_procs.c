@@ -454,7 +454,7 @@ static void closed_std(void)
         }
         int s;
         waitpid(p, &s, 0);
-        if (!WIFEXITED(s) || WEXITSTATUS(s)) dprintf(1, "%s: status %#x\n", t[i].label, s);
+        if (!WIFEXITED(s) || WEXITSTATUS(s)) dprintf(1, "%s: status %#x\n", t[i].label, (unsigned)s);
     }
 }
 
