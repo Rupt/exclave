@@ -512,7 +512,7 @@ func fetchDebs(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := repo.loadIndex(); err != nil {
+	if err = repo.loadIndex(); err != nil {
 		return err
 	}
 	chosen, err := splitChoices(choose)

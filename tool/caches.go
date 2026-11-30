@@ -691,7 +691,7 @@ func copyDir(src, dst string) {
 	if err != nil {
 		failErrno(src, err)
 	}
-	if err := os.Mkdir(dst, os.FileMode(st.Mode&0o777)); err != nil {
+	if err = os.Mkdir(dst, os.FileMode(st.Mode&0o777)); err != nil {
 		failErrno(dst, err)
 	}
 	names, err := dirNames(src)

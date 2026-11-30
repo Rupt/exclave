@@ -134,7 +134,7 @@ func unpack(out string, paths []string, log logger) error {
 			log(line)
 		}
 		caches = caches || generated
-		if err := stripVolatile(rootPath); err != nil {
+		if err = stripVolatile(rootPath); err != nil {
 			return err
 		}
 		// after synthesis, so that a file dependency is asked of the finished tree

@@ -166,7 +166,7 @@ func TestElfRead(t *testing.T) {
 		{"strtab", makeELF(elfOpts{strtabAt: new(uint64(1 << 20)), needed: []string{"libfoo.so.1"}}), elfBad,
 			"address not in a loaded segment"},
 	} {
-		_, rc, why := read(c.name, c.data)
+		_, rc, why = read(c.name, c.data)
 		if rc != c.rc || why != c.why {
 			t.Errorf("%s: %d %q", c.name, rc, why)
 		}

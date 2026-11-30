@@ -275,11 +275,11 @@ func (c *cache) getVerified(u, path string, verify func(string) error) error {
 	defer os.Remove(tmp.Name()) // gone once renamed
 	log("fetch " + u)
 	err = c.fetchInto(u, tmp, func() error {
-		if err := tmp.Truncate(0); err != nil {
-			return err
+		if terr := tmp.Truncate(0); terr != nil {
+			return terr
 		}
-		_, err := tmp.Seek(0, io.SeekStart)
-		return err
+		_, serr := tmp.Seek(0, io.SeekStart)
+		return serr
 	})
 	if cerr := tmp.Close(); err == nil {
 		err = cerr

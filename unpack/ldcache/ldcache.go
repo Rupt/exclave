@@ -803,7 +803,7 @@ func (l *Ldconfig) searchDir(e dir) error {
 		}
 		isLink := kind == unix.S_IFLNK
 		if isLink {
-			if _, ok := r.Stat(full, true); !ok {
+			if _, ok = r.Stat(full, true); !ok {
 				if strings.Contains(name, ".so.") { // a stale symlink, which ldconfig removes
 					if err := r.Remove(full); err != nil {
 						return err

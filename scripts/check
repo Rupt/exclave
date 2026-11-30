@@ -185,9 +185,9 @@ if $c; then
 fi
 
 # The Go, the command's packages (go.mod; copies under build/ are left out): gofmt's layout
-# simplified, go fix's modernisations, then go vet, staticcheck with every check and deadcode, the last two the
-# versions go.mod's tool directives pin, run through the pinned toolchain. Each runs one after
-# the other. A line over 120 columns, a tab counted as four, is held to the C's rule. The
+# simplified, go fix's modernisations, then go vet, staticcheck with every check, deadcode and x/tools'
+# nilness and shadow analysers, the last four the versions go.mod's tool directives pin, run through the
+# pinned toolchain. Each runs one after the other. A line over 120 columns, a tab counted as four, is held to the C's rule. The
 # command embeds the launcher scripts/build copies to tool/, so the Go is checked after a build.
 gopkgs=$GO_PKGS
 GOFMT=$GO_HOME/go/bin/gofmt
@@ -216,6 +216,10 @@ elif [ -e "tool/launcher-$(uname -m)" ]; then
     run quiet "$GO" tool staticcheck -checks all $gopkgs
     # shellcheck disable=SC2086  # the packages, one word each
     run quiet "$GO" tool deadcode -test $gopkgs
+    # shellcheck disable=SC2086  # the packages, one word each
+    run quiet "$GO" tool nilness $gopkgs
+    # shellcheck disable=SC2086  # the packages, one word each
+    run quiet "$GO" tool shadow $gopkgs
     if awk '{ gsub(/\t/, "    ") } length > 120 { print FILENAME ":" FNR ": over 120 columns"; bad = 1 } END { exit bad }' \
         tool/*.go tool/*/*.go fetch/*.go unpack/*.go unpack/*/*.go; then :; else status=1; fi
 else

@@ -25,5 +25,7 @@ require (
 
 tool (
 	golang.org/x/tools/cmd/deadcode
+	golang.org/x/tools/go/analysis/passes/nilness/cmd/nilness
+	golang.org/x/tools/go/analysis/passes/shadow/cmd/shadow
 	honnef.co/go/tools/cmd/staticcheck
 )

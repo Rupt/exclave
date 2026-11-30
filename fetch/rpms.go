@@ -278,7 +278,7 @@ func (r *rpmRepo) loadIndex() error {
 				continue
 			}
 			var p xmlPackage
-			if err := dec.DecodeElement(&p, &se); err != nil {
+			if err = dec.DecodeElement(&p, &se); err != nil {
 				return fmt.Errorf("%s: primary.xml: %s", u, err)
 			}
 			if p.Name == "" || p.Arch == "" {
@@ -593,7 +593,7 @@ func fetchRpms(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := repo.loadIndex(); err != nil {
+	if err = repo.loadIndex(); err != nil {
 		return err
 	}
 	chosen, err := splitChoices(choose)

@@ -688,7 +688,7 @@ func shortcutProblems(ex string) []string {
 	if err != nil {
 		failErrno(ex, err)
 	}
-	if abs, err := filepath.Abs(ex); err == nil {
+	if abs, aerr := filepath.Abs(ex); aerr == nil {
 		ex = abs
 	}
 	treeAt, err := filepath.EvalSymlinks(pathJoin(ex, format.TreeDir))

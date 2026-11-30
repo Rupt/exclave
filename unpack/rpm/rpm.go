@@ -246,7 +246,7 @@ func ReadSectionsFrom(f io.Reader, p string) (*Sections, error) {
 	}
 	// the signature header, then padding to 8 bytes
 	if pad := (8 - r.Pos%8) % 8; pad > 0 {
-		if _, err := io.CopyN(io.Discard, r, pad); err != nil {
+		if _, err = io.CopyN(io.Discard, r, pad); err != nil {
 			return nil, reader.Errorf("%s: corrupt header: cut short", p)
 		}
 	}
@@ -336,7 +336,7 @@ func openPayload(p string) (*payload, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := f.Seek(at, io.SeekStart); err != nil {
+	if _, err = f.Seek(at, io.SeekStart); err != nil {
 		f.Close()
 		return nil, err
 	}
@@ -439,8 +439,8 @@ func (p *payload) Next() (*reader.Member, error) {
 		var fields [13]int64
 		for k := range fields {
 			// eight hex digits, unsigned: a sign would read as a size below zero
-			v, err := strconv.ParseUint(string(header[6+8*k:14+8*k]), 16, 32)
-			if err != nil {
+			v, perr := strconv.ParseUint(string(header[6+8*k:14+8*k]), 16, 32)
+			if perr != nil {
 				return nil, reader.Errorf("%s: bad cpio header at %d", p.label, start)
 			}
 			fields[k] = int64(v)
