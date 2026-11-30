@@ -619,7 +619,7 @@ __attribute__((used, noreturn)) static void start_c(unsigned long *sp) /* called
         if (auxv[i * 2] == AT_PAGESZ && auxv[i * 2 + 1] >= 4096 && !(auxv[i * 2 + 1] & (auxv[i * 2 + 1] - 1)))
             C.pagesz = auxv[i * 2 + 1];
 
-    unsigned long m = SIGSYS_BIT;                    /* 7.5.2: SIGSYS must never be blocked */
+    unsigned long m = SIGSYS_BIT;                    /* 7.5.1: SIGSYS must never be blocked */
     sys_rt_sigprocmask(SIG_UNBLOCK, &m, 0, KSIGSET_SIZE);
     if (sys_prlimit(RLIMIT_NOFILE, 0, C.rlim) == 0) borrow();
     /* the start's buffers are one chunk's, each in the role common.h gives it, held until the jump: the pages the
