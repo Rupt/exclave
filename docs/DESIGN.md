@@ -7418,161 +7418,195 @@ the person who wrote the test. The kernel gives the expected answer on
 a read-only bind mount of the same tree, or through `openat2`
 resolving with chroot semantics. Where the kernel cannot be the
 oracle (signals, threads, nesting, the border), a named regression
-states the expected answer and gives the reason. The seven items below
-are the strategy. Source comments cite them as "17.4" and "17.7",
-meaning items 4 and 7. After them, each part opening with its name in
-bold, come what implements each item, the requirements, running it,
-the gate, what lies beyond the gate, the suite and its fixture, the
-probe, the exerciser, the kernel matrix and its emulated rows, the
-hosted runners, the example runs and the rules that hold the suite
-together.
+states the expected answer and gives the reason.
+
+The seven items below are the strategy. Source comments cite them as
+"17.4" and "17.7", meaning items 4 and 7. After them come these parts,
+each opening with its name in bold:
+
+- what implements each item;
+- the requirements, and running it;
+- the gate, and what lies beyond the gate;
+- the suite and its fixture;
+- the probe and the exerciser;
+- the kernel matrix and its emulated rows;
+- the hosted runners;
+- the example runs;
+- the rules that hold the suite together.
 
 1. **Namespaces as the oracle.** Where user namespaces are available
    (on the reference machine and in most of the matrix VMs), a workload
    runs twice: once under `bwrap` with the unwrapped tree bound
-   read-only at `/`, and once under the launcher. Exit status and
-   output are compared. The read-only bind is the oracle for 8.2's error
-   matrix. It runs on every kernel of the matrix that has user
-   namespaces, because the order in which the kernel checks for errors
-   differs between kernels.
+   read-only at `/`, and once under the launcher. The driver compares
+   the exit status and the output. The read-only bind is the oracle for
+   8.2's error matrix. It runs on every kernel of the matrix that has
+   user namespaces, because the order in which the kernel checks for
+   errors differs between kernels.
 2. **The kernel as the oracle for canonicalisation.** `openat2` with
    `RESOLVE_IN_ROOT` resolves a path with chroot semantics. Random trees
    full of symlink mazes, `..` and trailing slashes are resolved both
-   ways, and the results are compared for the subset that stays inside
-   the exclave.
+   ways. The results are compared for the subset that stays inside the
+   exclave.
 3. **Grammar property tests** as stated in 6.2, plus mutated manifests
    for both parsers. The launcher's manifest parser is the one place
    where a malformed byte meets freestanding C on every exec.
 4. **Named regressions.** Most are programs that compute, not just
-   spawn; the rest exercise the tool. Each asserts the kernel's answer
-   or the rule's. They fall into groups, one file each,
-   `test/regress_*.py`:
-   - *signals and threads*: `SA_ONSTACK` handlers that trap, a FIFO
-     `open` interrupted by `SIGINT` or left by `siglongjmp`, the
-     trapped signal syscalls answered in the kernel's order, a timer,
-     a child process and a sibling thread raining signals on loops of
-     trapped calls with every disposition and the restart rules, the
-     alternate stack at each size with `SS_AUTODISARM` and a handler
-     landing on it (13 items 30 and 51), `vfork` and `clone` children
-     trapping on stacks down to 2 KB and a thread on the least stack
-     its libc allows (13 item 30), `pthread_cancel` and `pthread_exit`
-     unwinding through a blocking trap, a deferred `pthread_cancel`
-     of a thread blocked in a trapped open, which musl and glibc judge
-     by the counter in the frame, the frame a handler finds for a
-     signal that lands in a blocking trapped open with and without
-     `SA_RESTART`, outside any trap and in a rain on stats of a long
-     path, a handler that redirects a blocked call, one that redirects
-     at a listing's call, which is then not made, a second signal
-     landing as it returns, one that changes
-     its mask in the frame, one that `siglongjmp`s out and one that
-     unwinds, installs from a `vfork` child and from two threads at
-     once, an install's old action as written and a query's the
-     launcher's, a handler called by another through the stub a query
-     returned, Go forwarding a fault in C code to the handler C installed
-     (`test/progs/go_fwd.go`), an
-     ignored signal across `execve` and `SA_RESETHAND`, an unwind from
-     such a handler that runs the trap site's cleanup handlers and
-     destructors, the regression built from the measurement of that
-     layout (`test/progs/unwind_frame.c`), and a handler that blocks
-     `SIGSYS` in its frame (7.5.7, 13 items 20 and 58); the rare places
-     a signal can land, the entry stub before its record, its tail
-     between the test and the write, the launcher's restorer, a stub
-     before its handler, are reached only by the rain, Go's goroutines beside a collector, 64 threads trapping
-     at once and threads trapping while
-     another spawns, a descriptor-relative path looked up while its
-     directory's parent is renamed, in both forms of the walk (16.6
-     item 5; the walk from the root under a second mount of the
-     tree's filesystem, which failed on the matrix's btrfs row until
-     the failed walk was re-issued as given), the scratch pool under contention
-     (`test/scratch_test.c`), and the cache's growth from its first
-     table and its lock across `fork` (`test/cache_test.c`);
-   - *spawning and exec*: 300 `posix_spawn`s in a row, which must leave
-     the address space as it was (16), the page faults of a process
-     started inside against the same program's natively
-     (`start_page_faults`, 16.6 item 10),
-     `fexecve`, `memfd`
-     and unlinked files, scripts with and without `#!` and with `#!` lines
-     the kernel's buffer cuts, a program, a loader or an interpreter
-     under a data directory, `PATH` search,
-     faulty argument vectors, unusual images, the identity a program
-     exec'd from inside gets, and another process's `exe` link, one
-     running a wrapped script whose relative interpreter the reader
-     cannot resolve among them, a program's memory against the
-     kernel's layout, the image at the kernel's own address without
-     randomization and the break above it, the kernel's record of the
-     image, a start under lowered `RLIMIT_AS` and `RLIMIT_DATA`, and
-     one with the record or the random draw refused by a filter
-     around the launcher (`mem_layout`, `exec_auxv`,
-     `layout_without_the_record`, 7.3, 13 items 59 to 62), gdb attached
-     to a program inside, which reads the launcher and lets the
-     program run on (`gdb_attach`, 13 item 62), a path, a vector and a
-     variable that end where their mapping does, read with
-     `process_vm_readv` and through the pipe (`mem_edge`, 7.5.6), and
-     descriptors and processes
-     around trapped calls, the lowest free number at a soft limit's
-     edge and after `close_range`, other processes' links, `clone`,
-     thread and `posix_spawn` working directories, descriptors passed
-     and taken, and wait statuses (`fd_procs`), and the run's working
-     directory seen alike by programs started after a `chdir`
-     elsewhere, through a shell, the positional entry and a wrapper it
-     execs, none given to a run that started with none, and another
-     exclave's run with its own (`cwd_given_for_the_run`, 8.1 rule 4);
-   - *the launcher and its filter*: a CET-marked program inside with the
-     shadow-stack tunable set, reporting whether glibc enabled one (13
-     item 49), a blocked or sent `SIGSYS`, a start under a policy
-     against memory made executable (`mem_policy`, 7.4.2), launchers of
-     two filter versions refusing to nest and running side by side
-     (13 item 45), a child that asks to be
-     traced and execs, by `vfork` and by `fork` (7.4.5, 13 item 54), a tracer's reading of its
-     tracee's `exe` and gdb's breakpoints inside, given the launcher or the
-     program itself, run after run (7.6), a program installing
-     its own filter, the speculation state, `x28` as a signal landing
-     mid-trap finds it on aarch64 (7.5.3), the vector state across a
-     trapped call and in a handler's frame during one on aarch64 with
-     SVE (7.5.7), and an adversarial program
-     (`adversarial`), which runs the handler's deepest paths on Rust's
-     alternate stack too, and a start that reads what it needs of the
-     tree once (16.4), and the positional entry given a wrapper by every
-     spelling the kernel would exec, relative, absolute and through
-     host links (7.2);
+   spawn. The rest exercise the tool. Each asserts the kernel's answer
+   or the rule's. They fall into groups, in `test/regress_*.py`:
+   - *signals and threads*:
+     - `SA_ONSTACK` handlers that trap;
+     - a FIFO `open` interrupted by `SIGINT` or left by `siglongjmp`;
+     - the trapped signal syscalls answered in the kernel's order;
+     - a timer, a child process and a sibling thread raining signals
+       on loops of trapped calls, with every disposition and the
+       restart rules;
+     - the alternate stack at each size, with `SS_AUTODISARM` and a
+       handler landing on it (13 items 30 and 51);
+     - `vfork` and `clone` children trapping on stacks down to 2 KB,
+       and a thread on the least stack its libc allows (13 item 30);
+     - `pthread_cancel` and `pthread_exit` unwinding through a
+       blocking trap;
+     - a deferred `pthread_cancel` of a thread blocked in a trapped
+       open, which musl and glibc judge by the counter in the frame;
+     - the frame a handler finds for a signal that lands in a blocking
+       trapped open, with and without `SA_RESTART`, outside any trap,
+       and in a rain on stats of a long path (7.5.7, 13 item 58);
+     - a handler that redirects a blocked call, and one that redirects
+       at a listing's call, which is then not made (7.5.7, 13 item 58);
+     - a second signal landing as a handler returns;
+     - a handler that changes its mask in the frame, one that
+       `siglongjmp`s out, and one that unwinds;
+     - installs from a `vfork` child and from two threads at once, an
+       install's old action as written, and a query's the launcher's;
+     - a handler called by another through the stub a query returned;
+     - Go forwarding a fault in C code to the handler C installed
+       (`test/progs/go_fwd.go`);
+     - an ignored signal across `execve` and `SA_RESETHAND`;
+     - an unwind from a handler for a signal that lands during a trap,
+       which runs the trap site's cleanup handlers and destructors,
+       the regression built from the measurement of that layout
+       (`test/progs/unwind_frame.c`);
+     - a handler that blocks `SIGSYS` in its frame (13 item 20);
+     - Go's goroutines beside a collector;
+     - 64 threads trapping at once, and threads trapping while another
+       spawns;
+     - a descriptor-relative path looked up while its directory's
+       parent is renamed, in both forms of the walk (16.6 item 5). The
+       walk from the root, under a second mount of the tree's
+       filesystem, failed on the matrix's btrfs row until the failed
+       walk was re-issued as given;
+     - the scratch pool under contention (`test/scratch_test.c`);
+     - the cache's growth from its first table, and its lock across
+       `fork` (`test/cache_test.c`).
+
+     Only the rain reaches the rare places a signal can land: the
+     entry stub before its record, its tail between the test and the
+     write, the launcher's restorer, and a stub before its handler.
+   - *spawning and exec*:
+     - 300 `posix_spawn`s in a row, which must leave the address space
+       as it was (16);
+     - the page faults of a process started inside, against the same
+       program's natively (`start_page_faults`, 16.6 item 10);
+     - `fexecve`, `memfd` and unlinked files;
+     - scripts with and without `#!`, and with `#!` lines the kernel's
+       buffer cuts;
+     - a program, a loader or an interpreter under a data directory;
+     - `PATH` search, faulty argument vectors and unusual images;
+     - the identity a program exec'd from inside gets;
+     - another process's `exe` link, among them that of a process
+       running a wrapped script whose relative interpreter the reader
+       cannot resolve;
+     - a program's memory against the kernel's layout (`mem_layout`,
+       `exec_auxv`, `layout_without_the_record`, 7.3, 13 items 59 to
+       62): the image at the kernel's own address without
+       randomization, and the break above it; the kernel's record of
+       the image; a start under lowered `RLIMIT_AS` and `RLIMIT_DATA`;
+       and a start with the record or the random draw refused by a
+       filter around the launcher;
+     - gdb attached to a program inside, which reads the launcher and
+       lets the program run on (`gdb_attach`, 13 item 62);
+     - a path, a vector and a variable that end where their mapping
+       does, read with `process_vm_readv` and through the pipe
+       (`mem_edge`, 7.5.6);
+     - descriptors and processes around trapped calls (`fd_procs`):
+       the lowest free number at a soft limit's edge and after
+       `close_range`, other processes' links, `clone`, thread and
+       `posix_spawn` working directories, descriptors passed and
+       taken, and wait statuses;
+     - the run's working directory (`cwd_given_for_the_run`, 8.1 rule
+       4). Programs started after a `chdir` elsewhere see it alike
+       through a shell, the positional entry and a wrapper it execs. A
+       run that started with none is given none, and another
+       exclave's run has its own.
+   - *the launcher and its filter*:
+     - a CET-marked program inside with the shadow-stack tunable set,
+       reporting whether glibc enabled one (13 item 49);
+     - a blocked or sent `SIGSYS`;
+     - a start under a policy against memory made executable
+       (`mem_policy`, 7.4.2);
+     - launchers of two filter versions refusing to nest, and running
+       side by side (13 item 45);
+     - a child that asks to be traced and execs, by `vfork` and by
+       `fork` (7.4.5, 13 item 54);
+     - a tracer's reading of its tracee's `exe`, and gdb's breakpoints
+       inside, given the launcher or the program itself, run after run
+       (7.6);
+     - a program installing its own filter;
+     - the speculation state;
+     - `x28` as a signal landing mid-trap finds it on aarch64 (7.5.3);
+     - the vector state across a trapped call, and in a handler's
+       frame during one, on aarch64 with SVE (7.5.7);
+     - an adversarial program (`adversarial`), which also runs the
+       handler's deepest paths on Rust's alternate stack;
+     - a start that reads what it needs of the tree once (16.4);
+     - the positional entry given a wrapper by every spelling the
+       kernel would exec: relative, absolute and through host links
+       (7.2).
    - *paths and the border*: working directories on either side, host
      symlinks, the read-only matrix of 8.2, the open flags the kernel
-     judges before the walk, unix sockets, `PATH_MAX`,
-     `openat2`'s `resolve` flags, `/proc` magic links, those to objects
-     with no path among them, a link's text read as stored, and the
-     `*xattrat` calls;
+     judges before the walk, unix sockets, `PATH_MAX`, `openat2`'s
+     `resolve` flags, `/proc` magic links, among them those to objects
+     with no path, a link's text read as stored, and the `*xattrat`
+     calls.
    - *programs that matter*: the loader, `dlopen`, locales and gconv,
      Rust and Go, built outputs run inside, a byte-for-byte comparison
-     with a host compile, gdb, and a `noexec` mount;
-   - *ownership, identity files and the log*: ownership read from the
-     tree and failing closed, a top-level directory read when a path
-     first reaches it, by threads and `vfork` children racing to it and
-     with no descriptor to be had (`top_level_read_on_reach`,
-     `top_level_unread_without_descriptor`, 13 item 64), the table's
-     256th entry beside placeholders, `host` and `own` records in the order
-     8.1 decides them, the root and the exclave's own directory as the
-     walk sees them, identity files, the no-follow calls on an
-     identity link against the native run of the same program, an
-     identity link retargeted and replaced by a file under a running
-     shell, SSSD's directory the host's, through a host link to a directory and from a
-     tree without `/var/lib`, and `own` giving it back, the trust
-     directory against the native run, its links followed on the host,
-     `..` out of it into the tree and `RESOLVE_BENEATH` from the root,
-     and in a user namespace a hash link to an authority under
-     `/usr/local`, a link to a directory, a create there, the bundle
-     and Java's keystore the exclave's where the host lacks them, `own`
-     on the directory and on a name in it, and a host link at its name,
-     the
-     log's names and escapes, and the log's path refused when relative
-     or inside the exclave;
-   - *the tool's unpack and wrap*: the three package readers, a tree
-     made by hand, `wrap`'s refusals, `ld.so.cache` written as the
-     tree's own `ldconfig` writes it, byte for byte on copies altered to
-     exercise each rule, and the loader's table of directories against
-     what it prints, a wrap with the other machine's launcher, which
-     `exclave caches` refuses, as it refuses an exclave not wrapped or
-     unwrapped again, the
-     exclave's README and version;
+     with a host compile, gdb, and a `noexec` mount.
+   - *ownership, identity files and the log*:
+     - ownership read from the tree and failing closed;
+     - a top-level directory read when a path first reaches it, by
+       threads and `vfork` children racing to it, and with no
+       descriptor to be had (`top_level_read_on_reach`,
+       `top_level_unread_without_descriptor`, 13 item 64);
+     - the table's 256th entry beside placeholders;
+     - `host` and `own` records in the order 8.1 decides them;
+     - the root and the exclave's own directory as the walk sees them;
+     - identity files;
+     - the no-follow calls on an identity link, against the native run
+       of the same program;
+     - an identity link retargeted, and replaced by a file, under a
+       running shell;
+     - SSSD's directory the host's, through a host link to a directory
+       and from a tree without `/var/lib`, and `own` giving it back;
+     - the trust directory against the native run, its links followed
+       on the host, `..` out of it into the tree, and
+       `RESOLVE_BENEATH` from the root;
+     - in a user namespace, for the trust directory: a hash link to an
+       authority under `/usr/local`, a link to a directory, a create
+       there, the bundle and Java's keystore the exclave's where the
+       host lacks them, `own` on the directory and on a name in it,
+       and a host link at its name;
+     - the log's names and escapes, and the log's path refused when
+       relative or inside the exclave.
+   - *the tool's unpack and wrap*:
+     - the three package readers, and a tree made by hand;
+     - `wrap`'s refusals;
+     - `ld.so.cache` written as the tree's own `ldconfig` writes it,
+       byte for byte, on copies altered to exercise each rule;
+     - the loader's table of directories against what it prints;
+     - a wrap with the other machine's launcher, which `exclave caches`
+       refuses, as it refuses an exclave not wrapped or unwrapped
+       again;
+     - the exclave's README and version.
    - *the tool's check and prune*: the static check's model of the
      loader, a tree naming two loaders, an unreadable file, a `cpu`
      the launcher does not know, and pruning with logs.
@@ -7582,13 +7616,13 @@ together.
    `test/suite.py` makes, through the runner of `test/harness.py`,
    which the unpack tests share.
 5. **Kernel matrix.** Docker's default seccomp profile stands for the
-   environment where user namespaces are blocked. VMs run kernels 3.10,
-   4.15, 4.18, 5.4, 5.10, 5.15, 6.1, 6.6, 6.14 and 7.3, and an emulated
-   aarch64 row runs 6.8, with a second emulated row for the 64 KB-page
-   build of 6.8 (13 item 43); the results are in 12.1. The kernel source a
-   rule follows is cited beside the handler code that follows it, so a
-   breakage can be diagnosed. The path-syscall list is checked against
-   the kernel's own syscall table.
+   environment where user namespaces are blocked. VMs run the kernels
+   of 12.1, from 3.10 to 7.3. An emulated aarch64 row runs 6.8, and a
+   second emulated row the 64 KB-page build of 6.8 (13 item 43). The
+   results are in 12.1. Beside the handler code that follows a rule, a
+   comment cites the kernel source the rule follows, so a breakage can
+   be diagnosed. The path-syscall list is checked against the kernel's
+   own syscall table.
 6. **The "Traps and Pitfalls" checklist.** These are the classic
    failure modes of syscall interposition, each covered by a named
    test above:
@@ -7609,29 +7643,31 @@ together.
    probe issues every trapped path syscall and every descriptor syscall,
    plus the `chattr` ioctls, with every path form and with the invalid
    arguments the kernel checks before the lookup, under `bwrap` and
-   under the launcher. It compares the answers case by case. A
-   difference is either fixed in the handler, following the kernel's
+   under the launcher. It compares the answers case by case.
+
+   A difference is either fixed in the handler, following the kernel's
    order of checks, or listed with the rule that makes it right. It is
-   never accepted silently, and the rule names the syscalls and the
-   answers it covers, so that it cannot absorb a new difference: a
-   syscall the kernel lacks is accepted only for the syscalls added
-   after the matrix's oldest kernel, each with its release. The tree's
-   files the probe names are copies of their own in the kernel's world,
-   not hard links to the given exclave's, which another gate step may
-   be running. The probe's maze is fixed, so that no run can lose a
-   form; the resolution oracle's mazes are random, from the commit's
-   seed in the gate and one of the moment under `--full` and in
-   `scripts/extra`, printed with any difference. A limitation is
-   measured the same way before it is fixed, by an exerciser run in
-   both worlds.
+   never accepted silently. The rule names the syscalls and the answers
+   it covers, so that it cannot absorb a new difference. A syscall the
+   kernel lacks, for instance, is accepted only for the syscalls added
+   after the matrix's oldest kernel, each with its release.
+
+   The tree's files the probe names are copies of their own in the
+   kernel's world, not hard links to the given exclave's, which another
+   gate step may be running. The probe's maze is fixed, so that no run
+   can lose a form. The resolution oracle's mazes are random. In the
+   gate their seed is the commit's. Under `--full` and in
+   `scripts/extra` it is one of the moment. A run prints the seed with
+   any difference. A limitation is measured the same way before it is
+   fixed, by an exerciser run in both worlds.
 
 **What implements each item.**
 
 | Item | Implementation |
 |---|---|
-| 1 | `test/oracle_ns.py`: shell workloads under `bwrap` and under the launcher, compared, those meant to succeed first checked to show under `bwrap` what they are meant to, so that one failing alike in both worlds on a tool or a file the tree lacks is no pass; plus programs of the suite under `bwrap` against the suite's own expectations: every exerciser `test/kernel_answers.py` registers, a program that prints one line per case, by its record there (`EXERCISERS`: its arguments and the judge of its lines, written once for the suite and the oracle alike), and the programs whose command under `bwrap` is the oracle's own, the read-only matrix (`test/progs/ro_matrix.c`), `openat2`, `slash_links`, `unix_socket`, `magic_links`, `rename_dots`, `top_reach` and `memfd_exec` |
+| 1 | `test/oracle_ns.py`. It compares shell workloads under `bwrap` and under the launcher. It first checks that those meant to succeed show under `bwrap` what they are meant to, so that one failing alike in both worlds, on a tool or a file the tree lacks, is no pass. It also runs programs of the suite under `bwrap` against the suite's own expectations. Those programs are every exerciser `test/kernel_answers.py` registers (a program that prints one line per case), run by its record there. That record, in `EXERCISERS`, holds the exerciser's arguments and the judge of its lines, written once for the suite and the oracle alike. They also include the programs whose command under `bwrap` is the oracle's own: the read-only matrix (`test/progs/ro_matrix.c`), `openat2`, `slash_links`, `unix_socket`, `magic_links`, `rename_dots`, `top_reach` and `memfd_exec` |
 | 2 | `test/oracle_resolve.py`: 30 000 paths over ten random mazes, resolved by `openat2(RESOLVE_IN_ROOT)` on the tree and by the launcher from inside |
-| 3 | `test/manifest_test.c` and `test/grammar_test.py`: two properties on random byte strings asked of the command's `format` (a value in canonical form is canonical, and one with every byte escaped is rewritten to it), and both spellings decoded by the launcher's parser to the bytes they were made from; the command's parser and the launcher's compared on manifests, their mutations and the line an error names. `test/filter_test.c` runs the filter against the rule of 7.4.2, and a program's filter as the handler builds it from the program's, the page's and the judge slot's addresses; `tool/*_test.go` the command's grammar, readers and tree hash against their statements here |
+| 3 | `test/manifest_test.c` and `test/grammar_test.py`. They ask two properties of the command's `format` on random byte strings: a value in canonical form is canonical, and one with every byte escaped is rewritten to it. The launcher's parser decodes both spellings to the bytes they were made from. The command's parser and the launcher's are compared on manifests, their mutations and the line an error names. `test/filter_test.c` runs the filter against the rule of 7.4.2. It also runs a program's filter as the handler builds it from the program's, the page's and the judge slot's addresses. `tool/*_test.go` test the command's grammar, readers and tree hash against their statements here |
 | 4 | `test/run.py` with `test/regress_*.py` and `test/progs/`: the named tests |
 | 5 | `test/syscalls.py`, `test/docker_profile.py`, `test/matrix.py` |
 | 6 | the tests of item 4 |
@@ -7642,13 +7678,17 @@ this machine (x86-64's `unistd_64.h`, or the generic table aarch64
 uses) up to the filter's ceiling. It fails on one it does not know. It
 names any syscall above the ceiling as a note, since the filter traps it
 and the handler answers `ENOSYS` until it is classified (7.4.2). It
-requires the trap list in `src/filter.c` to equal its own and the
-filter's ceiling to be the one it classifies up to, every
-syscall number in `src/sys.h` to be the kernel's, this machine's and,
-from the generic table an x86-64 machine's headers carry, aarch64's, the trap set and the
-syscall page to be those the filter's version shipped with (7.4.2), and
-every path and descriptor syscall the filter traps to have a case in the
-probe of item 7.
+requires:
+
+- the trap list in `src/filter.c` to equal its own, and the filter's
+  ceiling to be the one it classifies up to;
+- every syscall number in `src/sys.h` to be the kernel's: this
+  machine's and, from the generic table an x86-64 machine's headers
+  carry, aarch64's;
+- the trap set and the syscall page to be those the filter's version
+  shipped with (7.4.2);
+- every path and descriptor syscall the filter traps to have a case in
+  the probe of item 7.
 
 `test/docker_profile.py` assembles Docker's default profile into BPF
 and installs it with `bwrap` around a workload in the exclave, the way
@@ -7663,27 +7703,31 @@ it. It walks gcc's call graph from `on_sigsys` in both launchers' builds
 and enforces the handler's stack budget of 7.5.4.
 
 **Requirements.** The build needs gcc, and `scripts/install-go` and
-`scripts/install-uv` need curl or wget. The command is built by the
-pinned Go in `.go/`, its modules pinned by `go.sum`;
-every driver runs on the pinned Python uv installs into the checkout,
-and the code checks' ruff, ty, shellcheck, shfmt, taplo, clang-format
-and clang-tidy come from `uv.lock` the same way; none is taken from the
-machine. The namespace oracle, the syscall probe, the
-Docker profile run and the exerciser need `bwrap` (bubblewrap) and
-unprivileged user namespaces; the resolution oracle needs `openat2`
-(Linux 5.6). The suite uses `strace`, `gdb`, Go and `rustc`; a test
-whose tool is missing skips and names it, and so does the Rust test
-where rustup's `rustc` has no toolchain installed, which it is told not
-to fetch (`RUSTUP_AUTO_INSTALL=0`), since a test touches no network. The plain-label run of
-`scripts/extra` needs AppArmor's `aa-exec` and is left out without it. Optionally,
-`aarch64-linux-gnu-gcc` builds the aarch64 launcher and command, and the matrix
-needs QEMU with KVM and `cloud-image-utils` (`qemu-system-arm` and the
-AAVMF firmware for the emulated row). Where `bwrap` cannot create a user namespace (Ubuntu
-23.10 and later from a plain terminal, most containers), an oracle or
-the probe says it cannot run and exits 77, the status of every driver
-and step that cannot run where it is, for want of a tool, a kernel
-feature or an input, and the gate prints that step as SKIP rather than
-ok and counts it.
+`scripts/install-uv` need curl or wget. The pinned Go in `.go/` builds
+the command, its modules pinned by `go.sum`. Every driver runs on the
+pinned Python that uv installs into the checkout. The code checks'
+ruff, ty, shellcheck, shfmt, taplo, clang-format and clang-tidy come
+from `uv.lock` the same way. None is taken from the machine.
+
+The namespace oracle, the syscall probe, the Docker profile run and
+the exerciser need `bwrap` (bubblewrap) and unprivileged user
+namespaces. The resolution oracle needs `openat2` (Linux 5.6). The
+suite uses `strace`, `gdb`, Go and `rustc`. A test whose tool is
+missing skips and names it. The Rust test does the same where
+rustup's `rustc` has no toolchain installed. The test tells rustup not
+to fetch one (`RUSTUP_AUTO_INSTALL=0`), since a test touches no
+network. The plain-label run of `scripts/extra` needs AppArmor's
+`aa-exec`, and is left out without it. Optionally,
+`aarch64-linux-gnu-gcc` builds the aarch64 launcher and command. The
+matrix needs QEMU with KVM and `cloud-image-utils`, and
+`qemu-system-arm` and the AAVMF firmware for the emulated row.
+
+Where `bwrap` cannot create a user namespace (Ubuntu 23.10 and later
+from a plain terminal, most containers), an oracle or the probe says
+it cannot run and exits 77. That is the status of every driver and
+step that cannot run where it is, for want of a tool, a kernel feature
+or an input. The gate prints such a step as SKIP rather than ok, and
+counts it.
 
 **Running it.** From a clean checkout, these commands reach a passing
 gate:
@@ -7697,394 +7741,493 @@ D=build/inputs
 EXCLAVE_TEST_INPUTS=$D scripts/gate $D/gcc13.exclave
 ```
 
-`scripts/inputs DIR` makes the test inputs: the four exclaves, Ubuntu
-24.04's gcc-13 closure, which is the gate's, Alpine 3.21's gcc, Fedora
-42's gcc and Ubuntu 24.04's clang-18 closure, which `scripts/extra`
-takes beside it; the arm64 gcc-13 exclave; `sss.exclave`, Ubuntu
-24.04's Essential set with `libnss-sss`, for `test/nss_test.py`, and
-`caches.exclave`, with `python3-minimal`, GLib's tools,
-`shared-mime-info` and GNOME's schemas, for `test/caches_test.py`,
-and `gdb.exclave`, the gcc-13 closure with `gdb`, for the suite's gdb
-tests, which the gate's gcc exclave cannot run,
-each made for the machine's own architecture since its programs run
-there, and on x86-64 `alpine-caches.exclave`, Alpine 3.21's
-`python3`, `glib`, `shared-mime-info` and GNOME's schemas, for the
-same test; and
-Docker's default seccomp profile, from the distributions' package archives and
-GitHub alone, which is all a continuous-integration run fetches;
-`scripts/inputs DIR NAME...` makes only those named, as each job of
-the workflow makes only what it uses. `scripts/inputs DIR examples` makes what the example runs take as
-well: the packages `test/realsoft.py` builds with, CentOS 7's glibc for
-the sysroot of 9, the workloads' exclaves, and the source tarballs of
-`test/realsoft.py`, `test/bench.py` and `test/workloads.py`, some from
-their authors' own sites. Packages come through the
-fetchers of `fetch/`, which verify each download against the repository
-index's checksum and keep it in `DIR/packages`, their cache: nothing is
-kept outside `DIR`. Every other third-party
-file is pinned by its BLAKE3-256 in the script, checked by `exclave hash`. An item `DIR` already
-has is skipped, and whatever is missing is fetched again. The items
-run three at a time once the rpm repositories' keys are fetched, each
-a fetch, an unpack and a wrap of a few hundred megabytes on mostly one
-core. Every run fetches each suite's signed index again, an
-`InRelease` for each of a deb fetch's three suites.
-The repository holds no third-party input but the archive keys the
-fetchers carry (10.1).
+`scripts/inputs DIR` makes the test inputs:
+
+- the four exclaves: Ubuntu 24.04's gcc-13 closure, which is the
+  gate's, and Alpine 3.21's gcc, Fedora 42's gcc and Ubuntu 24.04's
+  clang-18 closure, which `scripts/extra` takes beside it;
+- the arm64 gcc-13 exclave;
+- three exclaves made for the machine's own architecture, since their
+  programs run there: `sss.exclave`, Ubuntu 24.04's Essential set with
+  `libnss-sss`, for `test/nss_test.py`; `caches.exclave`, with
+  `python3-minimal`, GLib's tools, `shared-mime-info` and GNOME's
+  schemas, for `test/caches_test.py`; and `gdb.exclave`, the gcc-13
+  closure with `gdb`, for the suite's gdb tests, which the gate's gcc
+  exclave cannot run;
+- on x86-64, `alpine-caches.exclave`, Alpine 3.21's `python3`, `glib`,
+  `shared-mime-info` and GNOME's schemas, for the same test as
+  `caches.exclave`;
+- Docker's default seccomp profile.
+
+These come from the distributions' package archives and GitHub alone,
+which is all a continuous-integration run fetches. `scripts/inputs DIR
+NAME...` makes only those named, as each job of the workflow makes
+only what it uses. `scripts/inputs DIR examples` also makes what the
+example runs take: the packages `test/realsoft.py` builds with, CentOS
+7's glibc for the sysroot of 9, the workloads' exclaves, and the
+source tarballs of `test/realsoft.py`, `test/bench.py` and
+`test/workloads.py`, some from their authors' own sites.
+
+Packages come through the fetchers of `fetch/`. They verify each
+download against the repository index's checksum and keep it in
+`DIR/packages`, their cache, and nothing is kept outside `DIR`. Every
+other third-party file is pinned by its BLAKE3-256 in the script, and
+`exclave hash` checks it. An item `DIR` already has is skipped, and
+whatever is missing is fetched again. Once the rpm repositories' keys
+are fetched, the items run three at a time. Each is a fetch, an unpack
+and a wrap of a few hundred megabytes on mostly one core. Every run
+fetches each suite's signed index again: an `InRelease` for each of a
+deb fetch's three suites. The repository holds no third-party input
+but the archive keys the fetchers carry (10.1).
 
 **The gate** (`scripts/gate [--full] [--since REV] [--jobs N] EXCLAVE`)
-is the one check run before a commit, and it is fast: every step is a
-test, which fails on a case with the answer expected, in seconds.
-What is broader or slower, a budget or an integrated run rather than
-a test, is `scripts/extra`'s and the matrix's, run when the maintainer
-asks; a bug one of them finds gets a fast reproduction as a test in
-the gate, and the run that found it stays where it is, since a long
-integrated run fails slowly and names a stage, not a cause. The gate
-runs the steps below that the change can affect, the
-uncommitted paths or, in a clean tree, the last commit's, and with
-`--since REV` the commits after `REV` as well, so that a series is gated
-once before it is pushed.
-`test/affected.py` derives them from what each step runs: its drivers
-and the sources it builds, each Python driver followed through the
-sibling modules it imports and the repository paths it names
-(`build/exclave` is the command, so `tool/` and `unpack/`;
-`build/exclave-fetch` the fetchers, so `fetch/`; `build/launcher` the
-launcher, so `src/`; `test/progs/probe.c` the probe's program). So the
-command reaches every step whose driver runs it, unpack's tests among
-them, the fetchers reach theirs, and their packages reach the Go step;
-a program reaches the suite, or the one oracle that compiles
-it; a helper reaches whatever imports it. A launcher source,
-`scripts/build`, `scripts/lib.sh`, `scripts/install-go`, `go.mod`,
-`go.sum`, `LICENSE`, `.python-version`, the gate and the derivation
-itself run every step, and all but the last two say the matrix is due,
-as do the command's packages and the matrix's own code, since the VMs
-run them; documents, scripts and settings run the code checks alone;
-and a path nothing names runs everything. `--full` runs every step
-whatever changed.
-The steps run two at a time, or `--jobs N`, so that the machine stays
-usable, each with its own log under `build/gate/`, one line each with
-its time, ok, SKIP or FAIL:
+is the one check run before a commit. It is fast: every step is a
+test, which fails on a case with the answer expected, in seconds. What
+is broader or slower, a budget or an integrated run rather than a
+test, belongs to `scripts/extra` and the matrix, run when the
+maintainer asks. A bug one of them finds gets a fast reproduction as a
+test in the gate. The run that found it stays where it is, since a
+long integrated run fails slowly and names a stage, not a cause.
 
-- the code checks, `scripts/check`: ruff with every rule, its preview's
-  among them, ty with every rule an error, shellcheck with its optional
-  default-case and quoting checks, shfmt and taplo over the Python, the
-  shell scripts and the TOML; gofmt, go fix, go vet, staticcheck with
-  every check and deadcode over the Go; over the C,
-  clang-format (`.clang-format`), gcc's strict warnings as errors (the
-  flags `scripts/lib.sh` gives every C build: the launcher for each
-  architecture, and the unit tests), gcc's
-  analyser (`-fanalyzer`) on
-  the same sources compiled at -O0, where it follows the paths of the
-  code as written (null and uninitialised uses, memory freed twice or
-  never, writes past a bound; the syscalls are opaque calls to it,
-  since it cannot see what the kernel writes), and clang-tidy with its
-  static analyser on the launcher and on the unit tests (`.clang-tidy`);
-  the warnings are asked for every source on each architecture, whose
-  headers' types and numbers differ, and the two analysers' paths on the
-  second architecture only for a source that holds an architecture's own
-  code; and the
-  figures the documents quote that the tree itself can produce,
-  compared with the documents by `test/figures.py`, which
-  `scripts/figures` prints. Given the changed paths, as the gate gives
-  them, the C's and the Go's checks run only where a path reaches them,
-  so a document's change runs no compiler; and a C check that passed is
-  recorded under `build/check/` by a key of all it reads, the file,
-  every header, the flags, the tools' settings and versions and its own
-  command, and not run again on the same inputs, so a change reanalyses
-  the files it touches, or all of them for a header;
-- the unit step: the manifest parser, the grammar comparison, the
-  filter test, `test/syscalls.py`, the scratch-pool test, the cache's
-  growth and its lock across `fork` (`test/cache_test.c`), the test of
-  the `#!` line, of the launcher's own variables told from a string's
-  head and of a status file's `TracerPid` (`test/str_test.c`), and the
-  CPU level test, each built from the current sources for
-  the host under AddressSanitizer and UndefinedBehaviorSanitizer, where
-  a finding exits 99, which no test answers; the command's ELF,
-  `ld.so.cache` and log readers on hostile files, and its grammar,
-  through `build/exclave` (`test/readers_test.py`,
-  `test/grammar_test.py`); and `test/tables_test.py`, which
-  reads the tables more than one part carries, the identity files
-  (8.4), the volatile directories (8.1), the identity directories
-  (8.1 rule 5), the cases of the handler's dispatch, which are the
-  syscalls the filter traps, and the names the launcher logs for them,
-  and the values one part restates from another, the syscall page's
-  address, the cache's kinds, `PATH_MAX` and the syscall ceiling in the
-  unit tests, the log format's version in the command and the CPU
-  levels a manifest may name, from each source and fails when they
-  differ; and `test/affected_test.py`, which holds the
-  derivation above to changes whose steps are known, a fetcher's
-  source, a launcher's, a document, a path nothing names;
+The gate runs the steps below that the change can affect. The change
+is the uncommitted paths or, in a clean tree, the last commit's. With
+`--since REV` it takes in the commits after `REV` as well, so that a
+series is gated once before it is pushed. `--full` runs every step
+whatever changed.
+
+`test/affected.py` derives the steps from what each step runs: its
+drivers and the sources it builds. It follows each Python driver
+through the sibling modules it imports and the repository paths it
+names. Of those paths, `build/exclave` is the command, so `tool/` and
+`unpack/`; `build/exclave-fetch` the fetchers, so `fetch/`;
+`build/launcher` the launcher, so `src/`; and `test/progs/probe.c` the
+probe's program. In this way the command reaches every step whose
+driver runs it, unpack's tests among them. The fetchers reach theirs,
+and their packages reach the Go step. A program reaches the suite, or
+the one oracle that compiles it. A helper reaches whatever imports it.
+
+Some paths run every step: those in `test/affected.py`'s `EVERY`, such
+as a launcher source, `scripts/build`, `scripts/lib.sh`, `go.mod` and
+the derivation itself. The matrix is due for the paths in its
+`MATRIX`, which adds the command's packages, `scripts/reproduce` and
+the matrix's own code, since the VMs run them. Documents, scripts and
+settings run the code checks alone. A path nothing names runs
+everything.
+
+The steps run two at a time, or N with `--jobs N`, so that the machine
+stays usable. Each has its own log under `build/gate/` and prints one
+line with its time and ok, SKIP or FAIL:
+
+- the code checks, `scripts/check`:
+  - over the Python, the shell scripts and the TOML: ruff with every
+    rule, its preview's among them, ty with every rule an error,
+    shellcheck with its optional default-case and quoting checks,
+    shfmt and taplo;
+  - over the Go: gofmt, go fix, go vet, staticcheck with every check,
+    and deadcode;
+  - over the C: clang-format (`.clang-format`), gcc's strict warnings
+    as errors, gcc's analyser (`-fanalyzer`) on the same sources
+    compiled at -O0, and clang-tidy with its static analyser on the
+    launcher and on the unit tests (`.clang-tidy`). The warnings take
+    the flags `scripts/lib.sh` gives every C build: the launcher for
+    each architecture, and the unit tests. At -O0 gcc's analyser
+    follows the paths of the code as written: null and uninitialised
+    uses, memory freed twice or never, writes past a bound. The
+    syscalls are opaque calls to it, since it cannot see what the
+    kernel writes. The warnings are asked
+    for every source on each architecture, whose headers' types and
+    numbers differ. The two analysers' paths are asked on the second
+    architecture only for a source that holds an architecture's own
+    code;
+  - the figures the documents quote that the tree itself can produce,
+    compared with the documents by `test/figures.py`, which
+    `scripts/figures` prints.
+
+  Given the changed paths, as the gate gives them, the C's and the
+  Go's checks run only where a path reaches them, so a document's
+  change runs no compiler. A C check that passed is recorded under
+  `build/check/` by a key of all it reads: the file, every header, the
+  flags, the tools' settings and versions, and its own command. It is
+  not run again on the same inputs, so a change reanalyses the files
+  it touches, or all of them for a header;
+- the unit step:
+  - the manifest parser, the grammar comparison, the filter test,
+    `test/syscalls.py`, the scratch-pool test, the cache's growth and
+    its lock across `fork` (`test/cache_test.c`), the test of the `#!`
+    line, of the launcher's own variables told from a string's head
+    and of a status file's `TracerPid` (`test/str_test.c`), and the CPU
+    level test. Each is built from the current sources for the host
+    under AddressSanitizer and UndefinedBehaviorSanitizer, where a
+    finding exits 99, which no test answers;
+  - the command's ELF, `ld.so.cache` and log readers on hostile files,
+    and its grammar, through `build/exclave` (`test/readers_test.py`,
+    `test/grammar_test.py`);
+  - `test/tables_test.py`, which reads from each source the tables
+    more than one part carries, and the values one part restates from
+    another, and fails when they differ. The tables are the identity
+    files (8.4), the volatile directories (8.1), the identity
+    directories (8.1 rule 5), the cases of the handler's dispatch,
+    which are the syscalls the filter traps, and the names the
+    launcher logs for them. The values are the syscall page's address,
+    the cache's kinds, `PATH_MAX` and the syscall ceiling in the unit
+    tests, the log format's version in the command, and the CPU levels
+    a manifest may name;
+  - `test/affected_test.py`, which holds the derivation above to
+    changes whose steps are known: a fetcher's source, a launcher's, a
+    document, a path nothing names;
 - the stack budget of both launchers (the aarch64 one when it is
   built);
-- the Go step (`go test`, then `go mod verify`): the command's unit
-  tests, the grammar's positions and canonical form, the ELF, cache and
-  log readers on files that lie, the tree hash against its statement,
-  the tree's resolution, the version orders, the dependency parsers and the header
-  fields, the root walk's escapes and loops, the ld.so.cache writer on
-  a shared object made in the test, the signature checks on keys made
-  in the test, each fetcher's resolver on an index filled in the test,
-  rule by rule and refusal by refusal, and the seeds of their fuzz
-  targets, each reader on a
-  package made in the test and on cut and corrupt ones, the OpenPGP
-  packet reader, and the laws of each order; and the modules in the
-  cache as `go.sum` records them;
+- the Go step, `go test` and then `go mod verify`. `go test` runs the
+  command's unit tests:
+  - the grammar's positions and canonical form;
+  - the ELF, cache and log readers on files that lie;
+  - the tree hash against its statement, and the tree's resolution;
+  - the version orders, the dependency parsers and the header fields;
+  - the root walk's escapes and loops;
+  - the ld.so.cache writer on a shared object made in the test;
+  - the signature checks on keys made in the test;
+  - each fetcher's resolver on an index filled in the test, rule by
+    rule and refusal by refusal;
+  - the seeds of their fuzz targets;
+  - each reader on a package made in the test, and on cut and corrupt
+    ones;
+  - the OpenPGP packet reader;
+  - the laws of each order.
+
+  `go mod verify` checks the modules in the cache as `go.sum` records
+  them;
 - unpack's tests (`test/unpack_test.py`), which need no exclave: each
   reader's own, and hostile package files in each format, built by
-  `test/packages.py` (`..` and `.real` refused; symlinks that climb
-  out or are absolute, and synthesis and the volatile step through
-  links to the host, kept inside the tree; hard links to what the tree
-  does not hold; modes and special files; conflicts and `Replaces`;
-  payloads cut short, flipped, empty or not compressed, and declared
-  sizes the disk cannot hold; tar's long names and base-256 numbers,
-  and data after an archive's end). A refusal must be one line with nothing left behind,
-  and no case may change a directory beside the output that the
-  packages aim at;
-- the fetchers' tests (`test/fetch_test.py`), which need gpg and
-  openssl, to make the keys and signatures, and say so without them:
-  each fetcher run through a `file://`
-  URL on a repository of one package made and signed there, with keys
-  made there; the signed repository yields its package, and one signed
-  by another key, altered after signing, with its package altered, or
-  unsigned is refused in one line with nothing fetched, as is one whose
-  signature holds but whose index or package does not match a digest or
-  a size the chain from the signature records;
+  `test/packages.py`:
+  - `..` and `.real` refused;
+  - symlinks that climb out or are absolute, and synthesis and the
+    volatile step through links to the host, kept inside the tree;
+  - hard links to what the tree does not hold;
+  - modes and special files;
+  - conflicts and `Replaces`;
+  - payloads cut short, flipped, empty or not compressed, and declared
+    sizes the disk cannot hold;
+  - tar's long names and base-256 numbers, and data after an archive's
+    end.
+
+  A refusal must be one line with nothing left behind. No case may
+  change a directory beside the output that the packages aim at;
+- the fetchers' tests (`test/fetch_test.py`). They need gpg and
+  openssl to make the keys and signatures, and say so without them.
+  Each fetcher runs through a `file://` URL on a repository of one
+  package, made and signed there with keys made there. The signed
+  repository yields its package. A repository signed by another key,
+  altered after signing, with its package altered, or unsigned is
+  refused in one line with nothing fetched. The same refusal meets one
+  whose signature holds but whose index or package does not match a
+  digest or a size the chain from the signature records;
 - on the exclave given: the suite, the resolution oracle, the
   namespace oracle and the syscall probe;
 - when `EXCLAVE_TEST_INPUTS` names the directory `scripts/inputs`
-  filled, the Docker profile run on it, and `test/nss_test.py` on its
-  `sss.exclave`, Ubuntu's Essential set with `libnss-sss`: in a user
-  namespace, a stand-in for SSSD answers one user on a tmpfs at
-  `/var/lib`, `getent` inside finds the user by name and by uid
-  through the tree's module, and `exclave check` warns of the modules
-  the exclave lacks and not of the one it ships, and on the Alpine
-  exclave that musl finds the users only through `nscd`; and
-  `test/caches_test.py` on its `caches.exclave`, Ubuntu's
-  `python3-minimal`, GLib's tools, `shared-mime-info`, GNOME's schemas
-  and the generators of the other caches with something for each to
-  index, and on x86-64 its `alpine-caches.exclave`, Alpine's, whose
-  shell is busybox: before `exclave caches` and after it, a module
-  imports from its source and then from bytecode checked by the
-  source's hash, `gsettings` finds no schemas and then a key's
-  default, and GIO takes an HTML file for plain text and then for
-  HTML; and the suite's gdb tests (`-k gdb`) on its `gdb.exclave`,
-  since the gate's gcc exclave carries no gdb; and, each where the tree holds its generator and skipped with
-  the reason where it does not, GIO opens its modules and then only
-  `giomodule.cache`, `gdk-pixbuf-pixdata` cannot read a BMP image and
-  then reads it, each icon theme's cache is missing and then
-  validates, names every icon and is no older than its directory, a
-  cursor theme whose index names no directory gets none, the
-  desktop database maps each MIME type to the desktop files that name
-  it, and `fc-list` writes font caches under the home and then lists
-  the same fonts and writes none; `exclave check` passes on the tree hash recorded; and
-  on the first exclave alone, since they are `exclave caches`' own and
-  the same on every distribution, a second run changes no file and
-  records the same hash, a tree changed since is refused, and the
-  given exclave, whose files the copy shares by hard links, is left as
-  it was; a generator that fails, on a MIME package that is a
-  directory, leaves the tree, its hash and `.exclave/` as they were;
-  and on a copy of the first exclave without the other
-  generators, stand-ins for TeX Live's at their names, which write in
-  place (10.1): what they write, through a link into a directory among
-  it, is in the tree and the directories are the tree's again; a
-  second run changes nothing; a run at once is refused; a run killed
-  before a directory moved, after it moved and after its link was made
-  is undone by the next while `check` and `wrap` refuse the exclave; a
-  `keep/` with a directory both aside and in the tree, an unknown
-  entry, a path that is not the generator's or a file for a directory
-  is refused with nothing moved; and a generator that fails, one that
-  writes into the read-only tree, one that makes a link to the copy and
-  a run ended by `SIGTERM` leave the tree, its hash and `.exclave/` as
-  they were.
+  filled, the steps that take its inputs:
+  - the Docker profile run, with the profile that directory holds;
+  - `test/nss_test.py` on its `sss.exclave`, Ubuntu's Essential set
+    with `libnss-sss`. In a user namespace, a stand-in for SSSD answers
+    one user on a tmpfs at `/var/lib`. `getent` inside finds the user
+    by name and by uid through the tree's module. `exclave check` warns
+    of the modules the exclave lacks, and not of the one it ships. On
+    the Alpine exclave, the test shows that musl finds the users only
+    through `nscd`;
+  - `test/caches_test.py` on its `caches.exclave` and, on x86-64, its
+    `alpine-caches.exclave`. The first holds Ubuntu's
+    `python3-minimal`, GLib's tools, `shared-mime-info`, GNOME's
+    schemas, and the generators of the other caches with something for
+    each to index. The second holds Alpine's, and its shell is
+    busybox;
+  - the suite's gdb tests (`-k gdb`) on its `gdb.exclave`, since the
+    gate's gcc exclave carries no gdb.
 
-Every driver runs `build/launcher` on a copy of its own, so the exclave
-given to the gate is never run as it is nor written. The suite wraps a
-copy from the given exclave's tree. The other drivers take
-`tree.fresh_exclave`, a copy relinked with `build/launcher`, because an
-exclave carries the launcher it was wrapped with. The three oracles
-keep theirs between runs (`tree.kept_worlds`, under `build/kept/`),
-with the unwrapped tree `bwrap` binds, keyed by the input's hashes file
-and relinked whenever the build has changed, and make anew only what
-they add; copying the tree on every run was a third of their time, and
-together they take 3.5 s rather than 4.5 s. Each test has a
-budget of 30 s, against a slowest test of about 5 s on the fixture, so a
-test that crawls fails instead of stalling the gate: every program a
-test runs is started in a session of its own, its timeout is cut to what
-is left of the budget, and when that runs out its whole process group is
-killed, a launcher's children with it, and the test fails by name, with
-the last lines the killed program had written, where a tool that waits
-has usually said what for (`test/harness_test.py`, in the unit step,
-holds the harness to that). The exit status is the number of failed
+  `test/caches_test.py` checks, before `exclave caches` and after it:
+  - a module imports from its source, and then from bytecode checked
+    by the source's hash;
+  - `gsettings` finds no schemas, and then a key's default;
+  - GIO takes an HTML file for plain text, and then for HTML.
+
+  It checks these too, each where the tree holds its generator, and
+  skips each with the reason where it does not:
+  - GIO opens its modules, and then only `giomodule.cache`;
+  - `gdk-pixbuf-pixdata` cannot read a BMP image, and then reads it;
+  - each icon theme's cache is missing, and then validates, names
+    every icon and is no older than its directory;
+  - a cursor theme whose index names no directory gets none;
+  - the desktop database maps each MIME type to the desktop files that
+    name it;
+  - `fc-list` writes font caches under the home, and then lists the
+    same fonts and writes none.
+
+  Then `exclave check` passes on the tree hash recorded.
+
+  Some checks run on the first exclave, `caches.exclave`, alone, since
+  they are `exclave caches`' own and the same on every distribution:
+  - a second run changes no file and records the same hash;
+  - a tree changed since is refused;
+  - the given exclave, whose files the copy shares by hard links, is
+    left as it was;
+  - a generator that fails, on a MIME package that is a directory,
+    leaves the tree, its hash and `.exclave/` as they were.
+
+  On a copy of the first exclave without the other generators,
+  stand-ins for TeX Live's sit at their names and write in place
+  (10.1). On that copy:
+  - what they write, through a link into a directory among it, is in
+    the tree, and the directories are the tree's again;
+  - a second run changes nothing;
+  - a run at the same time is refused;
+  - a run killed before a directory moved, after it moved and after
+    its link was made is undone by the next, while `check` and `wrap`
+    refuse the exclave;
+  - a `keep/` with a directory both aside and in the tree, an unknown
+    entry, a path that is not the generator's or a file for a
+    directory is refused with nothing moved;
+  - a generator that fails, one that writes into the read-only tree,
+    one that makes a link to the copy, and a run ended by `SIGTERM`
+    leave the tree, its hash and `.exclave/` as they were.
+
+Every driver runs `build/launcher` on a copy of its own, so the gate
+never runs the exclave it is given as it is, nor writes it. The suite
+wraps a copy from the given exclave's tree. The other drivers take
+`tree.fresh_exclave`, a copy relinked with `build/launcher`, because
+an exclave carries the launcher it was wrapped with.
+
+The three oracles keep their copies between runs (`tree.kept_worlds`,
+under `build/kept/`), with the unwrapped tree `bwrap` binds. The
+copies are keyed by the input's hashes file and relinked whenever the
+build has changed, and the oracles make anew only what they add. The
+copies are kept between runs, so a run does not copy the tree again.
+
+Each test has a budget of 30 s, against a slowest test of about 5 s
+on the fixture, so a test that crawls fails instead of stalling the
+gate. Every program a test runs starts in a session of its own, and
+its timeout is cut to what is left of the budget. When the budget runs
+out, the harness kills the program's whole process group, a
+launcher's children with it. The test then fails by name, with the
+last lines the killed program had written, where a tool that waits has
+usually said what for. `test/harness_test.py`, in the unit step, holds
+the harness to that. The gate's exit status is the number of failed
 steps.
 
-**Beyond the gate** (`scripts/extra [--jobs N] EXCLAVE...`) runs, with
-the gate's step runner (`scripts/steps.sh`) and when the maintainer
-asks, what is broader than the gate or slower, or a budget or an
-integration run rather than a test: on every exclave given, the suite,
-the suite once more on `build/launcher-debug`, the launcher with gcc's
-undefined-behaviour checks, each a trap instruction, since the launcher
-links no runtime to report one, the resolution oracle, the namespace
-oracle, the syscall probe and the Docker profile run; and on the first
-exclave, the suite under the plain terminal's AppArmor label (`aa-exec
--p unconfined`), where user namespaces are denied (12), and two more
-steps:
+**Beyond the gate** (`scripts/extra [--jobs N] EXCLAVE...`) runs what
+is broader than the gate or slower, or a budget or an integration run
+rather than a test. It uses the gate's step runner (`scripts/steps.sh`)
+and runs when the maintainer asks. On every exclave given, it runs:
 
-- the fuzz step (`test/fuzz.py`): the launcher's parsers, the manifest
-  parser and the `#!` line, under mutation of the exclave's own files,
-  the harness `test/fuzz.c` with `test/launcher_fuzz.c` built under the
-  sanitisers of the unit step and run for ten seconds. The seeds are
-  the manifest, the hashes file and a log and `#!` lines the step
-  writes. Each seed is run as it is and then
-  mutated, bits and bytes, runs inserted, deleted and copied, integers
-  set to boundaries, cuts and splices, the input in a block of exactly
-  its size, so that a read past it is the sanitiser's to report. A
-  parser answers every input: a refusal is an answer, and a
-  sanitiser's finding, a signal or an exit is not, and then the input
-  is kept with the number that remakes it; and the command's parsers
-  under Go's own fuzzer, ten seconds a target from the seeds their tests
-  hold (`tool/*_test.go`, `unpack/*/fuzz_test.go`, `fetch/fuzz_test.go`),
-  the grammar, the ELF reader, the ld.so.cache reader and the log reader
-  among them, an input that panics kept under the package's
-  `testdata/fuzz`, which the gate's Go step then runs as a case;
-- the release test (`test/release_test.py`): a release of the exclave
-  made by `scripts/release`, the launcher built inside it and the
-  command from that by `scripts/reproduce`, and taken
-  as a consumer takes it, the recipe of `docs/RELEASE.md` step by step, with a
-  changed archive failing to unpack and `NOTICES`
-  naming Go and the modules the command links (10.5).
+- the suite;
+- the suite once more on `build/launcher-debug`, the launcher with
+  gcc's undefined-behaviour checks, each a trap instruction, since the
+  launcher links no runtime to report one;
+- the resolution oracle, the namespace oracle, the syscall probe and
+  the Docker profile run.
+
+On the first exclave, it runs the suite under the plain terminal's
+AppArmor label (`aa-exec -p unconfined`), where user namespaces are
+denied (12), and three more steps:
+
+- the fuzz step (`test/fuzz.py`). It runs the launcher's parsers, the
+  manifest parser and the `#!` line, under mutation of the exclave's
+  own files. The harness `test/fuzz.c` with `test/launcher_fuzz.c` is
+  built under the sanitisers of the unit step and runs for ten
+  seconds. The seeds are the manifest, the hashes file, and a log and
+  `#!` lines the step writes. Each seed runs as it is and then
+  mutated: in bits and bytes, by runs inserted, deleted and copied, by
+  integers set to boundaries, and by cuts and splices. The input sits
+  in a block of exactly its size, so that a read past it is the
+  sanitiser's to report. A parser answers every input: a refusal is an
+  answer, and a sanitiser's finding, a signal or an exit is not. An
+  input that draws one of those is kept with the number that remakes
+  it;
+- the Go fuzz step (`gofuzz`): the command's parsers under Go's own
+  fuzzer, ten seconds a target, from the seeds their tests hold
+  (`tool/*_test.go`, `unpack/*/fuzz_test.go`, `fetch/fuzz_test.go`).
+  The grammar, the ELF reader, the ld.so.cache reader and the log
+  reader are among them. An input that panics is kept under the
+  package's `testdata/fuzz`, which the gate's Go step then runs as a
+  case;
+- the release test (`test/release_test.py`). `scripts/release` makes a
+  release of the exclave, with the launcher built inside it and the
+  command built from that by `scripts/reproduce`. The test takes the
+  release as a consumer takes it, following the recipe of
+  `docs/RELEASE.md` step by step. A changed archive fails to unpack,
+  and `NOTICES` names Go and the modules the command links (10.5).
 
 **The suite** (`scripts/test --exclave EXCLAVE`, or `--tree DIR` for an
-unwrapped tree) makes an exclave under its work directory, compiles
-`test/progs/` with the tree's own C compiler, four programs at a time
-(on the reference machine the gcc fixture's exclave is made and its
-programs compiled in 0.7 s), and runs the named tests.
-`-k NAME` runs one test, or every test whose name contains a substring.
-`--budget` sets the per-test limit. `--keep` keeps the work
-directory. `--launcher` tests another build in place of
-`build/launcher`, `build/launcher-debug` in `scripts/extra`. The exit status is the number of failures.
-A test prints one line, PASS, FAIL or SKIP: SKIP, with its reason, for
-a test that cannot run here at all, for a missing tool or a tree or
-kernel that cannot answer, while one that ran part of what it states
-passes with a note naming the rest. The summary line counts the skips
-apart (`N tests, F failures, S skipped`), so a matrix row that lost a
-tool shows it. Given an exclave, the suite first hashes its tree and refuses to run
-unless the hash is the hashes file's `tree` record: the suite's copies
-hard-link the input's files, so a write that escaped one would change
-the input itself, and every later run would test a tree no exclave has.
+unwrapped tree) makes an exclave under its work directory. It compiles
+`test/progs/` with the tree's own C compiler, four programs at a time,
+and runs the named tests. On the reference machine the gcc fixture's
+exclave is made and its programs compiled in 0.7 s. Its options:
 
-The Go regression is built static with cgo off, by the pinned Go, the
-host's `go` where a checkout has none, or on the reference machine for
-a matrix VM's machine. It runs as a host
-program, its goroutines trapping beside one that collects garbage, so
-that Go's preemption signal lands in the handler mid-trap (7.5.3); the
-image from `0x10000` that Go's aarch64 linker lays out is `low_image`'s
-(13 item 24). It skips where no build exists.
+- `-k NAME` runs one test, or every test whose name contains a
+  substring;
+- `--budget` sets the per-test limit;
+- `--keep` keeps the work directory;
+- `--launcher` tests another build in place of `build/launcher`,
+  `build/launcher-debug` in `scripts/extra`.
+
+The exit status is the number of failures. A test prints one line:
+PASS, FAIL or SKIP. SKIP, with its reason, is for a test that cannot
+run here at all, for a missing tool or a tree or kernel that cannot
+answer. A test that ran part of what it states passes, with a note
+naming the rest. The summary line counts the skips apart (`N tests, F
+failures, S skipped`), so a matrix row that lost a tool shows it.
+
+Given an exclave, the suite first hashes its tree. It refuses to run
+unless the hash is the hashes file's `tree` record. The suite's copies
+hard-link the input's files, so a write that escaped one would change
+the input itself, and every later run would test a tree no exclave
+has.
+
+The Go regression is built static with cgo off: by the pinned Go, by
+the host's `go` where a checkout has none, or on the reference machine
+for a matrix VM's machine. It runs as a host program, its goroutines
+trapping beside one that collects garbage, so that Go's preemption
+signal lands in the handler mid-trap (7.5.3). The image from `0x10000`
+that Go's aarch64 linker lays out is `low_image`'s (13 item 24). The
+test skips where no build exists.
 
 **The fixture.** The suite runs on the exclave pruned to what the suite
 itself touches. The first run on an exclave logs every invocation it
-makes inside it (`EXCLAVE_LOG`). If that run has no failure, it prunes a
-copy to those logs with `exclave prune` and keeps it under
-`build/fixtures/` if the copy passes the static check, so a partial log
-never makes a partial fixture. There is one fixture per exclave, named
-by its hashes file and stamped with a hash of the sources that decide
-what the tests touch: the suite's own files, `test/tree.py`,
-`test/packages.py`, `test/progs/`, the command's and the launcher's. A run with no fixture uses the full
-exclave and makes one, removing that exclave's older ones and any a run
-left half made when it was interrupted. The stamp also names the tests
-that skipped when the fixture was made. A fixture
-with another stamp is still used, since a change to the sources rarely
-changes what the tests touch: when every test passes the stamp is
-renewed. The whole exclave decides for a test the fixture may have
-misled, which runs again there, printed `RECHECK` with the reason: one
-that fails on a fixture made with other sources, and one that skips on
-any fixture though it did not when the fixture was made, since a test can
-skip for a file the prune left out. A recheck that passes says so in a
-line of its own, since the fixture lacked what the test needs or the
-test is flaky, and the summary line counts the rechecks; the fixture
-then goes for the next run to remake. The suite runs faster on the
-fixture than on the whole exclave.
+makes inside it (`EXCLAVE_LOG`). If that run has no failure, it prunes
+a copy to those logs with `exclave prune`. It keeps the copy under
+`build/fixtures/` only if the copy passes the static check, so a
+partial log never makes a partial fixture.
+
+There is one fixture per exclave, named by its hashes file. Its stamp
+is a hash of the sources that decide what the tests touch: the
+suite's own files, `test/tree.py`, `test/packages.py`, `test/progs/`,
+the command's and the launcher's. The stamp also names the tests that
+skipped when the fixture was made. A run with no fixture uses the full
+exclave and makes one. It removes that exclave's older fixtures, and
+any a run left half made when it was interrupted.
+
+A fixture with another stamp is still used, since a change to the
+sources rarely changes what the tests touch. When every test passes,
+the suite renews the stamp. The whole exclave decides for a test the
+fixture may have misled: the test runs again there, printed `RECHECK`
+with the reason. Two kinds of test are rechecked:
+
+- one that fails on a fixture made with other sources;
+- one that skips on any fixture though it did not when the fixture
+  was made, since a test can skip for a file the prune left out.
+
+A recheck that passes says so in a line of its own, since the fixture
+lacked what the test needs or the test is flaky. The summary line
+counts the rechecks, and the fixture then goes for the next run to
+remake. The suite runs faster on the fixture than on the whole
+exclave.
 
 **The probe** (`test/progs/probe.c`, `test/oracle_syscalls.py`) puts the
 whole trapped-syscall surface in front of the kernel. It crosses every
 trapped path syscall and descriptor-addressed one with every flag that
-changes resolution, the path forms over a fixed maze and the `*at`
-descriptors. The forms include the identity files, with a trailing
-slash, as a directory on the way and one the host lacks, the trust
-directory, a subject-hash link and its `.pem` link in it, a `..` out of
-it, a name the host lacks there and a descriptor on it, the hash and
-`.pem` names chosen from the host's directory and left out where it
-has none, and 40 links
-in one walk and 41, in the tree, across the border at every link and
-through links walked as directories, since the kernel counts links
-over the whole walk. One
-program issues each case through `syscall(2)` under `bwrap`, with
+changes resolution, the path forms over a fixed maze, and the `*at`
+descriptors. The forms include:
+
+- the identity files, with a trailing slash, as a directory on the
+  way, and one the host lacks;
+- the trust directory, a subject-hash link and its `.pem` link in it,
+  a `..` out of it, a name the host lacks there, and a descriptor on
+  it. The hash and `.pem` names are chosen from the host's directory,
+  and left out where it has none;
+- 40 links in one walk and 41, in the tree, across the border at every
+  link and through links walked as directories, since the kernel
+  counts links over the whole walk.
+
+One program issues each case through `syscall(2)` under `bwrap`, with
 8.1's visibility rule spelt in `bwrap`'s terms, and under the
-launcher, and the answers are compared line by line. In `bwrap`'s
+launcher. The driver compares the answers line by line. In `bwrap`'s
 terms an identity directory is the host's directory bound writable at
-its name, or, where the host's name is a link, the link laid in the
-kernel's root as an identity file's is and the directory it reaches
-bound at its own name; the directories its links lead into are bound
-at their names too, which no form names (`tree.identity_dir_binds`). An answer says
-which object a path reached, not only that it reached one: a
-successful open answers the path its descriptor names, every file of
-the maze and the host area has a size and a `user.probe` value of its
-own, and the process keeps one inotify descriptor, so two paths to one
-inode answer one watch descriptor. What the calls leave behind is
-compared too: after each group, the host area, the probe's `/tmp`
-directory and the launcher's maze, entry by entry with its type,
-permissions, size, link count, link text, `user.probe` and mtime, must
-be the same in both worlds, the maze as the kernel's read-only root
-keeps it, so a call that answers 0 and does nothing, a symlink that
-stores the translated text or a write that escaped the read-only
-refusal fails even when its answer is right. Where the host is the
-truth, on a host entry bound into `bwrap`'s read-only root, on a
-rename or a link from the trust directory to another host path, which
-the binds make a crossing of mounts (`EXDEV`) where the host's one
-mount answers the permission, and for a `chown` to root, a third run, the probe on the host itself through the
-tree's own loader, answers the cases that name such a path, and the
-launcher must answer as it does. An identity file the host lacks in an
-identity directory it has, the bundle on Fedora 44, is the exclave's
-copy inside (8.1 rule 5) and no name in the directory `bwrap` binds, so
-there the launcher must answer as the kernel answers the same call on a
-file of the tree. The trust directory's renames and
+its name. Where the host's name is a link, the link is laid in the
+kernel's root as an identity file's is, and the directory it reaches
+is bound at its own name. The directories its links lead into are
+bound at their names too, which no form names
+(`tree.identity_dir_binds`).
+
+An answer says which object a path reached, not only that it reached
+one. A successful open answers the path its descriptor names. Every
+file of the maze and the host area has a size and a `user.probe` value
+of its own. The process keeps one inotify descriptor, so two paths to
+one inode answer one watch descriptor.
+
+What the calls leave behind is compared too. After each group, the
+host area, the probe's `/tmp` directory and the launcher's maze must
+be the same in both worlds, entry by entry with its type, permissions,
+size, link count, link text, `user.probe` and mtime. The maze must be
+as the kernel's read-only root keeps it. This fails, even when its
+answer is right, a call that answers 0 and does nothing, a symlink
+that stores the translated text, or a write that escaped the
+read-only refusal.
+
+Where the host is the truth, a third run answers the cases that name
+such a path: the probe on the host itself, through the tree's own
+loader. The launcher must answer as it does. The host is the truth:
+
+- on a host entry bound into `bwrap`'s read-only root;
+- on a rename or a link from the trust directory to another host path.
+  The binds make it a crossing of mounts (`EXDEV`), where the host's
+  one mount answers the permission;
+- for a `chown` to root.
+
+An identity file the host lacks in an identity directory it has, the
+bundle on Fedora 44, is the exclave's copy inside (8.1 rule 5). It is
+no name in the directory `bwrap` binds, so there the launcher must
+answer as the kernel answers the same call on a file of the tree.
+
+The third run answers the trust directory's renames and links, but
+none of the area's own renames. For that reason those renames and
 links run first in their groups, while the host area is as it was
-made, since the third run answers them and none of the area's own
-renames. The host is only looked at: a bound host entry or a name in
-an identity directory that this user could change, a file or a
+made.
+
+The host is only looked at. A bound host entry or a name in an
+identity directory may be one this user could change: a file or a
 directory it owns or can write, or a name in a directory it can
-write, is named only by the calls that look, by every form that
-reaches it, and the run fails if one is not as it was at the end. A
+write. Only the calls that look name such an entry, by every form
+that reaches it. The run fails if one is not as it was at the end. A
 host whose `/usr/share` anyone can write, as GitHub's runners are,
 would otherwise have the certificates behind its trust directory's
-links emptied by the first `truncate`. Each group's run must also exit 0
-with nothing on stderr in every world, as must the resolution oracle's
-run and the read-only matrix under `bwrap`, so a diagnostic or a crash
-after the last answer fails too; a run of the oracles that passes
-60 s, a few hundred times the slowest's 0.2 s, is killed with its
-process group and fails by its group's name. A difference fails unless
-the list `EXPECTED` names its reason: the oracle's own
-construction, a stated limitation (13 items 29 and 41), or what an
-older kernel lacks or decided differently, such as `truncate` checking
-the mount before the permission on 6.1 and earlier (6.14 checks the
-permission first). The handler answers as the newest kernel does. What
-a kernel is and has is asked of the kernel itself, outside any exclave
-(`test/kernel.py`): whether it has a call by making the call, since a
-distribution's kernel carries backports its version does not show, and
-never by the answer of the program under test, whose refusal might be
-the launcher's own; its version only for a change of behaviour that no
-call can be asked about. The suite's tables of the kernel's answers
-(`test/kernel_answers.py`) take an older kernel's answers the same way. A
-difference that is a launcher defect, found and not yet fixed, is
-listed apart by its two exact answers, printed by every run, and fails
-once the answers agree until its entry goes, on a host whose files can
-show it (an entry says which hosts can, such as one whose
+links emptied by the first `truncate`.
+
+Each group's run must also exit 0 with nothing on stderr in every
+world, as must the resolution oracle's run and the read-only matrix
+under `bwrap`. A diagnostic or a crash after the last answer then fails
+too. A run of the oracles that goes past 60 s, a few hundred times the
+slowest's 0.2 s, is killed with its process group and fails by its
+group's name.
+
+A difference fails unless the list `EXPECTED` names its reason:
+
+- the oracle's own construction;
+- a stated limitation (13 items 29 and 41);
+- what an older kernel lacks or decided differently, such as
+  `truncate` checking the mount before the permission on 6.1 and
+  earlier (6.14 checks the permission first).
+
+The handler answers as the newest kernel does. What a kernel is and
+has is asked of the kernel itself, outside any exclave
+(`test/kernel.py`). Whether it has a call is asked by making the call,
+since a distribution's kernel carries backports its version does not
+show. It is never judged by the answer of the program under test,
+whose refusal might be the launcher's own. The kernel's version
+serves only for a change of behaviour that no call can be asked
+about. The suite's tables of the kernel's answers
+(`test/kernel_answers.py`) take an older kernel's answers the same
+way.
+
+A difference that is a launcher defect, found and not yet fixed, is
+listed apart by its two exact answers, and every run prints it. It
+fails once the answers agree, until its entry goes, on a host whose
+files can show it (an entry says which hosts can, such as one whose
 `/etc/resolv.conf` is a symlink). On the reference machine no case of
 the four exclaves `scripts/extra` runs differs unexplained, and no
-defect is open.
-`test/oracle_syscalls.py`'s module docstring holds the argument kinds,
-the path forms, `openat2`'s `EAGAIN` retry and the accepted differences.
+defect is open. `test/oracle_syscalls.py`'s module docstring holds the
+argument kinds, the path forms, `openat2`'s `EAGAIN` retry and the
+accepted differences.
 
 The probe does not cover signals, threads, `vfork`, nesting, the
-border, or the host's own mount
-boundaries, which `bwrap` rebuilds. Those stay with the named
-regressions.
+border, or the host's own mount boundaries, which `bwrap` rebuilds.
+Those stay with the named regressions.
 
 **The exerciser** (`scripts/exercise --exclave EXCLAVE PROG.c ARGS`)
 measures a limitation before it is fixed. A small C program prints one
@@ -8094,8 +8237,8 @@ read-only at `/`, and under the launcher. It prints the two outputs side
 by side and marks the lines that differ. The kernel's column is the
 expectation, and the marked lines are the work. `HOSTDIR` in the
 arguments becomes a fresh writable host directory. The two worlds are
-the ones the oracles keep, under `build/kept/exercise/`, held by one
-run at a time, and the copy there is relinked whenever the build has
+the ones the oracles keep, under `build/kept/exercise/`. One run at a
+time holds them, and the copy there is relinked whenever the build has
 changed. The program then becomes a named test asserting the kernel's
 answers, and a trapped syscall's cases join the probe. For the host's
 own mounts, which `bwrap` rebuilds, a test replays its host-only cases
@@ -8103,110 +8246,137 @@ natively from the harness, as `openat2_xdev` does.
 
 **The kernel matrix** (`scripts/matrix --exclave EXCLAVE
 [--docker-profile FILE]`) runs one gcc exclave, built on the reference
-machine, in virtual machines, one at a time with 1 GB each (`--jobs N`
-for more). It is due when
-the gate says a change reaches the VMs: a launcher source, the command,
-the pinned Python, or the matrix's own code; other changes leave the
-kernels' answers as they were. Being the costliest check, it runs when
-the maintainer approves it, usually once before a series of commits is
-pushed, rather than before each commit. Each VM
-boots its distribution's cloud image under QEMU with KVM behind a
-copy-on-write overlay; cloud-init installs strace and, where the
-distribution has it, bubblewrap. A row named by `--prepare` is kept
-once it passes, its packages installed and the run's files removed,
-as `NAME-ready.qcow2` beside the images, and later runs boot it as a
-new instance that installs nothing, as the workflow does for Rocky's
-and CentOS 7's, whose mirrors made their boots the slowest, with the
-kept images renewed every week. The exclave, the suite's pruned
-fixture of it where the reference machine has one, the test tree, the
-checkout's launcher, command and `unpack`, built for the VM's machine
-by `scripts/build` first, which takes no time when they are up to
-date, and the pinned Python are copied in, and the exclave is relinked there
-by the command, which runs as it is on every kernel of
-the matrix, CentOS 7's 3.10 included. For the rows of the reference
-machine's architecture a release of the commands goes in too, made on
-the reference machine by `scripts/release`, and the row takes it as a
-consumer does before anything else runs (12.1). The
-Python is built for the VM's machine and libc and
-installed by the repository's uv: the glibc builds need only glibc 2.17,
-so CentOS 7 runs the same Python as Fedora 42, and Alpine takes the musl
-build. A VM's own `python3`, if it has one, is never used.
+machine, in virtual machines. They run one at a time with 1 GB each
+(`--jobs N` for more). The matrix is due when the gate says a change
+reaches the VMs: a launcher source, the command, the pinned Python, or
+the matrix's own code. Other changes leave the kernels' answers as
+they were. Being the costliest check, the matrix runs when the
+maintainer approves it, usually once before a series of commits is
+pushed rather than before each commit.
+
+Each VM boots its distribution's cloud image under QEMU with KVM,
+behind a copy-on-write overlay. cloud-init installs strace and, where
+the distribution has it, bubblewrap. A row named by `--prepare` is
+kept once it passes, with its packages installed and the run's files
+removed, as `NAME-ready.qcow2` beside the images. Later runs boot it
+as a new instance that installs nothing. The workflow does this for
+Rocky's and CentOS 7's rows, whose mirrors made their boots the
+slowest, and the kept images are renewed every week.
+
+`scripts/build` first builds the checkout's launcher, command and
+`unpack` for the VM's machine, which takes no time when they are up to
+date. Into the VM go the exclave, the suite's pruned fixture of it
+where the reference machine has one, the test tree, those builds and
+the pinned Python. The command relinks the exclave there. It runs as
+it is on every kernel of the matrix, CentOS 7's 3.10 included. For the
+rows of the reference machine's architecture, a release of the
+commands goes in too, made on the reference machine by
+`scripts/release`. The row takes it as a consumer does, before
+anything else runs (12.1).
+
+The Python is built for the VM's machine and libc, and installed by
+the repository's uv. The glibc builds need only glibc 2.17, so CentOS
+7 runs the same Python as the Fedora and Ubuntu rows, and Alpine takes
+the musl build.
+A VM's own `python3`, if it has one, is never used.
+
 Each row runs the suite's groups a kernel can change (`test/run.py
---kernel`), the command's own being the same on every kernel, on the
-fixture carried in (`--fixture`), since a run without one makes one
-only for the runs after it and a VM's run is its only one, with a
-budget scaled to the VM. Where `bwrap` works it then runs the two oracles, the probe and,
-given the profile, the Docker profile run, first lifting the AppArmor
-sysctl that denies unprivileged user namespaces on Ubuntu 24.04's
-image. Three checks run outside the suite: the release's recipe, the
-commands of `docs/RELEASE.md` for taking a release run in the VM with the host's
-own `tar`; a program built by the
-exclave's gcc on a `noexec` tmpfs the VM mounts as root, run by the
-VM's shell, the positional entry and the exclave's shell; and the
-output of `test/sysroot.py` run natively. The results go to
-`build/matrix-results.md` and are tabulated in 12.1.
+--kernel`), leaving out the command's own, which are the same on every
+kernel. It runs them on the fixture carried in (`--fixture`), with a
+budget scaled to the VM. A run without a fixture makes one only for
+the runs after it, and a VM's run is its only one. Where `bwrap`
+works, the row then runs the two oracles, the probe and, given the
+profile, the Docker profile run. It first lifts the AppArmor sysctl
+that denies unprivileged user namespaces on Ubuntu 24.04's image.
+
+Three checks run outside the suite:
+
+- the release's recipe: the commands of `docs/RELEASE.md` for taking a
+  release, run in the VM with the host's own `tar`;
+- a program built by the exclave's gcc on a `noexec` tmpfs the VM
+  mounts as root, run by the VM's shell, the positional entry and the
+  exclave's shell;
+- the output of `test/sysroot.py`, run natively.
+
+The results go to `build/matrix-results.md` and are tabulated in 12.1.
 
 **The emulated arm64 rows** (`scripts/matrix --exclave EXCLAVE
---exclave ARM64_EXCLAVE --only noble-arm64 [--docker-profile FILE]`;
-`--only noble-arm64-64k` for the 64 KB-page row, whose VM installs
-`linux-image-generic-64k` and reboots into it before the suite) boot Ubuntu
+--exclave ARM64_EXCLAVE --only noble-arm64 [--docker-profile FILE]`,
+or `--only noble-arm64-64k` for the 64 KB-page row) boot Ubuntu
 24.04's arm64 cloud image under `qemu-system-aarch64 -M virt -cpu max`
-with TCG and the AAVMF firmware, since user-mode emulation has no
-seccomp and the reference machine has no KVM for another architecture.
+with TCG and the AAVMF firmware. User-mode emulation has no seccomp,
+and the reference machine has no KVM for another architecture. The
+64 KB-page row's VM installs `linux-image-generic-64k` and reboots
+into it before the suite.
+
 The matrix takes one gcc exclave per machine its rows need, each told
-by the launcher it carries; the arm64 one is `scripts/inputs`'s
-`gcc13-arm64.exclave`, made here from the arm64 packages with the
-aarch64 launcher `scripts/build` builds when `aarch64-linux-gnu-gcc`
-is installed (10.1), and the VM only relinks and runs it with the
-aarch64 launchers and command. A fresh VM has no fixture, so the suite runs on the full
-exclave with logging, which makes the row long (12.1); it runs when
-asked, not in the gate, and making it shorter is in 18.
+by the launcher it carries. The arm64 one is `scripts/inputs`'s
+`gcc13-arm64.exclave`, made on the reference machine from the arm64
+packages. It carries the aarch64 launcher that `scripts/build` builds
+when `aarch64-linux-gnu-gcc` is installed (10.1). The VM only relinks
+and runs it, with the aarch64 launchers and command. A fresh VM has
+no fixture, so the suite runs on the full exclave with logging, which
+makes the row long (12.1). The row runs when asked, not in the gate,
+and making it shorter is in 18.
 
 **On GitHub's hosted runners** (`.github/workflows/ci.yml`), the gate
-and the matrix run when a maintainer dispatches the workflow, from the
-Actions tab or as `gh workflow run ci.yml -f matrix=true` (`false`
-for the gate alone) on the pushed `main`, never at a push; `gh run
-list --workflow ci.yml` names the run, `gh run watch ID
---exit-status` waits for it and `gh run view ID --log-failed` shows
-what failed. It calls `scripts/install-uv`, with `.uv/` restored
-from the last run with the same pins so that uv, its Python and its
-packages are downloaded once, `scripts/inputs` for the gate's inputs
-alone, from the package archives and GitHub (cached between runs,
-keyed on the inputs script and the fetchers), `scripts/gate --full`
-and `scripts/matrix`, adding only what a runner lacks and the
-reference machine has: packages, the KVM device opened to the runner,
-the AppArmor sysctl, and one compile by the runner's `rustc` before
-the gate, where no budget runs, since the Rust test's compile on a
-runner has outlasted the test's budget while its `rustc --version`
-answered at once. Every download, uv's and Go's, a package
-file's, a source's or an image's, tries a failed or stalled connection
-again over about a minute (`fetch/net.go`; curl's own retries in the
-scripts), since a runner has been refused
-by GitHub for two minutes at a time; a server's own answer, a 404, is
-final. The gate runs on an x86-64 runner on the gcc exclave
-and, natively, on an aarch64 runner on the arm64 gcc exclave
-made there, on a kernel with 4 KB pages, as the emulated
-`noble-arm64` row's is: so that row has no job there, and the
-aarch64 build gets the unit tests and the stack budget,
-which the emulated row never ran (its code checks go without
-shellcheck and taplo, which have no aarch64 wheel; the shell and the
-TOML are text, checked on x86-64). The x86-64 rows run under KVM, two
-VMs at a time, and only when they are due: `scripts/matrix-due` finds
-the newest commit on which the workflow's matrix ran and passed, and
-the matrix job boots no VM when the changes since reach none, as
-`test/affected.py` tells them, saying so and passing. The 64 KB-page row has no job: no hosted runner boots
-such a kernel or offers KVM on aarch64, and it would be emulated there
-too, so it runs from the reference machine when asked, like the other emulated
+and the matrix run when a maintainer dispatches the workflow, never at
+a push. The dispatch is from the Actions tab, or `gh workflow run
+ci.yml -f matrix=true` (`false` for the gate alone) on the pushed
+`main`. `gh run list --workflow ci.yml` names the run, `gh run watch
+ID --exit-status` waits for it, and `gh run view ID --log-failed`
+shows what failed.
+
+The workflow calls:
+
+- `scripts/install-uv`, with `.uv/` restored from the last run with
+  the same pins, so that uv, its Python and its packages are
+  downloaded once;
+- `scripts/inputs`, for the gate's inputs alone, from the package
+  archives and GitHub, cached between runs and keyed on the inputs
+  script and the fetchers;
+- `scripts/gate --full` and `scripts/matrix`.
+
+It adds only what a runner lacks and the reference machine has:
+packages, the KVM device opened to the runner, the AppArmor sysctl,
+and one compile by the runner's `rustc` before the gate, where no
+budget runs. The Rust test's compile on a runner has outlasted the
+test's budget while its `rustc --version` answered at once.
+
+Every download, uv's and Go's, a package file's, a source's or an
+image's, tries a failed or stalled connection again over about a
+minute (`fetch/net.go`; curl's own retries in the scripts). A runner
+has been refused by GitHub for two minutes at a time. A server's own
+answer, a 404, is final.
+
+The gate runs on an x86-64 runner on the gcc exclave. It also runs
+natively on an aarch64 runner, on the arm64 gcc exclave made there,
+on a kernel with 4 KB pages. The emulated `noble-arm64` row's kernel
+has 4 KB pages too, so that row has no job there. The aarch64 runner
+also gives the aarch64 build the unit tests and the stack budget,
+which the emulated row never ran. Its code checks go without
+shellcheck and taplo, which have no aarch64 wheel. The shell and the
+TOML are text, and are checked on x86-64.
+
+The x86-64 rows run under KVM, two VMs at a time, and only when they
+are due. `scripts/matrix-due` finds the newest commit on which the
+workflow's matrix ran and passed. When the changes since reach no VM,
+as `test/affected.py` tells them, the matrix job boots none, says so
+and passes.
+
+The 64 KB-page row has no job. No hosted runner boots such a kernel
+or offers KVM on aarch64, and the row would be emulated there too. It
+runs from the reference machine when asked, like the other emulated
 row. The results are the jobs' logs and the matrix job's results
-table, kept as the run's artifacts; the figures the documents quote stay
-those measured on the reference machine.
+table, kept as the run's artifacts. The figures the documents quote
+stay those measured on the reference machine.
 
 `test/vm_run.py --script SH FILE...` boots the same x86-64 rows and
 runs a script beside the files it is given, for exclaves made to ship,
 where the suite does not apply. The two VM drivers are the one
-exception to the rule that only `scripts/inputs` downloads: they fetch
-each cloud image once into `build/images`, and the VMs
-install their packages through cloud-init.
+exception to the rule that only `scripts/inputs` downloads. They fetch
+each cloud image once into `build/images`, and the VMs install their
+packages through cloud-init.
 
 **The example runs** (`scripts/examples EXCLAVE`) need inputs and time
 the gate cannot afford. Each runs when its input variable is set:
@@ -8221,64 +8391,72 @@ the gate cannot afford. Each runs when its input variable is set:
   has, gcc and clang.
 - python3 in the exclave: `test/bytecode.py` makes Python's bytecode
   with `exclave caches` (10.1) and times the imports before and after.
-- `EXCLAVE_TEST_INPUTS`: `test/workloads.py` runs real workloads
-  in exclaves of their own, each in the same work directory under
-  `bwrap` with the tree read-only at `/` and under the launcher,
-  and compares the outputs byte for byte, the hashes of what the builds
-  make included: valgrind's memcheck over a faulty program, `pdftotext`,
-  `pdffonts` and `pdftoppm` of a PDF with embedded fonts and a
-  substituted one, a cargo build, zlib built by CMake and ninja with four
-  jobs, a Java program run as source and compiled by `javac` and the
-  trusted entries of its keystore counted, a
-  Python process with threads, subprocesses and sqlite, an article
-  with a citation through `pdflatex` and `bibtex` in TeX Live's
-  exclave once `exclave caches` made its formats, and a Hutter
-  Prize entry's unmodified `build.sh` (cmix-neif 1.0: clang-18 and
-  lld-18 under `env -i`, `make -j` unbounded, a profile-guided second
-  build) in an exclave of the packages its `install.sh` names at the
-  Ubuntu snapshot it pins, the judging image a contest rebuilds it in.
-  All agree; all but the entry take under two seconds in either world,
-  and the entry builds in about two minutes, to the byte its author published
-  (its `comp9`'s SHA-256 is the one in the entry's `SHA256SUMS`).
+- `EXCLAVE_TEST_INPUTS`: `test/workloads.py` runs real workloads in
+  exclaves of their own. Each runs in the same work directory under
+  `bwrap`, with the tree read-only at `/`, and under the launcher. The
+  driver compares the outputs byte for byte, the hashes of what the
+  builds make included. The workloads are:
+  - valgrind's memcheck over a faulty program;
+  - `pdftotext`, `pdffonts` and `pdftoppm` of a PDF with embedded
+    fonts and a substituted one;
+  - a cargo build;
+  - zlib built by CMake and ninja with four jobs;
+  - a Java program run as source and compiled by `javac`, and the
+    trusted entries of its keystore counted;
+  - a Python process with threads, subprocesses and sqlite;
+  - an article with a citation through `pdflatex` and `bibtex` in TeX
+    Live's exclave, once `exclave caches` made its formats;
+  - a Hutter Prize entry's unmodified `build.sh` (cmix-neif 1.0:
+    clang-18 and lld-18 under `env -i`, `make -j` unbounded, a
+    profile-guided second build). It runs in an exclave of the
+    packages its `install.sh` names at the Ubuntu snapshot it pins,
+    the judging image a contest rebuilds it in.
+
+  All agree. All but the entry take under two seconds in either world.
+  The entry builds in about two minutes, to the byte its author
+  published: its `comp9`'s SHA-256 is the one in the entry's
+  `SHA256SUMS`.
 - `EXCLAVE_TEST_ARM64`: the emulated aarch64 row on the arm64 gcc
   exclave named, with `EXCLAVE_TEST_DOCKER` adding the Docker profile
   run.
 
 They exist because real builds and other hosts expose behaviour no
-synthetic test anticipates (12.1). `scripts/example DIR` at the repository's
-root is the README's first run as a script, from a clean checkout to a
-program that runs on any glibc since 2.17.
+synthetic test anticipates (12.1). `scripts/example DIR` at the
+repository's root is the README's first run as a script, from a clean
+checkout to a program that runs on any glibc since 2.17.
 
-**The rules that hold the suite together.** 19 indexes these; they are
-stated here.
+**The rules that hold the suite together.** Section 19 indexes these.
+They are stated here.
 
 - *A test asserts what the tree says, never what one distribution
   says.* `test/tree.py` and the suite's `tree_facts` answer for the
   tests: the compiler, the shell, where a tool lives, the multiarch
   directory, the libc, the machine, the loader the originals name and
-  the syscall numbers a trace shows; the C, Rust and Go programs read
-  them from the environment. So one suite passes on Debian, Alpine and
-  Fedora exclaves. An exclave kind that cannot answer a test skips it
-  with the reason, as musl does for 10.3's hand-made glibc layouts.
+  the syscall numbers a trace shows. The C, Rust and Go programs read
+  these from the environment. This is how one suite passes on Debian,
+  Alpine and Fedora exclaves. An exclave kind that cannot answer a
+  test skips it with the reason, as musl does for 10.3's hand-made
+  glibc layouts.
 - *Tests are independent and pass in any order.* Setup makes the
-  exclave, the compiled programs and the environment; every test makes
-  what it needs beyond those. After every test the harness compares the
-  shared exclave's manifest, hashes file and launcher (its inode, size
-  and mtime), the environment, and every tree entry's path, size, mode
-  and mtime, directories' included, with what setup made, and fails a
-  test that changed them: a file made and removed again moves its
-  directory's mtime, and the tree's files are hard links to the fixture
-  or the given exclave, so a write that escaped the read-only refusal
-  would outlast the run. A test that puts files in a tree does so in a
-  copy of its own (`copy_exclave`); one that relinks an exclave or
-  rewrites its manifest copies a small exclave setup makes too, the
-  shared one pruned to what a shell, `cat`, `grep` and a test program
-  touch. `-k NAME` passes like the whole
-  run. Suites run side by side in `scripts/extra`, so a name
-  in a shared namespace (an abstract socket, a file in `/tmp`) carries
-  the pid.
+  exclave, the compiled programs and the environment. Every test makes
+  what it needs beyond those. After every test the harness compares
+  the shared state with what setup made, and fails a test that changed
+  it. That state is the shared exclave's manifest, hashes file and
+  launcher (its inode, size and mtime), the environment, and every
+  tree entry's path, size, mode and mtime, directories' included. A
+  file made and removed again moves its directory's mtime. The tree's
+  files are hard links to the fixture or the given exclave, so a write
+  that escaped the read-only refusal would outlast the run.
+
+  A test that puts files in a tree does so in a copy of its own
+  (`copy_exclave`). One that relinks an exclave or rewrites its
+  manifest copies a small exclave that setup also makes: the shared
+  one pruned to what a shell, `cat`, `grep` and a test program touch.
+  `-k NAME` passes like the whole run. Suites run side by side in
+  `scripts/extra`, so a name in a shared namespace (an abstract
+  socket, a file in `/tmp`) carries the pid.
 - *Nothing downloads during a test.* A test, an oracle and the gate
-  take their inputs as paths; the VM drivers are the exception above.
+  take their inputs as paths. The VM drivers are the exception above.
 - *The checkout's path has no limit of its own.* The gate passes from a
   checkout 250 characters deep. Sockets the tests bind are named
   relatively or under a short directory in `/tmp`, and `adversarial`
