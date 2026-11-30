@@ -10,7 +10,6 @@ each row goes to WORK/NAME.log. Exit status 0 when every row booted and the scri
 
 import argparse
 import os
-import subprocess
 import sys
 
 import matrix
@@ -32,11 +31,7 @@ def main() -> int:
     args = ap.parse_args()
     work = os.path.abspath(args.work)
     os.makedirs(work, exist_ok=True)
-    key = os.path.join(work, "id_ed25519")
-    if not os.path.exists(key):
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
-    with open(key + ".pub") as f:
-        pubkey = f.read().strip()
+    pubkey = matrix.ssh_key(work)
     rows: list[tuple[str, str]] = []
     fails = 0
     for row in matrix.VMS:

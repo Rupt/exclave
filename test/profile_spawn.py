@@ -177,10 +177,6 @@ ANCHORS: list[tuple[str, list[str]]] = [
 ]
 
 
-def log(*words: object) -> None:
-    print(time.strftime("%H:%M:%S"), *words, flush=True)
-
-
 def run(
     cmd: list[str], cwd: str | None = None, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
@@ -269,7 +265,7 @@ def guest(args: argparse.Namespace) -> None:
             us = run(cmd[side], cwd=out, env=env).stdout.strip()
             faults = run([*cmd[side], "f"], cwd=out, env=env).stdout.strip()
             times[side].append(f"{us} {faults}")
-            log("round", r, side, us, "us a spawn,", faults, "faults")
+            matrix.log("round", r, side, us, "us a spawn,", faults, "faults")
         for side in order:
             st = os.path.join(out, "raw", f"{side}-{r:d}.stat")
             p = run(
@@ -655,11 +651,7 @@ def host(args: argparse.Namespace) -> None:
     stop = os.path.join(work, "stop")
     if os.path.exists(stop):
         os.remove(stop)
-    key = os.path.join(work, "id_ed25519")
-    if not os.path.exists(key):
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
-    with open(key + ".pub") as f:
-        pubkey = f.read().strip()
+    pubkey = matrix.ssh_key(work)
     commit = run(
         ["git", "-C", REPO, "describe", "--always", "--dirty", "--exclude=*"]
     ).stdout.strip()
@@ -680,16 +672,9 @@ def host(args: argparse.Namespace) -> None:
         vm, why = matrix.boot(row, args.images, work, pubkey, memory=args.memory)
         if vm is None:
             sys.exit(f"the VM did not boot: {why}")
-        log("booted; kernel", vm.ssh("uname -r")[1].strip())
-        vm.scp(payload, "payload.tar.gz")
-        vm.scp(python, "python.tar.gz")
-        must(
-            vm,
-            "unpacking",
-            "mkdir -p m && cd m && tar xzf ../payload.tar.gz && tar xzf ../python.tar.gz "
-            "&& echo unpacked",
-            "unpacked",
-        )
+        matrix.log("booted; kernel", vm.ssh("uname -r")[1].strip())
+        if not matrix.unpack_payload(vm, payload, python):
+            sys.exit("the payload did not unpack in the VM")
         must(
             vm,
             "relinking",
@@ -698,7 +683,7 @@ def host(args: argparse.Namespace) -> None:
         )
         said = must(vm, "installing perf", GUEST_SETUP, "perf=", timeout=1800)
         perf = said.rsplit("perf=", 1)[1].split()[0]
-        log("perf at", perf)
+        matrix.log("perf at", perf)
         rc, said = vm.ssh(
             f"cd m && python/bin/python3 repo/test/profile_spawn.py --guest --exclave $PWD/ex "
             f"--out $PWD/out --perf {perf} --rounds {args.rounds:d} --spawns {args.spawns:d} 2>&1",
@@ -710,7 +695,7 @@ def host(args: argparse.Namespace) -> None:
         fetch_dir(vm, "m/out", out)
     finally:
         done.set()
-        log("stopping the VM")
+        matrix.log("stopping the VM")
         stop_vm(vm, row.name, work)
     for f in os.listdir(out):
         if f.startswith("spawn-") and not f.endswith(".c"):
@@ -718,7 +703,7 @@ def host(args: argparse.Namespace) -> None:
     with open(os.path.join(out, "host-conditions.txt"), "w") as f:
         f.write("\n".join(conditions) + "\n")
     analyse(out, args.spawns)
-    log("written", os.path.join(out, "profile.md"))
+    matrix.log("written", os.path.join(out, "profile.md"))
 
 
 def local(args: argparse.Namespace) -> None:
@@ -734,7 +719,7 @@ def local(args: argparse.Namespace) -> None:
     with open(os.path.join(out, "host-conditions.txt"), "w") as f:
         f.write("local run on the host, " + " ".join(platform.uname()) + "\n")
     analyse(out, args.spawns)
-    log("written", os.path.join(out, "profile.md"))
+    matrix.log("written", os.path.join(out, "profile.md"))
 
 
 def main() -> None:

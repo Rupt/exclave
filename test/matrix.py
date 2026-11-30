@@ -39,14 +39,12 @@ import urllib.request
 
 import machines
 import tree
+from harness import CANNOT_RUN
 from suite import fixture_of
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-UV = os.path.join(REPO, ".uv", "bin", "uv")
 MACHINE = platform.machine()
-# ELF e_machine to the name uname gives it, for the launcher an exclave carries
-MACHINES = {m.em: name for name, m in machines.TABLE.items()}
 
 
 def built(name: str, arch: str) -> str:
@@ -58,7 +56,9 @@ def launcher_machine(ex: str) -> str:
     """The machine of the launcher an exclave carries, from its ELF header (10.1)."""
     with open(os.path.join(ex, ".exclave", "launcher"), "rb") as f:
         head = f.read(20)
-    machine = MACHINES.get(int.from_bytes(head[18:20], "little")) if len(head) == 20 else None
+    # ELF e_machine to the name uname gives it
+    names = {m.em: name for name, m in machines.TABLE.items()}
+    machine = names.get(int.from_bytes(head[18:20], "little")) if len(head) == 20 else None
     if machine is None:
         sys.exit(f"{ex}: its launcher is not one of a machine the matrix knows")
     return machine
@@ -77,6 +77,16 @@ class VmRow:
     arch: str
     kernel_package: str = ""  # a kernel to install and reboot into, for a row on another page size
     image: str = ""  # the name the row's image is kept under, when another row shares it
+
+    @property
+    def libc(self) -> str:
+        """The libc of the pinned Python the row takes: musl on Alpine, else glibc."""
+        return "musl" if self.family == "apk" else "gnu"
+
+    @property
+    def slow(self) -> int:
+        """How many times a step's allowance the row gives it: ten under emulation."""
+        return 10 if self.arch != "x86_64" else 1
 
 
 VMS: list[VmRow] = [
@@ -181,6 +191,9 @@ VMS: list[VmRow] = [
     ),
 ]
 
+# the file cloud-init makes once a VM is ready, which VM.wait looks for
+READY = "/var/tmp/exclave-ready"
+
 # what a VM installs for the oracles; Python is not among them: the pinned one, which pinned_python
 # makes, is in the payload
 PACKAGES: dict[str, list[str]] = {
@@ -208,6 +221,27 @@ class Row:
 
 def log(*words: object) -> None:
     print(time.strftime("%H:%M:%S"), *words, flush=True)
+
+
+def ssh_key(work: str) -> str:
+    """The public half of the key the VMs take from their seed, made under work once (VM.key)."""
+    key = os.path.join(work, "id_ed25519")
+    if not os.path.exists(key):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
+    with open(key + ".pub") as f:
+        return f.read().strip()
+
+
+def unpack_payload(vm: VM, payload: str, python: str) -> bool:
+    """Copy the payload and the Python (pack_payload, pack_python) into the VM; unpack them in m."""
+    vm.scp(payload, "payload.tar.gz")
+    vm.scp(python, "python.tar.gz")
+    _rc, out = vm.ssh(
+        "mkdir -p m && cd m && tar xzf ../payload.tar.gz && tar xzf ../python.tar.gz "
+        "&& echo unpacked",
+        timeout=600 * (10 if vm.arch != "x86_64" else 1),
+    )
+    return "unpacked" in out
 
 
 def fetch(url: str, dst: str, tries: int = 4) -> bool:
@@ -279,7 +313,8 @@ def pinned_python(arch: str, libc: str) -> str:
     """
     v = sys.version_info
     name = f"cpython-{v[0]:d}.{v[1]:d}.{v[2]:d}-linux-{arch}-{libc}"
-    subprocess.run([UV, "python", "install", "--no-bin", "--quiet", name], check=True)
+    uv = os.path.join(REPO, ".uv", "bin", "uv")
+    subprocess.run([uv, "python", "install", "--no-bin", "--quiet", name], check=True)
     tree_ = os.path.join(
         os.environ.get("UV_PYTHON_INSTALL_DIR", os.path.join(REPO, ".uv", "python")), name
     )
@@ -342,7 +377,7 @@ def boot(
         port = free_port()
         log("booting", name)
         vm = VM(name, image, work, row.user, port, memory=memory, arch=row.arch)
-    slow = 10 if row.arch != "x86_64" else 1
+    slow = row.slow
     # a kernel to install and reboot into takes the emulated VM most of its allowance
     if not vm.wait(deadline=600 * slow * (2 if row.kernel_package else 1)):
         vm.stop()
@@ -365,7 +400,7 @@ def user_data(family: str, pubkey: str, kernel_package: str = "", *, prepared: b
                 "ssh_authorized_keys:",
                 "  - " + pubkey,
                 "runcmd:",
-                "  - touch /var/tmp/exclave-ready",
+                "  - touch " + READY,
                 "",
             ]
         )
@@ -383,7 +418,7 @@ def user_data(family: str, pubkey: str, kernel_package: str = "", *, prepared: b
                     "/etc/yum.repos.d/CentOS-*.repo"
                 ),
                 "  - yum install -y " + " ".join(pk),
-                "  - touch /var/tmp/exclave-ready",
+                "  - touch " + READY,
                 "",
             ]
         )
@@ -404,7 +439,7 @@ def user_data(family: str, pubkey: str, kernel_package: str = "", *, prepared: b
     # The kernel is the versioned image the meta-package names, without recommendations: the
     # meta-package also brings linux-firmware, hundreds of megabytes that take the emulated VM
     # a quarter of an hour to unpack and a second initramfs to build, for devices it has not
-    ready = ["  - touch /var/tmp/exclave-ready"]
+    ready = ["  - touch " + READY]
     bootcmd: list[str] = []
     if kernel_package:
         # a YAML single-quoted item: the colon and the backslashes stay as written
@@ -416,7 +451,7 @@ def user_data(family: str, pubkey: str, kernel_package: str = "", *, prepared: b
             ),
             "  - reboot",
         ]
-        mark = 'test "$(getconf PAGESIZE)" = 65536 && touch /var/tmp/exclave-ready; true'
+        mark = f'test "$(getconf PAGESIZE)" = 65536 && touch {READY}; true'
         bootcmd = ["bootcmd:", f"  - [sh, -c, '{mark}']"]
     return "\n".join(
         [
@@ -564,7 +599,7 @@ class VM:
             if self.proc.poll() is not None:
                 return False
             try:
-                _rc, out = self.ssh("test -e /var/tmp/exclave-ready && echo ready", timeout=20)
+                _rc, out = self.ssh(f"test -e {READY} && echo ready", timeout=20)
                 if "ready" in out:
                     return True
             except subprocess.TimeoutExpired:
@@ -789,11 +824,7 @@ def main() -> int:
     work = os.path.abspath(args.work)
     os.makedirs(work, exist_ok=True)
     os.makedirs(args.images, exist_ok=True)
-    key = os.path.join(work, "id_ed25519")
-    if not os.path.exists(key):
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
-    with open(key + ".pub") as f:
-        pubkey = f.read().strip()
+    pubkey = ssh_key(work)
     # the payload: the row's machine's exclave (hard links preserved by tar), the repository's
     # test tree, the launchers and command built here for that machine, and, where the host has
     # go, the Go regression's programs built for it
@@ -847,9 +878,9 @@ def main() -> int:
     def run_row(row: VmRow) -> Row:
         """One VM's row: boot, copy in, run the suite and the oracles, stop."""
         name, arch, notes = row.name, row.arch, row.notes
-        slow = 10 if arch != "x86_64" else 1
+        slow = row.slow
         payload = payload_for(arch)
-        python = python_for(arch, "musl" if row.family == "apk" else "gnu")
+        python = python_for(arch, row.libc)
 
         def failure(kernel: str, why: str) -> Row:
             return Row(name, kernel, why, "", notes, failed=True)
@@ -867,15 +898,8 @@ def main() -> int:
             _rc, uname = vm.ssh("uname -r")
             uname = uname.strip()
             log(name, "kernel", uname)
-            vm.scp(payload, "payload.tar.gz")
-            vm.scp(python, "python.tar.gz")
-            _rc, out = vm.ssh(
-                "mkdir -p m && cd m && tar xzf ../payload.tar.gz && tar xzf ../python.tar.gz "
-                "&& echo unpacked",
-                timeout=600 * slow,
-            )
-            if "unpacked" not in out:
-                return failure(uname, "cannot unpack: " + out[-200:])
+            if not unpack_payload(vm, payload, python):
+                return failure(uname, "cannot unpack the payload")
             recipe_fails: list[str] = []
             if arch == MACHINE and release:
                 # the release taken as a consumer takes it, with the host's own tools
@@ -995,7 +1019,7 @@ def main() -> int:
                 statuses = re.findall(r"^oracle exit status (\d+)$", out, re.MULTILINE)
                 # (77: it said it cannot run on this kernel, test/harness.py)
                 oracle_failed = len(statuses) != len(steps) or any(
-                    s not in ("0", "77") for s in statuses
+                    s not in ("0", str(CANNOT_RUN)) for s in statuses
                 )
                 with open(os.path.join(work, name + "-oracles.log"), "w") as f:
                     f.write(out)
@@ -1030,14 +1054,14 @@ def main() -> int:
                 vm.ssh(
                     "S=sudo; command -v sudo >/dev/null 2>&1 || S=doas; "
                     "rm -rf m payload.tar.gz python.tar.gz nx.c nxprog; "
-                    "$S rm -f /var/tmp/exclave-ready; sync",
+                    f"$S rm -f {READY}; sync",
                     timeout=120,
                 )
             vm.stop(keep=kept if result and not result.failed else "")
         return result
 
     # packed before the VMs start, once each, so no two rows pack at once
-    for arch, libc in {(r.arch, "musl" if r.family == "apk" else "gnu") for r in rows}:
+    for arch, libc in {(r.arch, r.libc) for r in rows}:
         payload_for(arch)
         python_for(arch, libc)
     # several VMs at a time, each with its own overlay, seed and port; the table keeps VMS's order
