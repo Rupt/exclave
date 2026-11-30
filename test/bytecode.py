@@ -52,11 +52,11 @@ def main() -> int:
     os.makedirs(work)
     ex = tree.fresh_exclave(os.path.abspath(args.exclave), os.path.join(work, "py.exclave"))
     root = os.path.join(ex, "tree")
-    if not os.path.exists(os.path.join(root, tree.vbin(root, "python3").lstrip("/"))):
+    if not os.path.exists(tree.tool(root, "python3")):
         sys.exit(f"no python3 in {args.exclave}")
     # python3 through the exclave's own shell, so that it finds itself by its virtual path and
     # names its library in virtual terms, as it does for a program inside
-    sh = os.path.join(root, tree.vbin(root, "sh").lstrip("/"))
+    sh = tree.tool(root, "sh")
     python = [sh, "-c", 'exec python3 "$@"', "python3"]
     env = {"PATH": "/usr/bin:/bin", "HOME": work}
     cached = "import enum; print(enum.__cached__ or '')"

@@ -56,7 +56,7 @@ def main() -> int:
         tree.add_test_files(world)
     # the tree's spellings for both worlds
     sp = oracle_ns.Spellings.of(r)
-    gcc = os.path.join(r, tree.vbin(r, sp.gcc).lstrip("/"))
+    gcc = tree.tool(r, sp.gcc)
     prog = os.path.join(work, os.path.basename(args.prog).rsplit(".", 1)[0])
     p = subprocess.run(
         [

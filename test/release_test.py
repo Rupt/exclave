@@ -145,7 +145,7 @@ def main() -> int:
         out,
     )
     root = os.path.join(consumer, name, "tree")
-    shell = os.path.join(root, tree.vbin(root, "sh").lstrip("/"))
+    shell = tree.tool(root, "sh")
     rc, out = run([shell, "-c", "echo from inside"], consumer)
     step("a program in the unpacked exclave runs", rc == 0 and "from inside" in out, out)
     # the modules go.mod requires directly, each named in NOTICES with a licence's conditions

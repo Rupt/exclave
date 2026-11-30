@@ -196,7 +196,7 @@ def main() -> int:
     cc = tree.compiler(root, platform.machine())
     if not cc:
         sys.exit("no C compiler in the exclave")
-    gcc = os.path.join(root, tree.vbin(root, cc).lstrip("/"))
+    gcc = tree.tool(root, cc)
     prog = os.path.join(work, "resolve")
     r = subprocess.run(
         [gcc, "-O1", "-o", prog, os.path.join(HERE, "progs", "resolve.c")],

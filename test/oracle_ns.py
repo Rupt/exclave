@@ -47,7 +47,7 @@ def number(line: str) -> bool:
 
 def has(root: str, name: str) -> bool:
     """Whether the tree has a tool of that name, in /usr/bin or /bin."""
-    return os.path.lexists(os.path.join(root, tree.vbin(root, name).lstrip("/")))
+    return os.path.lexists(tree.tool(root, name))
 
 
 # Shell workloads by virtual path, $W the host work directory, writable in both worlds, each with
@@ -366,7 +366,7 @@ def programs_under_the_kernel(ex: str, root: str, work: str, sp: Spellings) -> i
     directory of its own; a program says nothing on stderr.
     """
     tr = os.path.join(ex, "tree")
-    gcc = os.path.join(tr, tree.vbin(tr, sp.gcc).lstrip("/"))
+    gcc = tree.tool(tr, sp.gcc)
 
     def build(name: str) -> str | None:
         r = subprocess.run(

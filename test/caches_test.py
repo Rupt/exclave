@@ -125,7 +125,7 @@ class Probe:
     """A shell command run inside the exclave, with a home of its own and a log."""
 
     def __init__(self, root: str, work: str) -> None:
-        self.sh = os.path.join(root, tree.vbin(root, "sh").lstrip("/"))
+        self.sh = tree.tool(root, "sh")
         self.work = work
         self.n = 0
 
@@ -391,7 +391,7 @@ def one(given: str, work: str, *, machinery: bool) -> None:
         "__pycache__",
         "enum.cpython-" + py[len("python") :].replace(".", "") + ".pyc",
     )
-    sh = os.path.join(root, tree.vbin(root, "sh").lstrip("/"))
+    sh = tree.tool(root, "sh")
     icons = real(root, "/usr/share/icons")
     if icons and os.path.isdir(icons):
         # a cursor theme's index, as /usr/share/icons/default holds one: no directory of icons

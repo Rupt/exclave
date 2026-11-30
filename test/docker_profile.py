@@ -282,7 +282,7 @@ def main() -> int:
             "--setenv",
             "TMPDIR",
             work,
-            os.path.join(root, tree.vbin(root, "sh").lstrip("/")),
+            tree.tool(root, "sh"),
             "-c",
             (
                 f"{cc} -O1 -pthread hello.c -o hello && ./hello && ls /usr/lib >/dev/null "

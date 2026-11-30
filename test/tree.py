@@ -180,6 +180,11 @@ def dir_link(root: str) -> str:
     return "-"
 
 
+def tool(root: str, name: str) -> str:
+    """The real path, under root, of the program name as the tree resolves it on PATH (vbin)."""
+    return os.path.join(root, vbin(root, name).lstrip("/"))
+
+
 def check_lines(out: str) -> tuple[list[str], list[str]]:
     """The error and the warning lines of exclave check's output, each without its prefix."""
     lines = out.splitlines()

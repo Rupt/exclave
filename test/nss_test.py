@@ -126,7 +126,7 @@ def main() -> int:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     fails = 0
     try:
-        getent = os.path.join(root, tree.vbin(root, "getent").lstrip("/"))
+        getent = tree.tool(root, "getent")
         line = ":".join([NAME, "*", str(UID), str(GID), *ENTRY[2:]])
         for key in (NAME, str(UID)):
             p = in_namespace(work, f"{getent} passwd {key}")
@@ -159,7 +159,7 @@ def main() -> int:
             # a musl tree: no module loads, users and groups only through the host's nscd
             mx = tree.fresh_exclave(os.path.abspath(args.musl), os.path.join(work, "musl.exclave"))
             mroot = os.path.join(mx, "tree")
-            msh = os.path.join(mroot, tree.vbin(mroot, "sh").lstrip("/"))
+            msh = tree.tool(mroot, "sh")
             mlog = os.path.join(work, "musl.log")
             p = in_namespace(
                 work, f"EXCLAVE_LOG={mlog} {msh} -c true; {tree.TOOL[0]} check {mx} {mlog}"
