@@ -1,21 +1,27 @@
 """Run one program in two worlds, the kernel's and the launcher's, and mark where they differ (17).
 
-Compile PROG.c with the exclave's compiler, run it under bwrap with the unwrapped tree read-only
-at / (the namespace oracle's world, where the kernel answers) and under the launcher, and print the
-two outputs side by side, marking the lines that differ. This is how a limitation is measured
-before it is fixed: the program prints one line per case, "<case>: <answer>", and the kernel's
-column is the expectation.
+Compile PROG.c with the exclave's compiler and run it in two worlds:
+- under bwrap with the unwrapped tree read-only at /, the namespace oracle's world, where the
+  kernel answers;
+- under the launcher.
+
+Print the two outputs side by side and mark the lines that differ. This is how a limitation is
+measured before it is fixed. The program prints one line per case, "<case>: <answer>", and the
+kernel's column is the expectation.
 
     scripts/exercise --exclave EXCLAVE [--cflag FLAG...] PROG.c [ARGS...]
 
 HOSTDIR in ARGS is replaced by a fresh writable host directory.
 
-The work lives under build/kept/exercise/<exclave>-<hashes file's hash>, the two worlds the
-oracles keep too (tree.kept_worlds): a copy of the exclave relinked with build/launcher, and
-relinked again whenever the build has changed since, and the unwrapped tree for bwrap, both with a
-socket file at /usr/share/exclave-test.sock and the suite's marker. Needs
-bwrap and user namespaces; says so and exits 1 when it cannot run. Exit status: the number of lines
-that differ.
+The work lives under build/kept/exercise/<exclave>-<hashes file's hash>. It holds the two worlds
+the oracles keep too (tree.kept_worlds):
+- a copy of the exclave relinked with build/launcher, and relinked again whenever the build has
+  changed since;
+- the unwrapped tree for bwrap.
+
+Both have a socket file at /usr/share/exclave-test.sock and the suite's marker. The driver needs
+bwrap and user namespaces, and says so and exits 1 when it cannot run. Its exit status is the
+number of lines that differ.
 """
 
 import argparse
@@ -50,7 +56,7 @@ def main() -> int:
     ex, root = tree.kept_worlds(os.path.abspath(args.exclave), "exercise")
     work = os.path.dirname(ex)
     r = os.path.join(ex, "tree")
-    # as the oracles: the placeholders, the host's link text, a mount point for its target
+    # as the oracles do: the placeholders, the host's link text, a mount point for its target
     tree.identity_links(root)
     for world in (root, r):
         tree.add_test_files(world)
@@ -84,8 +90,8 @@ def main() -> int:
 
     argv = [x.replace("HOSTDIR", hostdir) for x in args.args]
     fresh()
-    # the trust exerciser's world is the probe's: the identity directories with their links' target
-    # directories (tree.identity_dir_binds), which would hide the tree's for any other program
+    # The trust exerciser's world is the probe's: the identity directories with their links' target
+    # directories (tree.identity_dir_binds). For any other program these would hide the tree's.
     targets = os.path.basename(args.prog) == "trustdir.c"
     rc_b, out_b, err_b = oracle_ns.run_bwrap(
         root, work, " ".join([prog, *argv]), sp, identity_targets=targets

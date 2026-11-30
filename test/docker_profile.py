@@ -1,12 +1,17 @@
 """Run an exclave under Docker's default seccomp profile (DESIGN.md 12, 17 item 5).
 
-Docker's default profile (a JSON allow-list with a default errno) is assembled here into a classic
-BPF program and installed by bwrap around an exclave's workload, with the host's tree visible
-read-only, the way a CI container would run it. The launcher then stacks its own filter on top. The
-profile runs twice: as assembled for this kernel, and as Docker installs it before kernel 4.8, where
-process_vm_readv is refused and the launcher copies program memory through a pipe (13); the workload
-includes a bad pointer that must be EFAULT either way. Needs bwrap and user namespaces; says so and
-exits 77 when it cannot run.
+Docker's default profile is a JSON allow-list with a default errno. This driver assembles it into
+a classic BPF program, which bwrap installs around an exclave's workload with the host's tree
+visible read-only, the way a CI container would run it. The launcher then stacks its own filter on
+top.
+
+The profile runs twice:
+- as assembled for this kernel;
+- as Docker installs it before kernel 4.8, where process_vm_readv is refused and the launcher
+  copies program memory through a pipe (13).
+
+The workload includes a bad pointer that must be EFAULT either way. The driver needs bwrap and
+user namespaces, and says so and exits 77 when it cannot run.
 
     test/docker_profile.py --exclave EXCLAVE --profile docker-seccomp.json [--work DIR]
 """
@@ -30,7 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 
 
-# seccomp's architecture word and Docker's names for this machine, whose profile entries name arches
+# Docker's names for this machine, as the profile's entries name arches
 MACHINE = machines.NAME
 ARCH_NAMES = (machines.HERE.deb, MACHINE)
 RET_ALLOW, RET_ERRNO, RET_KILL = 0x7FFF0000, 0x00050000, 0x80000000
@@ -106,8 +111,8 @@ def build(
 ) -> BPF:
     """Build the profile as a BPF program for this machine.
 
-    kernel is a (major, minor) to apply the profile's minKernel conditions against; None takes every
-    such entry.
+    kernel is the (major, minor) that the profile's minKernel conditions are tested against. None
+    takes every such entry.
     """
     default = profile.get("defaultAction", "SCMP_ACT_ERRNO")
     default_errno = int(profile.get("defaultErrnoRet", 1))
@@ -147,7 +152,7 @@ def build(
             for name in entry.get("names", [entry.get("name")] if entry.get("name") else [])
             if name in table
         )
-    # one block per rule: jeq nr -> [arg checks] -> ret ; the rules are few enough for short jumps
+    # One block per rule: jeq nr -> [arg checks] -> ret. The rules are few enough for short jumps.
     for nr, args, ret in rules:
         skip = []
         j = b.emit(BPF.JEQ_K, 0, 0, nr)
@@ -206,11 +211,11 @@ def build(
 def assemble(
     profile_path: str, ex: str | None = None, kernel: tuple[int, int] | None = None
 ) -> bytes:
+    """Assemble the profile into a BPF program for this machine (build), refusing what it lacks."""
     with open(profile_path, encoding="utf-8") as f:
         profile = json.load(f)
-    """Assemble the profile into a BPF program for this machine (build), refusing what it lacks."""
     table = kernel_table(ex)
-    # the default profile has no SCMP_CMP_NE rule and build implements none: refuse one plainly
+    # build implements no SCMP_CMP_NE, which the default profile never uses, so refuse one plainly
     for entry in profile.get("syscalls", []):
         for cond in entry.get("args") or []:
             if cond["op"] == "SCMP_CMP_NE":

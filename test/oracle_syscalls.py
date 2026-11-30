@@ -1,143 +1,177 @@
 """Compare the kernel's and the launcher's answer to every trapped syscall (DESIGN.md 17 item 7).
 
 This is the differential syscall probe. One program (test/progs/probe.c) issues every trapped path
-and descriptor syscall of src/filter.c, and the two chattr ioctls, with every path form of 7.4.4
+and descriptor syscall of src/filter.c, and the two chattr ioctls. It uses every path form of 7.4.4
 and every flag that changes resolution, over a fixed maze. It runs under two projections of the
 same tree: the kernel's, a bwrap read-only bind of the unwrapped tree at /, and the launcher's.
+
 Return value, errno, what a buffer holds afterwards and the path an opened descriptor names must
-agree case by case; every file of the maze and the host area has a size and a user.probe value of
-its own and the process keeps one inotify descriptor, so a stat's size, an attribute's value and a
-watch descriptor also tell which object a path reached. A difference fails unless EXPECTED names
-its reason, so the expectations come from the kernel, not from a test's author. Like oracle_ns, the
-probe needs user namespaces and bwrap; without them it says so and exits 77, and the gate prints
-that step as SKIP.
+agree case by case. Every file of the maze and the host area has a size and a user.probe value of
+its own, and the process keeps one inotify descriptor. A stat's size, an attribute's value and a
+watch descriptor then also tell which object a path reached.
+
+A difference fails unless EXPECTED names its reason, so the expectations come from the kernel, not
+from a test's author. Like oracle_ns, the probe needs user namespaces and bwrap. Without them it
+says so and exits 77, and the gate prints that step as SKIP.
 
     test/oracle_syscalls.py --exclave EXCLAVE [--work DIR] [--only NAME] [--keep]
         [--show N] [--expected]
 
-Arguments. probe.c reads cases, each a syscall number and encoded arguments, and issues each through
-syscall(2), so no libc wrapper stands in between; it prints the return value, the errno, what a
-buffer holds afterwards, the path an opened descriptor names and what an exec'd program wrote. An
-argument is one of: a path (s:), or a descriptor opened on a named path before the call (f:); an
-integer (i:) or a buffer of a named kind; a string that ends at an unmapped page (e:), a null
-pointer (n:) or a pointer into an unmapped page (u:); a string vector or a struct xattr_args; the
-process's inotify descriptor, a fanotify descriptor (N:), a unix socket (k:) or a sockaddr_un (A:);
-a struct open_how. execve runs in a forked child whose exit status and output are the answer.
+Arguments. probe.c reads cases, each a syscall number and encoded arguments. It issues each
+through syscall(2), so no libc wrapper stands in between. It prints the return value, the errno,
+what a buffer holds afterwards, the path an opened descriptor names and what an exec'd program
+wrote. An argument is one of:
+  - a path (s:), or a descriptor opened on a named path before the call (f:);
+  - an integer (i:) or a buffer of a named kind;
+  - a string that ends at an unmapped page (e:), a null pointer (n:) or a pointer into an
+    unmapped page (u:);
+  - a string vector or a struct xattr_args;
+  - the process's inotify descriptor, a fanotify descriptor (N:), a unix socket (k:) or a
+    sockaddr_un (A:);
+  - a struct open_how.
+execve runs in a forked child whose exit status and output are the answer.
 
-Cases. The table covers the trapped path syscalls and the descriptor-addressed ones (fchmod, fchown,
-fsetxattr, fremovexattr, fstatfs, and ioctl with FS_IOC_SETFLAGS and FS_IOC_FSSETXATTR), crossed
-with every flag that changes resolution, with the invalid arguments the kernel checks before the
-lookup, and with the path forms of class Forms over the maze of make_maze, the same in every run:
-  - inside the exclave: a file, a directory and a symlink of every kind (loop, chained, dangling,
-    absolute, relative), a wrapper, the shell's link, identity files, one of them a host symlink
-    into /usr on most hosts, also with a trailing slash and as a directory on the way, one the host
-    lacks and the directory on the way to it, the host's trust directory with a subject-hash link
-    and the .pem link it names, each followed by a slash and by .., a .. out of the directory, a
-    name the host lacks there and the bundle, the names chosen from this host's /etc/ssl/certs and
-    the forms left out where it has no hash link, /proc/self/exe, and an exclave link to a host file
-    and to a host directory, the latter also crossed in the middle of a path and followed by ..;
-  - on the host: files, directories (an empty one among them, for an rmdir that succeeds) and
-    links of every kind, links into the exclave's file, its directory and its wrapper, the
-    directory link also crossed in the middle of a path and followed by .., and relative paths
-    from the host side, up to the root and back into the tree;
-  - spellings: ., .. and / as the last component, a trailing slash, also after . and .., after a
-    link on either side and on either name of a rename or a link, and a component after a host
-    link to a file, //, empty, overlong, a 256-byte component, bytes that are not UTF-8, and a
-    newline;
-  - the symlink limit: 40 links in one walk and 41, in a chain inside the tree, in one that crosses
-    between the tree and the host area at every link, and as 20 links walked as directories before
-    a chain of 20 at the end, since the kernel counts over the whole walk;
+Cases. The table covers the trapped path syscalls and the descriptor-addressed ones (fchmod,
+fchown, fsetxattr, fremovexattr, fstatfs, and ioctl with FS_IOC_SETFLAGS and FS_IOC_FSSETXATTR).
+Each is crossed with every flag that changes resolution, with the invalid arguments the kernel
+checks before the lookup, and with the path forms of class Forms. The forms lie over the maze of
+make_maze, the same in every run:
+  - inside the exclave:
+    - a file, a directory and a symlink of every kind (loop, chained, dangling, absolute,
+      relative), a wrapper and the shell's link;
+    - identity files. One of them is a host symlink into /usr on most hosts, also with a trailing
+      slash and as a directory on the way. One is a file the host lacks, with the directory on
+      the way to it;
+    - the host's trust directory: a subject-hash link, also followed by a slash and by .., the
+      .pem link it names, a .. out of the directory, a name the host lacks there, and the
+      bundle. The names are chosen from this host's /etc/ssl/certs, and the forms are left out
+      where it has no hash link;
+    - /proc/self/exe;
+    - an exclave link to a host file and to a host directory, the latter also crossed in the
+      middle of a path and followed by ..;
+  - on the host:
+    - files, directories (an empty one among them, for an rmdir that succeeds) and links of every
+      kind;
+    - links into the exclave's file, its directory and its wrapper, the directory link also
+      crossed in the middle of a path and followed by ..;
+    - relative paths from the host side, up to the root and back into the tree;
+  - spellings:
+    - ., .. and / as the last component;
+    - a trailing slash, also after . and .., after a link on either side, and on either name of a
+      rename or a link;
+    - a component after a host link to a file;
+    - //, empty, overlong, a 256-byte component, bytes that are not UTF-8, and a newline;
+  - the symlink limit, 40 links in one walk and 41. The kernel counts over the whole walk, so the
+    limit is met in a chain inside the tree, in one that crosses between the tree and the host
+    area at every link, and as 20 links walked as directories before a chain of 20 at the end;
   - the three fault forms, and a socket file in the tree.
-The *at forms add descriptors opened O_PATH or O_RDONLY on exclave and host directories, files and
-symlinks, a wrapper, /dev/null, AT_FDCWD, a closed descriptor and a negative one. The two-path forms
-take pairs from a shorter list (Forms.few). openat2 covers every descriptor-relative form with seven
-flag words and seven resolve words, plus its struct's own rules. Cases that depend on one another
-run in one group, in order, such as the relative forms after a chdir into the exclave; each world
-runs one process per group, with the host area reset before each world, and the answers are compared
-line by line.
+The *at forms add descriptors opened O_PATH or O_RDONLY on exclave and host directories, files
+and symlinks, a wrapper, /dev/null, AT_FDCWD, a closed descriptor and a negative one. The two-path
+forms take pairs from a shorter list (Forms.few). openat2 covers every descriptor-relative form
+with seven flag words and seven resolve words, plus its struct's own rules.
 
-Effects. After each world's run of a group, what the calls left is compared too: the host area, the
-probe's /tmp directory and the launcher's maze, entry by entry (type and permissions, a file's size
-and link count, a link's text, user.probe and the mtime, "now" unless a case set it), the two
-worlds' alike and the launcher's maze as the kernel's read-only root keeps its own. A call that
-answers 0 and does nothing, a symlink that stores the translated text, and a write that escaped the
-read-only refusal fail there even when the answer is right.
+Cases that depend on one another run in one group, in order, such as the relative forms after a
+chdir into the exclave. Each world runs one process per group, with the host area reset before
+each world, and the answers are compared line by line.
 
-The two worlds. The same binary, compiled by the exclave's compiler, runs under bwrap, with the
-unwrapped tree read-only at / and the visibility rule of 8.1 spelt in bwrap's terms (the identity
-files and the host's top-level directories bound from the host, and each identity directory bound
-writable at its name, or its host link laid there and the directory it reaches bound at its own
-name, with the directories its links lead into bound at theirs, which no form names:
-tree.identity_dir_binds), and under the launcher, with a copy of the exclave relinked with the
-build. The trust directory's names are bound host paths (BOUND): a rename or a link from one to
-another host path, bound too or in the probe's own area, crosses bwrap's mounts (EXDEV) where the
-host answers on one mount, and the native run answers it. Those cases run before the rest of their
-group, while the area is as the reset made it, since the native run answers them and none of the
-area's own renames, and must start where the launcher's did.
+Effects. After each world's run of a group, what the calls left is compared too. The host area,
+the probe's /tmp directory and the launcher's maze are compared entry by entry: type and
+permissions, a file's size and link count, a link's text, user.probe and the mtime, "now" unless a
+case set it. The two worlds' must be alike, and the launcher's maze must stay as the kernel's
+read-only root keeps its own. A call that answers 0 and does nothing, a symlink that stores the
+translated text, and a write that escaped the read-only refusal fail there even when the answer is
+right.
 
-The host is only looked at. A bound host entry, or a name in an identity directory, that this user
-could change, a file or a directory it owns or can write or a name in a directory it can write, is
-named only by the calls that look (LOOKS, and an open that neither creates nor truncates), by
-every form that reaches it, a descriptor's among them; where hard links are unprotected no link is
-made from a host entry either. The host is not the probe's to change, whatever its modes are: a
-runner whose /usr/share anyone can write would otherwise have its certificates and zone file
-emptied in each world in turn. /tmp is the exception, sticky, the probe's names there its own. The
-run fails if such an entry is not as it was at the end (host_marks).
+The two worlds. The same binary, compiled by the exclave's compiler, runs in both:
+  - under bwrap, with the unwrapped tree read-only at / and the visibility rule of 8.1 spelt in
+    bwrap's terms (tree.identity_dir_binds). The identity files and the host's top-level
+    directories are bound from the host. Each identity directory is bound writable at its name,
+    or its host link is laid there and the directory it reaches bound at its own name. The
+    directories its links lead into are bound at theirs, which no form names;
+  - under the launcher, with a copy of the exclave relinked with the build.
 
-openat2 and EAGAIN. A scoped walk (RESOLVE_BENEATH, RESOLVE_IN_ROOT) answers EAGAIN when a rename or
-a mount anywhere on the system raced it (handle_dots in fs/namei.c), and openat2(2) tells the caller
-to retry; probe.c does, so the kernel's answer is the retry's. Measured natively under 170 000
-renames a second, 4 900 of a million such walks answered EAGAIN and every one succeeded on its first
-retry; with no renames, none of a million did. RESOLVE_CACHED's EAGAIN says the lookup needs more
-than the cache, and openat2(2) tells the caller to retry without the flag; probe.c does, once, and
-appends " cached_retry" to the answer. The kernel answers EAGAIN there for a create, a truncate and
-a temporary file before any lookup (build_open_flags), and otherwise where its cache is cold, as in
-bwrap's fresh mount namespace; the handler answers the first as the kernel does and drops the flag
-for the rest, so its answer is the retry's.
+The trust directory's names are bound host paths (BOUND). A rename or a link from one to another
+host path, bound too or in the probe's own area, crosses bwrap's mounts (EXDEV). The host answers
+it on one mount, and the native run answers it. Those cases run before the rest of their group,
+while the area is as the reset made it. The native run answers them and none of the area's own
+renames, so they must start where the launcher's did.
 
-The host's own answers. Where the kernel's world cannot be the oracle, on a host entry bound into
-bwrap's read-only root and for a chown to root, the host is: a third run, the probe on the host
+The host is only looked at. This user could change some bound host entries, or names in an
+identity directory: a file or a directory it owns or can write, or a name in a directory it can
+write. Such an entry is named only by the calls that look (LOOKS, and an open that neither creates
+nor truncates), by every form that reaches it, a descriptor's among them. Where hard links are
+unprotected, no link is made from a host entry either. The host is not the probe's to change,
+whatever its modes are. A runner whose /usr/share anyone can write would otherwise have its
+certificates and zone file emptied in each world in turn. /tmp is the exception: it is sticky, and
+the probe's names there are its own. The run fails if such an entry is not as it was at the end
+(host_marks).
+
+openat2 and EAGAIN. A scoped walk (RESOLVE_BENEATH, RESOLVE_IN_ROOT) answers EAGAIN when a rename
+or a mount anywhere on the system raced it (handle_dots in fs/namei.c). openat2(2) tells the
+caller to retry, and probe.c does, so the kernel's answer is the retry's. Measured natively under
+170 000 renames a second, 4 900 of a million such walks answered EAGAIN, and every one succeeded on
+its first retry. With no renames, none of a million did.
+
+RESOLVE_CACHED's EAGAIN says the lookup needs more than the cache, and openat2(2) tells the caller
+to retry without the flag. probe.c does, once, and appends " cached_retry" to the answer. The
+kernel answers EAGAIN there:
+  - for a create, a truncate and a temporary file, before any lookup (build_open_flags);
+  - otherwise where its cache is cold, as in bwrap's fresh mount namespace.
+The handler answers the first as the kernel does and drops the flag for the rest, so its answer is
+the retry's.
+
+The host's own answers. The host is the oracle where the kernel's world cannot be: on a host entry
+bound into bwrap's read-only root, and for a chown to root. A third run, the probe on the host
 itself through the tree's loader (run_native), answers the cases of each group that name such a
-path and nothing in the tree, a descriptor on a maze directory with a path that climbs out of the
-tree spelt as the host names it, and the launcher must answer as it does.
+path and nothing in the tree. A descriptor on a maze directory with a path that climbs out of the
+tree is spelt there as the host names it (as_the_host_sees). The launcher must answer as the
+native run does.
 
-Accepted differences. EXPECTED is part of the design (DESIGN.md 17 item 7): each entry names the
-rule that makes a difference right, and a difference no entry names fails. The entries are of two
-kinds, and each names the syscalls, the cases by their flag and form, and the answers its reason
-covers:
-  - the oracle's own construction: a host entry bound into bwrap's read-only root answers EROFS
-    there, and a rename or a link between a bound host path and another host path EXDEV, where the
-    launcher answers as the native run; uid 0 is unmapped in bwrap's user
-    namespace; a new top-level name is the host's (8.1),
-    whose / answers EACCES where bwrap's root says EROFS; RESOLVE_CACHED answers EAGAIN under
-    bwrap's cold cache where the handler answers the retry's answer itself; an identity file the
-    host lacks in an identity directory it has, Fedora 44's bundle, is the exclave's copy inside
-    and no name in the directory bwrap binds, where the launcher answers as the kernel answers
-    the same call on a file of the tree;
+Accepted differences. EXPECTED is part of the design (DESIGN.md 17 item 7). Each entry names the
+rule that makes a difference right, and a difference no entry names fails. Each entry also names
+the syscalls, the cases by their flag and form, and the answers its reason covers. The entries are
+of two kinds:
+  - the oracle's own construction:
+    - a host entry bound into bwrap's read-only root answers EROFS there, and a rename or a link
+      between a bound host path and another host path EXDEV, where the launcher answers as the
+      native run;
+    - uid 0 is unmapped in bwrap's user namespace;
+    - a new top-level name is the host's (8.1), whose / answers EACCES where bwrap's root says
+      EROFS;
+    - RESOLVE_CACHED answers EAGAIN under bwrap's cold cache, where the handler answers the
+      retry's answer itself;
+    - an identity file the host lacks in an identity directory it has, Fedora 44's bundle, is the
+      exclave's copy inside and no name in the directory bwrap binds. The launcher answers as the
+      kernel answers the same call on a file of the tree;
   - for the kernel matrix (12.1), what an older kernel lacks or decided differently, each with the
-    kernel change, the handler answering as the newest kernel does: ENOSYS for a syscall added after
-    3.10, named with its release; EISDIR for O_CREAT|O_EXCL on ., .. or / before 5.8; linkat with
-    AT_EMPTY_PATH refused with ENOENT before 6.10; RENAME_WHITEOUT's capability check in the initial
-    user namespace; O_DIRECTORY|O_CREAT opening or creating before 6.3; RHEL 8's 4.18 openat2
-    answering EXDEV for a create through a symlink under RESOLVE_NO_XDEV and RESOLVE_CACHED unknown
-    before 5.12, where the launcher answers what it answers without the flag;
-    utimensat refusing AT_EMPTY_PATH and checking the nanoseconds first before 5.9; an
-    exec of a socket answered ENXIO before 5.9; truncate checking the mount before the permission on
-    6.1 and earlier (6.14 checks the permission first).
-More differences are accepted on older kernels, where more of the kernel entries apply; --expected
+    kernel change. The handler answers as the newest kernel does:
+    - ENOSYS for a syscall added after 3.10, named with its release;
+    - EISDIR for O_CREAT|O_EXCL on ., .. or / before 5.8;
+    - linkat with AT_EMPTY_PATH refused with ENOENT before 6.10;
+    - RENAME_WHITEOUT's capability check in the initial user namespace;
+    - O_DIRECTORY|O_CREAT opening or creating before 6.3;
+    - RHEL 8's 4.18 openat2 answering EXDEV for a create through a symlink under RESOLVE_NO_XDEV;
+    - RESOLVE_CACHED unknown (EINVAL) before 5.12. In both the launcher answers what the call
+      without the flag answers;
+    - utimensat refusing AT_EMPTY_PATH and checking the nanoseconds first before 5.9;
+    - an exec of a socket answered ENXIO before 5.9;
+    - truncate checking the mount before the permission on 6.1 and earlier (6.14 checks the
+      permission first).
+More differences are accepted on older kernels, where more of the kernel entries apply. --expected
 prints each accepted difference and, at the end, how many each entry explained in the run.
 
 Open defects. DEFECTS lists the differences that are the launcher's defects, found and not yet
-fixed, each entry by what the kernel does and the cases and exact answers it covers. Every run
-prints each entry with its count of cases (--expected prints the cases), and on the kernel they
-were measured on, a whole run in which an entry covers no case fails until the entry is removed.
+fixed. Each entry names what the kernel does and the cases and exact answers it covers. Every run
+prints each entry with its count of cases (--expected prints the cases). On the kernel they were
+measured on, a whole run in which an entry covers no case fails until the entry is removed.
 
 Counts. The last line of the output gives the number of cases, of groups (one per syscall, plus
 the cases run after a chdir into the exclave) and of path forms, then the differences and those
-accepted. Most accepted differences are RESOLVE_CACHED's retries, whose count moves by a few between
-runs. The number of cases depends on the machine and the work directory: a syscall missing from the
-machine's table is left out, and so is a host-area socket address longer than sun_path's 107 bytes,
-which no program could write whole, so a deeper work directory gives fewer cases.
+accepted. Most accepted differences are RESOLVE_CACHED's retries, whose count moves by a few
+between runs. The number of cases depends on the machine and the work directory:
+  - a syscall missing from the machine's table is left out;
+  - so is a host-area socket address longer than sun_path's 107 bytes, which no program could
+    write whole, so a deeper work directory gives fewer cases.
 """
 
 import argparse
@@ -193,7 +227,6 @@ FS_IOC_FSSETXATTR = 0x401C5820  # _IOW('X', 32, struct fsxattr), the same on bot
 IN_MODIFY = 2
 IN_ONLYDIR, IN_DONT_FOLLOW = 0x01000000, 0x02000000
 STATX_BASIC_STATS = 0x7FF
-# the identity files the launcher answers from the host (8.4)
 # a new top-level name: the host's (8.1 rule 2), where bwrap's read-only root refuses it
 NEW_TOP = "/exclave-probe-top"
 # seconds one world's run of one group may take, many times the slowest group's
@@ -207,8 +240,7 @@ def hx(s: str | bytes) -> str:
 
 SOCK_STREAM, SOCK_DGRAM = 1, 2
 
-# Each of the one-letter functions makes an argument token for probe.c, named for the token's
-# letter.
+# Each one-letter function makes an argument token for probe.c and is named for the token's letter.
 
 
 def K(type_: int) -> str:  # noqa: N802 -- a token's constructor, named for its token's letter
@@ -244,8 +276,8 @@ def unwritable(host_area: str, path: str) -> bool:
     """Tell whether path is in the host area and past sun_path's 107 bytes.
 
     No program can write such an address whole. The kernel's answer would be for the cut name,
-    outside the area, so the case tests the work directory's depth rather than the translation,
-    and is left out.
+    outside the area. The case would test the work directory's depth rather than the translation,
+    so it is left out.
     """
     return path.startswith(host_area) and len(path.encode("utf-8", "surrogateescape")) > 107
 
@@ -315,8 +347,8 @@ def decode(tok: str) -> str:
     return tok
 
 
-# The probe's maze, the same in every run (make_maze): a file two directories down and the directory
-# that holds it, and a symlink of every kind
+# The probe's maze, the same in every run (make_maze): a file two directories down, the directory
+# that holds it, and a symlink of every kind.
 MAZE_FILE, MAZE_DIR = "/maze/d0/d1/f0", "/maze/d0/d1"
 MAZE_LINKS = {
     "abs": ("/maze/labs", MAZE_FILE),
@@ -347,9 +379,11 @@ def padded(head: str, tail: str, length: int) -> str:
 def chain_links(host: str) -> list[tuple[str, str]]:
     """The links of the chains at the symlink limit: (link, absolute target), a file at the end.
 
-    /maze/chain/c0 to c40 lie in the tree; n0 to n40 alternate between the tree (/maze/xchain, the
-    even ones) and the host area (hchain, the odd ones); /maze/dl/a is a link to its own directory,
-    to be walked through as often as a path names it, and /maze/dl/e0 to e19 a chain at the end.
+    - /maze/chain/c0 to c40 lie in the tree.
+    - n0 to n40 alternate between the tree (/maze/xchain, the even ones) and the host area
+      (hchain, the odd ones).
+    - /maze/dl/a is a link to its own directory, to be walked through as often as a path names it.
+    - /maze/dl/e0 to e19 are a chain at the end.
     """
 
     def node(i: int) -> str:
@@ -390,10 +424,12 @@ def set_probe_xattrs(top: str, values: tuple[tuple[str, str], ...]) -> None:
 def make_maze(root: str, host: str, launcher: str | None = None) -> None:
     """Make the probe's maze under root's /maze, every form's target named explicitly.
 
-    The forms are fixed, so that no run can lose one; the resolution oracle's maze is the random
-    one (17 item 2). /maze/xd holds an executable, wrapped in the exclave's world, whose launcher
-    is given, so that its listing there holds .real/, which the kernel's never does (8.3); the
-    host area's hreal holds a .real/ of the host's own, which every listing shows.
+    The forms are fixed, so that no run can lose one. The resolution oracle's maze is the random
+    one (17 item 2).
+
+    /maze/xd holds an executable, wrapped in the exclave's world, whose launcher is given. Its
+    listing there holds .real/, which the kernel's never does (8.3). The host area's hreal holds a
+    .real/ of the host's own, which every listing shows.
     """
     maze = os.path.join(root, "maze")
     rmtree(maze)
@@ -417,15 +453,15 @@ def make_maze(root: str, host: str, launcher: str | None = None) -> None:
         # an exclave link to a host file, and to a host directory
         ("/maze/lH", host + "/hfile"),
         ("/maze/lHD", host + "/hdir"),
-        # a link whose text ends in a slash, to a missing name and to a file: the kernel walks the
-        # text as the rest of the path, so the slash is the path's trailing slash (8.1)
+        # A link whose text ends in a slash, to a missing name and to a file. The kernel walks the
+        # text as the rest of the path, so the slash is the path's trailing slash (8.1).
         ("/maze/lS", "/maze/absent/"),
         ("/maze/lFS", "/maze/ro444/"),
         # links to the forms' directory and file, for a trailing slash after a link
         ("/maze/lD", MAZE_DIR),
         ("/maze/lF", MAZE_FILE),
-        # a relative link that climbs above the root, which stays at the root; a link to its own
-        # directory and one to the root; a link whose text is as long as a text can be
+        # A relative link that climbs above the root, which stays at the root. A link to its own
+        # directory and one to the root. A link whose text is as long as a text can be.
         ("/maze/lup", "../../.."),
         ("/maze/ldot", "."),
         ("/maze/lroot", "/"),
@@ -435,9 +471,9 @@ def make_maze(root: str, host: str, launcher: str | None = None) -> None:
         try:
             os.symlink(target, os.path.join(root, link.lstrip("/")))
         except OSError as e:
-            # a text as long as a text can be is more than some filesystems keep (XFS 1024
-            # bytes, ext4 a block less one): the link is left out, and its cases answer alike in
-            # both worlds
+            # A text as long as a text can be is more than some filesystems keep (XFS 1024
+            # bytes, ext4 a block less one). The link is left out, and its cases answer alike in
+            # both worlds.
             if e.errno != errno.ENAMETOOLONG or link != "/maze/llong":
                 raise
             print(
@@ -522,8 +558,8 @@ class Forms:
             ("opt", "/opt"),
             ("exclave_to_host", "/maze/lH"),
             ("exclave_to_host_dir", "/maze/lHD"),
-            # through an exclave link to a host directory, then into it or back out of it: .. after
-            # a link is the parent of its target, not of the link
+            # Through an exclave link to a host directory, then into it or back out of it. `..`
+            # after a link is the parent of its target, not of the link.
             ("exclave_link_mid", "/maze/lHD/inner"),
             ("exclave_link_dotdot", "/maze/lHD/../hfile"),
             # a trailing slash after a link follows it, even for lstat and the no-follow calls
@@ -602,10 +638,11 @@ class Forms:
             ("rel_root_by_dotdot", "../" * h.count("/") + "."),
             ("rel_etc_by_dotdot", "../" * h.count("/") + "etc/passwd"),
         ]
-        # the host's trust directory (8.4): a subject-hash link in it, the .pem link it names, which
-        # leads out of it to the host's certificate, the two followed by a slash and by .., a .. out
-        # of the directory, a name the host lacks and the bundle; chosen from this host's directory,
-        # and left out where it has no hash link
+        # The host's trust directory (8.4), chosen from this host's directory and left out where it
+        # has no hash link:
+        # - a subject-hash link in it, also followed by a slash and by ..;
+        # - the .pem link it names, which leads out of it to the host's certificate;
+        # - a .. out of the directory, a name the host lacks, and the bundle.
         self.trust: list[tuple[str, str]] = []
         found = tree.host_trust_link()
         if found:
@@ -628,8 +665,8 @@ class Forms:
             ("fault_null", "n:"),
             ("fault_unmapped", "u:"),
         ]
-        # no /tmp here: bwrap's bind makes it another mount, so a link or rename into it is EXDEV
-        # there and not natively
+        # No /tmp here. bwrap's bind makes it another mount, so a link or rename into it is EXDEV
+        # there and not natively.
         self.few = [
             (n, S(p))
             for n, p in [
@@ -795,15 +832,15 @@ def generate(
         ("wr_dir", O_WRONLY | O_DIRECTORY),
         ("rd_dir_nofollow", O_RDONLY | O_DIRECTORY | O_NOFOLLOW),
         ("tmpfile", O_RDWR | O_TMPFILE),
-        # the flag word's own rules, before any lookup (build_open_flags): O_TMPFILE wants write
-        # access and O_DIRECTORY beside it, and refuses O_CREAT; open's O_PATH drops O_CREAT
+        # The flag word's own rules, before any lookup (build_open_flags). O_TMPFILE wants write
+        # access and O_DIRECTORY beside it, and refuses O_CREAT. open's O_PATH drops O_CREAT.
         ("tmpfile_rd", O_RDONLY | O_TMPFILE),
         ("tmpfile_creat", O_RDWR | O_TMPFILE | O_CREAT),
         ("tmpfile_bare", O_RDWR | (O_TMPFILE & ~O_DIRECTORY)),
         ("path_dir_creat", O_PATH | O_DIRECTORY | O_CREAT),
-        # may_open's other answers: an access mode of 3 is checked as a read-write open and
-        # opened as neither, so it succeeds on a read-only mount; O_NOATIME is the owner's;
-        # O_EXCL without O_CREAT follows symlinks
+        # may_open's other answers. An access mode of 3 is checked as a read-write open and
+        # opened as neither, so it succeeds on a read-only mount. O_NOATIME is the owner's.
+        # O_EXCL without O_CREAT follows symlinks.
         ("acc3", 3),
         ("rd_noatime", O_RDONLY | O_NOATIME),
         ("rd_excl", O_RDONLY | O_EXCL),
@@ -816,7 +853,7 @@ def generate(
         # coreutils' stat and ls pass it; nothing in an exclave is an automount point
         ("no_automount", AT_NO_AUTOMOUNT),
     ]
-    # a bound host directory the kernel's world can write to, /tmp aside, is left as it is: the
+    # A bound host directory the kernel's world can write to, /tmp aside, is left as it is. The
     # two worlds would share what one of them changed there (an xattr set, a socket bound), and
     # the host is not the probe's to change. /tmp is sticky, so an xattr there is refused and a
     # relative bind there is cleaned up between the worlds.
@@ -867,9 +904,9 @@ def generate(
         if n not in mutable:
             add("removexattr", n, p, S("user.probe"))
             add("lremovexattr", n, p, S("user.probe"))
-        # an identity file's watches in a group of their own: a watch descriptor names an inode
-        # within one process, so a watch on the link and one on its target are told apart by the
-        # follow and no-follow answers side by side, and the numbering of the others stays
+        # An identity file's watches run in a group of their own. A watch descriptor names an
+        # inode within one process, so a watch on the link and one on its target are told apart
+        # by the follow and no-follow answers side by side. The numbering of the others stays.
         group = "inotify_identity" if n in {"passwd", "resolv"} else None
         add("inotify_add_watch", n, "I:", p, I(IN_MODIFY))
         add("inotify_add_watch", n + "/dont_follow", "I:", p, I(IN_MODIFY | IN_DONT_FOLLOW))
@@ -1110,8 +1147,8 @@ def generate(
         I(AT_EMPTY_PATH),
     )
     add("newfstatat", "fd_null", F(O_RDONLY, forms.file), "n:", B("stat", 256), I(0))
-    # AT_EMPTY_PATH with an empty or a NULL path: the *xattrat and file_*attr calls name the
-    # descriptor either way (getname_maybe_null)
+    # AT_EMPTY_PATH with an empty or a NULL path. The *xattrat and file_*attr calls name the
+    # descriptor either way (getname_maybe_null).
     for fn, d in (
         ("fd", F(O_RDONLY, forms.file)),
         ("hostfd", F(O_RDONLY, forms.host + "/hfile")),
@@ -1181,8 +1218,8 @@ def generate(
                 ("exchange_noreplace", RENAME_EXCHANGE | RENAME_NOREPLACE),
             ):
                 add("renameat2", f"{lab}/{fn}", I(AT_FDCWD), p1, I(AT_FDCWD), p2, I(fl))
-    # a last component that is ".", ".." or the root, either side: do_renameat2 answers EBUSY
-    # before the write check
+    # A last component that is ".", ".." or the root, on either side. do_renameat2 answers EBUSY
+    # before the write check.
     dots = [
         ("dot_last", S(forms.dir + "/.")),
         ("dotdot_last", S(forms.dir + "/..")),
@@ -1209,10 +1246,12 @@ def generate(
             lab = f"{n1}->{n2}"
             add("renameat", lab, d1, p1, d2, p2)
             add("linkat", lab, d1, p1, d2, p2, I(0))
-    # a trailing slash on either name of a rename or a link: the last name is looked up in its
-    # parent, a symlink included, and the slash is the call's to judge (filename_renameat2: ENOTDIR
-    # unless the source is a directory, EEXIST under RENAME_NOREPLACE first; filename_create for
-    # link's new name: EEXIST or ENOENT; a lookup for its old name, which follows)
+    # A trailing slash on either name of a rename or a link. The last name is looked up in its
+    # parent, a symlink included, and the slash is the call's to judge:
+    # - filename_renameat2: ENOTDIR unless the source is a directory, EEXIST under
+    #   RENAME_NOREPLACE first;
+    # - filename_create for link's new name: EEXIST or ENOENT;
+    # - a lookup for link's old name, which follows.
     slashed = [
         ("host_link_slash", S(forms.host + "/hlink/")),
         ("host_link_dir_slash", S(forms.host + "/hlnkdir/")),
@@ -1268,8 +1307,8 @@ def generate(
         S("/maze/hnew"),
         I(AT_EMPTY_PATH),
     )
-    # AT_EMPTY_PATH on a descriptor whose file has no path: the kernel's own answer through the
-    # descriptor (EXDEV, EPERM, or the link itself since 6.10)
+    # AT_EMPTY_PATH on a descriptor whose file has no path. The kernel answers through the
+    # descriptor: EXDEV, EPERM, or the link itself since 6.10.
     for n, d in forms.pathless:
         new = S(f"{forms.host}/hlinked_{n}")
         add("linkat", n + "_empty", d, S(""), I(AT_FDCWD), new, I(AT_EMPTY_PATH))
@@ -1283,15 +1322,15 @@ def generate(
         add("fsetxattr", n + "/empty_name", f, S(""), S("v"), I(1), I(0))
         add("fremovexattr", n + "/empty_name", f, S(""))
         add("fstatfs", n, f, B("raw", 256))
-        # not on a host file: ext4 on 5.10 to 6.1 refuses to clear the extent flag of a file
-        # recreated moments after its predecessor was deleted (13), which the reset does
+        # Not on a host file. ext4 on 5.10 to 6.1 refuses to clear the extent flag of a file
+        # recreated moments after its predecessor was deleted (13), as the reset does.
         if not n.startswith("host"):
             add("ioctl", n + "/setflags", f, I(FS_IOC_SETFLAGS), B("raw", 8))
             add("ioctl", n + "/fssetxattr", f, I(FS_IOC_FSSETXATTR), B("raw", 28))
             add("ioctl", n + "/setflags_null", f, I(FS_IOC_SETFLAGS), "n:")
             add("ioctl", n + "/fssetxattr_null", f, I(FS_IOC_FSSETXATTR), "n:")
-    # listings and fstat: a directory of the tree with a wrapper, whose .real/ the kernel's tree has
-    # not, and the host's own .real/, which stays (8.3); getdents is x86-64's alone
+    # Listings and fstat: a directory of the tree with a wrapper, whose .real/ the kernel's tree
+    # lacks, and the host's own .real/, which stays (8.3). getdents is x86-64's alone.
     listed = [*forms.fds, ("wrapped_dir", F(O_RDONLY | O_DIRECTORY, "/maze/xd"))]
     listed.append(("host_real", F(O_RDONLY | O_DIRECTORY, forms.host + "/hreal")))
     for n, f in listed:
@@ -1328,16 +1367,16 @@ def generate(
     add("chdir", "back", S(forms.host))
     add("getcwd", "back", B("cwd", 4096), I(4096))
     group = None
-    # O_DIRECTORY|O_CREAT, EINVAL since 6.3, last in its groups: before 6.3 it creates a file, which
-    # the cases after it would see in one world only
+    # O_DIRECTORY|O_CREAT, EINVAL since 6.3, last in its groups. Before 6.3 it creates a file, which
+    # the cases after it would see in one world only.
     for n, p in forms.paths:
         add("open", n + "/dir_creat", p, I(O_DIRECTORY | O_CREAT), I(0o644))
     for n, d, p in forms.at:
         add("openat", n + "/dir_creat", d, p, I(O_DIRECTORY | O_CREAT), I(0o644))
     # A rename or a link that names the host's trust directory runs before the rest of its group,
-    # while the host area is as the reset made it. None of them can change it, a name this user
-    # could change being only looked at, and the native run, which answers these and none of the
-    # area's own renames, then starts where the launcher's did
+    # while the host area is as the reset made it. None of them can change it, since a name this
+    # user could change is only looked at. The native run answers these and none of the area's own
+    # renames, so it then starts where the launcher's did.
     trust = {lexical(p) for _n, p in forms.trust}
     first = {
         i
@@ -1370,9 +1409,9 @@ def host_reset(host: str, forms: Forms, probe: str) -> None:
     Its links into the exclave name the forms' file, directory and wrapper, so that the forms that
     cross from the host into the tree reach something in both worlds.
     """
-    # a chmod of /proc/self/exe takes the probe's own x bit, and an xattr case leaves an attribute
-    # on it: the probe written again as a new file has neither, on any Python (a musl build has no
-    # os.listxattr), and the default label
+    # A chmod of /proc/self/exe takes the probe's own x bit, and an xattr case leaves an attribute
+    # on it. The probe written again as a new file has neither, on any Python (a musl build has no
+    # os.listxattr), and it has the default label.
     with open(probe, "rb") as f:
         data = f.read()
     with open(probe + ".reset", "wb") as f:
@@ -1409,10 +1448,12 @@ def host_reset(host: str, forms: Forms, probe: str) -> None:
 def run_bwrap(root: str, host: str, _bindir: str, probe: str, cases: str) -> tuple[int, str, str]:
     """The kernel's projection of the tree.
 
-    The unwrapped tree read-only at /, and the visibility rule of 8.1 spelt in bwrap's terms: every
-    placeholder of the tree is the host's directory, the kernel's volatile directories are the
-    host's, the identity files are the host's files with the host's permissions, and the identity
-    directories the host's directories, with the directories their links lead to (8.4).
+    The unwrapped tree read-only at /, and the visibility rule of 8.1 spelt in bwrap's terms:
+    - every placeholder of the tree is the host's directory;
+    - the kernel's volatile directories are the host's;
+    - the identity files are the host's files with the host's permissions;
+    - the identity directories are the host's directories, with the directories their links lead
+      to (8.4).
     """
     args = ["bwrap", "--ro-bind", root, "/", "--proc", "/proc", "--dev-bind", "/dev", "/dev"]
     for top in sorted(os.listdir(root)):
@@ -1452,7 +1493,7 @@ def run_bwrap(root: str, host: str, _bindir: str, probe: str, cases: str) -> tup
         "--setenv",
         "LANG",
         "C.UTF-8",
-        # the border constants of 6.2; TZ is dropped there
+        # the border constants of 6.2; the border drops TZ
         "--setenv",
         "SHELL",
         "/bin/sh",
@@ -1465,8 +1506,8 @@ def snapshot(top: str, *, wrapped: bool = False) -> dict[str, str]:
     """What a tree holds, by path relative to top.
 
     Each entry's type and permissions, a file's size and link count, a link's text, its user.probe
-    attribute and its mtime, "now" for any time past 10 000 s, which no case sets. A wrapped tree is
-    read as its programs see it: each wrapper as its original, and no .real/ (6.1, 8.3).
+    attribute and its mtime, "now" for any time past 10 000 s, which no case sets. A wrapped tree
+    is read as its programs see it: each wrapper as its original, and no .real/ (6.1, 8.3).
     """
     getxattr = getattr(os, "getxattr", None)
     out: dict[str, str] = {}
@@ -1550,9 +1591,9 @@ def run_native(root: str, host: str, probe: str, cases: str) -> tuple[int, str, 
 def as_the_host_sees(toks: list[str]) -> list[str]:
     """A case's arguments as the host names them.
 
-    A descriptor on a directory of the maze, with a relative path that climbs out of the tree, is
-    AT_FDCWD with the path's lexical form: the host has no /maze, and the walk out of it crosses no
-    link.
+    A descriptor on a directory of the maze, with a relative path that climbs out of the tree,
+    becomes AT_FDCWD with the path's lexical form. The host has no /maze, and the walk out of it
+    crosses no link.
     """
     out = []
     base: str | None = None
@@ -1575,9 +1616,10 @@ def native_cases(
 ) -> list[tuple[int, list[str]]]:
     """A group's cases the native run answers, as the host names them (as_the_host_sees).
 
-    Those whose truth is the host's: a case that names a bound host path, or a chown to root, and no
-    path of the tree's, nor one of unsafe, the bound paths whose directory this user can write:
-    there a call the other worlds refuse could succeed, which the host is not the probe's to change.
+    These are the cases whose truth is the host's: a case that names a bound host path, or a chown
+    to root, and no path of the tree's. Nor may it name one of unsafe, the bound paths whose
+    directory this user can write. There a call the other worlds refuse could succeed, and the
+    host is not the probe's to change.
     """
     out = []
     for i, (label, n, toks, group) in enumerate(mine):
@@ -1595,8 +1637,9 @@ def native_cases(
 def writable_in_bwrap(forms: Forms, root: str, host: str, bindir: str) -> set[str]:
     """The bound host paths (BOUND), directories and files, that the kernel's world can write to.
 
-    Asked in that world rather than here: an unprivileged bwrap gives its user the capabilities of
-    its own user namespace, so a path this user owns but cannot write to is writable there.
+    They are asked in that world rather than here. An unprivileged bwrap gives its user the
+    capabilities of its own user namespace, so a path this user owns but cannot write to is
+    writable there.
     """
     dirs = [
         (n, d)
@@ -1634,13 +1677,14 @@ def watch_numbers(
 ) -> tuple[list[str], list[str]]:
     """The inotify_add_watch answers with their watch descriptors numbered by first appearance.
 
-    The probe keeps one inotify instance, so that a watch descriptor names an inode (probe.c), but
-    the instance numbers its watches in order: one case the worlds answer differently under a
-    rule (the kernel's ELOOP at exactly MAXSYMLINKS links, which its retried walk may give) adds
-    a watch in one world and shifts every later number there. Each world's numbers are replaced
-    by the order of their first appearance among the cases both worlds answered with a
-    descriptor, which keeps what a descriptor says, two cases that reach one inode answer the
-    same, and drops the count.
+    The probe keeps one inotify instance, so that a watch descriptor names an inode (probe.c). The
+    instance numbers its watches in order, though. One case the worlds answer differently under a
+    rule adds a watch in one world and shifts every later number there. An example is the
+    kernel's ELOOP at exactly MAXSYMLINKS links, which its retried walk may give.
+
+    Each world's numbers are replaced by the order of their first appearance among the cases both
+    worlds answered with a descriptor. This keeps what a descriptor says, that two cases that reach
+    one inode answer the same, and drops the count.
     """
     numbers: tuple[dict[str, int], dict[str, int]] = ({}, {})
 
@@ -1691,7 +1735,7 @@ MAXSYMLINKS_RETRY = (
 def at_maxsymlinks(label: str, errs: tuple[int, int]) -> bool:
     """A walk of more than MAXSYMLINKS / 2 links the kernel answered ELOOP and the launcher did not.
 
-    chain_40 and dir_links_40 walk 40 links; dir_links_41 walks 21 to the parent of its last name,
+    chain_40 and dir_links_40 walk 40 links. dir_links_41 walks 21 to the parent of its last name,
     where a call that does not follow that name stops (symlink, lstat, unlink).
     """
     return (
@@ -1701,8 +1745,8 @@ def at_maxsymlinks(label: str, errs: tuple[int, int]) -> bool:
     )
 
 
-# The bound host paths, the host's entries bound into bwrap's read-only root: there the host's own
-# answer is the expectation (8.1, 8.4)
+# The bound host paths: the host's entries bound into bwrap's read-only root, where the host's own
+# answer is the expectation (8.1, 8.4).
 BOUND = {
     "passwd": "/etc/passwd",
     "resolv": "/etc/resolv.conf",
@@ -1764,8 +1808,8 @@ def named_paths(name: str, toks: list[str], host: str) -> tuple[str, ...]:
 def empty_names(toks: list[str], host: str) -> tuple[str, ...]:
     """The directory each empty path of a case names under AT_EMPTY_PATH.
 
-    Its descriptor's path, or the host area, the working directory; named_paths leaves an empty
-    path out.
+    That is its descriptor's path, or the host area, the working directory. named_paths leaves an
+    empty path out.
     """
     base: str | None = host
     out = []
@@ -1795,14 +1839,14 @@ def failed(answer: str) -> bool:
 def alike(call: str, a: str, b: str) -> bool:
     """Whether two answers to call succeed alike or refuse alike, whatever each names.
 
-    The errno, which an exec's answer carries in its child's wait status.
+    A refusal is compared by its errno, which an exec's answer carries in its child's wait status.
     """
     x, y = exec_errnos(a, b) if call in {"execve", "execveat"} else errnos(a, b)
     return x == y and failed(a) == failed(b)
 
 
-# The form ca_bundle's file on a host that has its directory and not the file, as Fedora 44 has,
-# whose /etc/pki/tls/certs holds the hash links and no bundle
+# The form ca_bundle's file, and whether the host has its directory and not the file. Fedora 44's
+# /etc/pki/tls/certs, for one, holds the hash links and no bundle.
 BUNDLE = "/etc/pki/tls/certs/ca-bundle.crt"
 HOST_LACKS_BUNDLE = os.path.isdir(os.path.dirname(BUNDLE)) and not os.path.lexists(BUNDLE)
 
@@ -1810,7 +1854,7 @@ HOST_LACKS_BUNDLE = os.path.isdir(os.path.dirname(BUNDLE)) and not os.path.lexis
 # The calls that take two names: a rename or a link
 PAIRS = ("rename", "renameat", "renameat2", "link", "linkat")
 # The calls that only look at what they name. An open is one of them unless its flags could make
-# or empty a file, which only_looks decides
+# or empty a file, which only_looks decides.
 LOOKS = frozenset(
     {
         "access",
@@ -1866,8 +1910,8 @@ def only_looks(name: str, toks: list[str]) -> bool:
 def host_names(name: str, toks: list[str], host: str) -> set[str]:
     """The host's own entries a case names, lexically.
 
-    A bound host path or a name in an identity directory. /tmp is the probe's to use: sticky, and
-    its names there carry its pid.
+    An entry is a bound host path or a name in an identity directory. /tmp is the probe's to use:
+    it is sticky, and the probe's names there carry its pid.
     """
     paths = {lexical(r) for r in named_paths(name, toks, host)}
     return {
@@ -1880,8 +1924,8 @@ def host_names(name: str, toks: list[str], host: str) -> set[str]:
 def changeable(path: str) -> bool:
     """Whether a call of this user's could change what a host path names, or the name itself.
 
-    A regular file or a directory this user owns or can write, or a name in a directory it can
-    write. A device takes a write and keeps nothing.
+    It could change a regular file or a directory it owns or can write, or a name in a directory it
+    can write. A device takes a write and keeps nothing.
     """
     try:
         st = os.stat(path)
@@ -1895,8 +1939,8 @@ def changeable(path: str) -> bool:
 def host_marks(paths: frozenset[str]) -> dict[str, tuple[int, ...]]:
     """What a change would move on each path.
 
-    The type, mode, owner, link count, size and times of change of what it names and of the name
-    itself.
+    These are the type, mode, owner, link count, size and times of change, of what it names and of
+    the name itself.
     """
     out: dict[str, tuple[int, ...]] = {}
     for p in sorted(paths):
@@ -1923,16 +1967,16 @@ def host_marks(paths: frozenset[str]) -> dict[str, tuple[int, ...]]:
 def apart(c: Ctx) -> bool:
     """Whether a case names two host paths that bwrap binds apart.
 
-    Two bound host entries, or one and a name in the probe's own area, its working directory by an
-    empty path among them.
+    These are two bound host entries, or one and a name in the probe's own area, the area's
+    working directory included when an empty path names it.
     """
     bound = BOUND_PATHS & set(c.paths)
     named = (*c.paths, *c.empty)
     return len(bound) >= 2 or (len(bound) == 1 and any(under(p, c.area) for p in named))
 
 
-# differences with a reason: (syscall name or None, predicate on (label, bwrap answer, launcher
-# answer, Ctx), reason). The list is part of the design (17): each entry names the rule that makes
+# Differences with a reason: (syscall name or None, predicate on (label, bwrap answer, launcher
+# answer, Ctx), reason). The list is part of the design (17). Each entry names the rule that makes
 # the difference right, the cases it covers by their flag and form, and the launcher's answer it
 # allows.
 EXPECTED: list[tuple[str | None, Callable[[str, str, str, Ctx], object], str]] = [
@@ -2268,8 +2312,8 @@ EXPECTED: list[tuple[str | None, Callable[[str, str, str, Ctx], object], str]] =
 ]
 
 # The syscalls the probe issues that came after the matrix's oldest kernel, 3.10, with the release
-# that added each: a kernel before it answers ENOSYS, and the handler answers what it can from its
-# own rule and re-issues the rest, so only the error cases differ.
+# that added each. A kernel before it answers ENOSYS. The handler answers what it can from its own
+# rule and re-issues the rest, so only the error cases differ.
 ADDED = {
     "renameat2": (3, 15),
     "execveat": (3, 19),
@@ -2296,9 +2340,9 @@ EXPECTED.extend(
     for call, since in ADDED.items()
 )
 
-# execveat's flags: AT_EXECVE_CHECK is 6.14+, an unknown flag before it, and the handler looks the
-# name up before it re-issues the check; and a kernel before the one measured, 7.0, may read the
-# name before it refuses a flag it does not know. The handler answers as 7.0 does.
+# execveat's flags. AT_EXECVE_CHECK is 6.14+, an unknown flag before it, and the handler looks the
+# name up before it re-issues the check. A kernel before the one measured, 7.0, may read the name
+# before it refuses a flag it does not know. The handler answers as 7.0 does.
 EXPECTED.extend(
     [
         (
@@ -2344,7 +2388,7 @@ EXPECTED.extend(
 )
 
 # Before 6.13 the xattr calls looked the path up, or took a descriptor's mount for writing, before
-# they read the name, the flags and the size; the handler answers as the newer kernels do.
+# they read the name, the flags and the size. The handler answers as the newer kernels do.
 EXPECTED.extend(
     (
         call,
@@ -2363,10 +2407,10 @@ EXPECTED.extend(
 
 
 # Launcher defects the probe has found and the handler has yet to fix: differences no rule makes
-# right. Each entry is (what the kernel does, a predicate on (syscall, label, bwrap answer, launcher
-# answer, Ctx)) naming the cases and the exact answers it covers, and whether this host can show
-# it at all. Every run prints each entry with its count of cases, and on the kernel they were
-# measured on, 7.0 and later, a whole run in which an entry the host can show matches no case
+# right. Each entry is (what the kernel does, a predicate, whether this host can show it at all).
+# The predicate, on (syscall, label, bwrap answer, launcher answer, Ctx), names the cases and the
+# exact answers it covers. Every run prints each entry with its count of cases. On the kernel they
+# were measured on, 7.0 and later, a whole run in which an entry the host can show matches no case
 # fails, so that the fix removes the entry.
 DEFECTS_MEASURED = (7, 0)
 DEFECTS: list[tuple[str, Callable[[str, str, str, str, Ctx], object], Callable[[], bool]]] = []
@@ -2403,8 +2447,8 @@ def main() -> int:
     given, work = os.path.abspath(args.exclave), os.path.abspath(args.work)
     rmtree(work)
     os.makedirs(work)
-    # an earlier run that died left its area behind; a running one (the gate runs several) keeps
-    # its own
+    # An earlier run that died left its area behind. A running one (the gate runs several) keeps
+    # its own.
     for d in os.listdir("/tmp"):
         if d.startswith("exclave-probe-"):
             try:
@@ -2413,12 +2457,11 @@ def main() -> int:
                 rmtree(os.path.join("/tmp", d))
             except PermissionError:
                 pass
-    # the launcher's world, a copy of the exclave relinked with the build (17), and the kernel's,
-    # an unwrapped copy of the tree, kept between runs; the same maze, made anew, in both
+    # The launcher's world, a copy of the exclave relinked with the build (17), and the kernel's,
+    # an unwrapped copy of the tree, both kept between runs. The same maze is made anew in both.
     ex, root = tree.kept_worlds(given, "syscalls")
-    tree.identity_links(
-        root
-    )  # the placeholders, the host's link texts and mount points for their targets
+    # the placeholders, the host's link texts and mount points for their targets
+    tree.identity_links(root)
     # ".." from the host area is a directory the reset owns
     host = os.path.join(work, "area", "host")
     for r, launcher in (
@@ -2426,10 +2469,9 @@ def main() -> int:
         (os.path.join(ex, "tree"), os.path.join(ex, ".exclave", "launcher")),
     ):
         make_maze(r, host, launcher)
-    for (
-        f
-    ) in tree.IDENTITY_FILES:  # as oracle_ns: the host's link text in the copy, its target bound
-        # where the launcher maps each, through the tree's links (tree.tree_place, 8.4)
+    # as oracle_ns: the host's link text in the copy, its target bound where the launcher maps
+    # each, through the tree's links (tree.tree_place, 8.4)
+    for f in tree.IDENTITY_FILES:
         p_ = tree.tree_place(root, f)
         if p_ is not None and os.path.islink(f) and os.path.lexists(p_):
             os.remove(p_)
@@ -2440,14 +2482,14 @@ def main() -> int:
                 with open(tp, "wb"):
                     pass
     forms = Forms(root, host)
-    # the trust directory's forms name host paths bound into the kernel's world (8.4), all but the
-    # climb out of it, which lands in the tree
+    # The trust directory's forms name host paths bound into the kernel's world (8.4), all but the
+    # climb out of it, which lands in the tree.
     global BOUND_PATHS  # noqa: PLW0603 -- the host's names, known only once Forms has chosen them
     BOUND.update({n: lexical(p) for n, p in forms.trust if n != "ca_dotdot"})
     BOUND_PATHS = frozenset(BOUND.values())
-    # a tree file the probe names has a copy of its own in the kernel's world, not a hard link to
-    # the given exclave's: another gate step may be running that program, and a write-open of it
-    # would be ETXTBSY there, an answer about the gate rather than the rule
+    # A tree file the probe names has a copy of its own in the kernel's world, not a hard link to
+    # the given exclave's. Another gate step may be running that program, and a write-open of it
+    # would be ETXTBSY there, an answer about the gate rather than the rule.
     for v in (forms.file, forms.true, forms.sh, *forms.link.values()):
         real = os.path.join(root, tree.resolve(root, v).lstrip("/"))
         if os.path.isfile(real) and not os.path.islink(real) and os.lstat(real).st_nlink > 1:
@@ -2475,17 +2517,18 @@ def main() -> int:
         )
     nr = kernel_table(roots=(root, "/"))
     writable = writable_in_bwrap(forms, root, host, bindir)
-    # a bound host path this user can write, in the kernel's world or here (GitHub's runners keep a
-    # world-writable zone file behind /etc/localtime), is the host's to keep: the cases that change
-    # it are left out, since the three worlds would otherwise change one host file in turn and
-    # each see the last one's leftovers; /tmp is sticky, so the cases there are safe (generate)
+    # A bound host path this user can write, in the kernel's world or here, is the host's to keep.
+    # GitHub's runners, for one, keep a world-writable zone file behind /etc/localtime. The cases
+    # that change it are left out, since the three worlds would otherwise change one host file in
+    # turn and each see the last one's leftovers. /tmp is sticky, so the cases there are safe
+    # (generate).
     here = {
         n
         for n, p in forms.paths
         if n in BOUND and (d := raw_of(p)) is not None and os.access(d, os.W_OK)
     }
-    # a name in the trust directory, a missing one among them, is the host's to keep where this user
-    # can write the directory, as root can
+    # A name in the trust directory, a missing one among them, is the host's to keep where this
+    # user can write the directory, as root can.
     if forms.trust and os.access("/etc/ssl/certs", os.W_OK):
         here |= {n for n, _ in forms.trust}
     mutable = (writable | here) - {"tmp"}
@@ -2501,11 +2544,12 @@ def main() -> int:
                 + ("; the cases that change it are left out" if n in mutable else "")
             )
     cases = generate(forms, nr, os.getuid(), os.getgid(), mutable)
-    # A host entry this user could change is only looked at, by any form that names it: the host is
-    # not the probe's to change, whatever its modes are (GitHub's runners keep /usr/share writable
-    # to all, the certificates behind the trust directory's links among it). Without protected
-    # hard links a link from any host file would give it a name in the area, so none is made; a
-    # kernel that keeps the setting from its users (4.15's file is root's alone) is taken so
+    # A host entry this user could change is only looked at, by any form that names it. The host
+    # is not the probe's to change, whatever its modes are. GitHub's runners keep /usr/share
+    # writable to all, the certificates behind the trust directory's links among it.
+    # Without protected hard links, a link from any host file would give it a name in the area, so
+    # none is made. A kernel that keeps the setting from its users (4.15's file is root's alone) is
+    # taken to leave them unprotected.
     named = {p for _label, n, toks, _group in cases for p in host_names(n, toks, host)}
     keep = frozenset(p for p in named if changeable(p))
     try:

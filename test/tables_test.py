@@ -2,19 +2,25 @@
 
     test/tables_test.py
 
-The host identity files (8.4) are listed in src/vis.c, tool/layout.go and test/tree.py; the
-volatile directories (8.1) in src/vis.c, tool/format/format.go, the one copy the command and
-unpack share, and test/tree.py, the one the tests share; the identity directories (8.1 rule 5) in
-src/vis.c, tool/paths.go and test/tree.py; and the syscalls
-src/filter.c traps are exactly the ones `dispatch` in src/handler.c has a case for, since a trapped
-call without one is answered ENOSYS (7.4.3), and the ones `sysname` there names for the log, but
-for the three it leaves to its default. The values others restate are held to their sources too:
-the syscall page's address, the cache's kinds and PATH_MAX in the unit tests that cannot include
-src/common.h beside libc's headers, and the syscall ceiling in test/filter_test.c; the log
-format's version in tool/log.go; and the CPU levels a manifest may name, in tool/search.go and
-src/isa.c. Each is read from its source here, so a table changed in one place fails the gate's
-unit step. Prints one line per table; the exit status is the number
-that differ.
+The tables held to one another:
+- the host identity files (8.4), in src/vis.c, tool/layout.go and test/tree.py;
+- the volatile directories (8.1), in src/vis.c, tool/format/format.go (the one copy the command
+  and unpack share) and test/tree.py (the one the tests share);
+- the identity directories (8.1 rule 5), in src/vis.c, tool/paths.go and test/tree.py;
+- the syscalls src/filter.c traps, which are exactly the ones `dispatch` in src/handler.c has a
+  case for, since a trapped call without one is answered ENOSYS (7.4.3);
+- the same syscalls and the ones `sysname` there names for the log, but for the three it leaves to
+  its default.
+
+The values others restate are held to their sources too:
+- the syscall page's address, the cache's kinds and PATH_MAX, in the unit tests that cannot
+  include src/common.h beside libc's headers, and PATH_MAX in tool/paths.go;
+- the syscall ceiling, in test/filter_test.c;
+- the log format's version, in tool/log.go;
+- the CPU levels a manifest may name, in tool/search.go and src/isa.c.
+
+Each is read from its source here, so a table changed in one place fails the gate's unit step.
+The driver prints one line per table, and its exit status is the number that differ.
 """
 
 import os
@@ -175,8 +181,8 @@ def main() -> int:
             "tool/log.go": go_log.group(1) if go_log else "",
         },
     )
-    # the levels each launcher knows, by the names src/isa.c compares (aarch64's block, then
-    # x86-64's), and the command's lists in its machines' order, x86-64 first
+    # The levels each launcher knows, by the names src/isa.c compares (aarch64's block, then
+    # x86-64's), and the command's lists in its machines' order, x86-64 first.
     isa = read("src/isa.c")
     a64, x86 = isa[isa.index("#if defined(__aarch64__)") :].split("#else", 1)
     go_cpus = re.findall(r'\[\]string\{("[^}]*")\}\},', read("tool/search.go"))

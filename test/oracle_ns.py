@@ -1,11 +1,15 @@
 """Compare an exclave under the launcher with its tree under bwrap: the namespace oracle (17).
 
 The same tree runs twice: under `bwrap` with the unwrapped tree bound read-only at `/`, and under
-the launcher. Exit status, stdout and stderr are compared, a workload meant to succeed must show
-under bwrap what it is meant to, so that one that fails alike in both worlds is not taken for a
-pass, and the suite's path programs whose answers the kernel can give, the read-only matrix among
-them, run under bwrap so that their expectations are checked against the kernel itself rather than
-against the launcher. Needs user namespaces and bwrap; says so and exits 77 when it cannot run.
+the launcher.
+- Exit status, stdout and stderr are compared.
+- A workload meant to succeed must show under bwrap what it is meant to, so that one that fails
+  alike in both worlds is not taken for a pass.
+- The suite's path programs whose answers the kernel can give, the read-only matrix among them,
+  run under bwrap. Their expectations are then checked against the kernel itself rather than
+  against the launcher.
+
+The oracle needs user namespaces and bwrap, and says so and exits 77 when it cannot run.
 
     test/oracle_ns.py --exclave EXCLAVE [--work DIR] [--keep]
 """
@@ -27,7 +31,6 @@ from harness import cannot_run, run
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 
-# the identity files the launcher answers from the host (8.4)
 # seconds a run of either world may take; the slowest workload, a compile, takes well under one
 TIMEOUT = 60
 
@@ -50,11 +53,13 @@ def has(root: str, name: str) -> bool:
     return os.path.lexists(tree.tool(root, name))
 
 
-# Shell workloads by virtual path, $W the host work directory, writable in both worlds, each with
-# what it is meant to show when it does its job, asked of the kernel's world: a predicate on
-# (stdout, the tree's root) for a workload meant to succeed, which must also exit 0 and say nothing
-# on stderr, or None for one that is about failures. A workload that fails the same way in both
-# worlds compares equal and tests nothing, as one on a tool or a file the tree lacks would.
+# Shell workloads by virtual path. $W is the host work directory, writable in both worlds. Each has
+# what it is meant to show when it does its job, asked of the kernel's world:
+# - a predicate on (stdout, the tree's root) for a workload meant to succeed, which must also exit
+#   0 and say nothing on stderr;
+# - None for one that is about failures.
+# A workload that fails the same way in both worlds compares equal and tests nothing, as one on a
+# tool or a file the tree lacks would.
 WORKLOADS: list[tuple[str, Callable[[str, str], bool] | None]] = [
     (
         "cat /etc/passwd | head -3",
@@ -125,8 +130,8 @@ WORKLOADS: list[tuple[str, Callable[[str, str], bool] | None]] = [
     ),
     ("stat -f -c '%T' /usr; touch /usr/bin/true 2>&1; chmod 600 /usr/bin/true 2>&1; echo $?", None),
     ("date +%Z; TZ=Asia/Tokyo date +%Z; ls /etc/localtime 2>&1 | wc -l", None),
-    # the host's trust directory (8.4): its listing, a link's text, a climb out of it into the tree
-    # and whether it can be written; the links' targets are not bound here, so nothing follows them
+    # The host's trust directory (8.4): its listing, a link's text, a climb out of it into the tree,
+    # and whether it can be written. The links' targets are not bound here, so nothing follows them.
     (
         (
             "ls /etc/ssl/certs | wc -l; for f in $(ls /etc/ssl/certs | head -3); "
@@ -180,10 +185,12 @@ def run_bwrap(
     """Run a shell command under bwrap with root read-only at /, where the kernel answers.
 
     The work directory is bound at its own path. Its top-level directory becomes a tmpfs, so that
-    bwrap can make the mount point inside the read-only root, where the tree ships that directory as
-    an empty placeholder. The identity directories are bound as tree.identity_dir_binds says, with
-    their links' target directories where identity_targets asks for them. After timeout seconds
-    the run is killed with its process group and TimeoutExpired raised.
+    bwrap can make the mount point inside the read-only root, where the tree ships that directory
+    as an empty placeholder.
+
+    The identity directories are bound as tree.identity_dir_binds says, with their links' target
+    directories where identity_targets asks for them. After timeout seconds the run is killed with
+    its process group and TimeoutExpired raised.
     """
     top = "/" + work.split("/")[1]
     args = [
@@ -220,7 +227,7 @@ def run_bwrap(
         "--setenv",
         "LANG",
         "C.UTF-8",
-        # the border constants of 6.2; TZ is dropped there, so the zone is /etc/localtime's
+        # the border constants of 6.2; the border drops TZ, so the zone is /etc/localtime's
         "--setenv",
         "SHELL",
         "/bin/sh",
@@ -231,14 +238,14 @@ def run_bwrap(
     for f in tree.IDENTITY_FILES:
         if os.path.exists(f) and (p := tree.tree_place(root, f)) is not None and os.path.lexists(p):
             if os.path.islink(f):
-                # the copy carries the host's link text (8.4) and the target is bound at its own
-                # path: readlink and the content then agree with the launcher, which answers the
-                # text and opens the host file
+                # The copy carries the host's link text (8.4), and the target is bound at its own
+                # path. readlink and the content then agree with the launcher, which answers the
+                # text and opens the host file.
                 t = os.path.realpath(f)
                 args += ["--ro-bind", t, t]
             else:
                 args += ["--ro-bind", f, f]
-    # no "--": bwrap 0.2 rejects it; the setenv values are the whole environment
+    # No "--", which bwrap 0.2 rejects. The setenv values are the whole environment.
     return run(args + list(extra) + ["/bin/sh", "-c", cmd], env={}, timeout=timeout)
 
 
@@ -283,10 +290,11 @@ def run_launcher(
 def worlds(given: str, work: str) -> tuple[str, str]:
     """Make the two worlds under work from the exclave given: the launcher's and the kernel's.
 
-    Returns the launcher's exclave, a copy relinked with the build (17), and the kernel's root, an
+    The launcher's exclave is a copy relinked with the build (17). The kernel's root is an
     unwrapped copy of its tree for run_bwrap: hard links, then the originals moved back over the
-    wrappers, and the host's identity links (tree.identity_links). The oracle keeps its worlds
-    between runs (tree.kept_worlds); test/workloads.py makes them anew.
+    wrappers, and the host's identity links (tree.identity_links).
+
+    The oracle keeps its worlds between runs (tree.kept_worlds). test/workloads.py makes them anew.
     """
     ex = tree.fresh_exclave(given, os.path.join(work, "exclave"))
     root = os.path.join(work, "bare", "tree")
@@ -296,9 +304,9 @@ def worlds(given: str, work: str) -> tuple[str, str]:
     return ex, root
 
 
-# The suite's programs whose expectations the kernel can check (17 item 4), each judged here as the
-# suite judges the launcher's answers: every exerciser test/kernel_answers.py registers, by its
-# record, and these, whose command or judgement under bwrap is the oracle's own.
+# The suite's programs whose expectations the kernel can check (17 item 4). Each is judged here as
+# the suite judges the launcher's answers. They are every exerciser test/kernel_answers.py
+# registers, by its record, and these, whose command or judgement under bwrap is the oracle's own.
 OWN = (
     "ro_matrix",
     "openat2",
@@ -322,13 +330,13 @@ def judge(name: str, rc: int, out: str, hostdir: str, root: str) -> list[str]:
         wrong = kernel_answers.EXERCISERS[name].wrong(out, world)
         return wrong or ([] if rc == 0 and out else [out])
     if name == "ro_matrix":
-        # under bwrap there is no wrapper, so the program's redirect line is not meaningful there;
-        # it exits 1 on any FAIL line, the wrapper's included
+        # Under bwrap there is no wrapper, so the program's redirect line means nothing there. It
+        # exits 1 on any FAIL line, the wrapper's included.
         bad = [x for x in out.splitlines() if x.startswith("FAIL") and "wrapper" not in x]
         return bad or ([] if "ro_matrix:" in out and rc == (1 if "FAIL" in out else 0) else [out])
     if name == "openat2":
-        # 3: the kernel has no openat2, which the suite skips on too; the pathless mode's lines
-        # come before the plain mode's
+        # Exit 3: the kernel has no openat2, which the suite skips on too. The pathless mode's
+        # lines come before the plain mode's.
         bad = [x for x in out.splitlines() if x.startswith("FAIL")]
         if rc != 3:
             bad += kernel_answers.openat2_pathless_wrong(out)
@@ -359,11 +367,11 @@ def judge(name: str, rc: int, out: str, hostdir: str, root: str) -> list[str]:
 
 
 def programs_under_the_kernel(ex: str, root: str, work: str, sp: Spellings) -> int:
-    """Run PROGRAMS under bwrap, where the kernel answers, and judge them; the number that fail.
+    """Judge PROGRAMS under bwrap, where the kernel answers, and return the number that fail.
 
     Each is compiled with the exclave's compiler as the suite compiles it (tree.PROG_CFLAGS, and
-    its record's own flags) and run with the arguments the suite gives it, an exerciser in a host
-    directory of its own; a program says nothing on stderr.
+    its record's own flags). It runs with the arguments the suite gives it, an exerciser in a host
+    directory of its own. A program says nothing on stderr.
     """
     tr = os.path.join(ex, "tree")
     gcc = tree.tool(tr, sp.gcc)
@@ -393,16 +401,17 @@ def programs_under_the_kernel(ex: str, root: str, work: str, sp: Spellings) -> i
     hostdir = os.path.join(work, "hostdir")
     os.makedirs(hostdir, exist_ok=True)
     true = tree.vbin(root, "true")
-    # unix_socket's: an absolute host directory in bwrap's own /tmp, short enough for sun_path, and
-    # a working directory deeper than sun_path holds
+    # For unix_socket: an absolute host directory in bwrap's own /tmp, short enough for sun_path,
+    # and a working directory deeper than sun_path holds.
     sockhost = f"/tmp/exclave-sockhost-{os.getpid()}"
     deep = os.path.join(work, "sockhost")
     deep = os.path.join(deep, "d" * max(1, 120 - len(deep)))
     os.makedirs(deep, exist_ok=True)
     cmds = {
         "ro_matrix": f"{work}/ro_matrix {hostdir} /usr/bin/dash",
-        # the plain mode last, by exec: it opens true for writing, which is the running shell's own
-        # file on a busybox tree, ETXTBSY before the read-only mount's EROFS while the shell runs
+        # The plain mode runs last, by exec. It opens true for writing, which on a busybox tree is
+        # the running shell's own file: ETXTBSY, before the read-only mount's EROFS, while the
+        # shell runs.
         "openat2": (
             f"{work}/openat2 pathless {hostdir} && "
             f"EXCLAVE_TEST_TRUE={true} exec {work}/openat2 {hostdir}"
@@ -427,7 +436,7 @@ def programs_under_the_kernel(ex: str, root: str, work: str, sp: Spellings) -> i
             f"{work}/top_reach limit /srv/none /mnt/none {hostdir}/reach-in < {hostdir}/reach-in"
         ),
     }
-    # an exerciser by its record, in a host directory of its own: their files share names
+    # each exerciser by its record, in a host directory of its own, since their files share names
     for name, e in kernel_answers.EXERCISERS.items():
         d = os.path.join(hostdir, name)
         args = " ".join(d if a == "HOSTDIR" else a for a in e.args)
@@ -477,10 +486,10 @@ def main() -> int:
             'int main(int c, char **v) { printf("hello %d\\n", c); return 0; }\n'
         )
     sp = Spellings.of(os.path.join(ex, "tree"))
-    # 1. the suite's path programs against the kernel: the same programs, the same expectations, a
-    # real read-only bind
+    # 1. The suite's path programs against the kernel: the same programs and expectations, on a
+    # real read-only bind.
     fails = programs_under_the_kernel(ex, root, work, sp)
-    # 2. workloads twice
+    # 2. The workloads, in both worlds.
     for cmd, meant in WORKLOADS:
         shown = cmd
         for f in ("moved", "linked", "symlinked", "dashcopy", "hello", "hello.o", "s.sh", "lnk"):
@@ -508,6 +517,8 @@ def main() -> int:
             world = "bwrap" if e.cmd[0] == "bwrap" else "the launcher"
             print(f"FAIL {shown[:70]}\n     {world} killed after {TIMEOUT} s")
             continue
+        # The shell's name is normalised: the launcher names programs by their real path when the
+        # host invoked them, bwrap by the virtual one.
         bn = (
             b[0],
             norm(b[1], work),
@@ -518,8 +529,6 @@ def main() -> int:
             norm(o[1], work),
             norm(re.sub(r"^[^:]*/(sh|dash): ", "sh: ", o[2], flags=re.MULTILINE), work),
         )
-        # the launcher names programs by their real path when the host invoked them; bwrap by the
-        # virtual one
         # a workload meant to succeed does under the kernel, or the comparison tests nothing
         if meant is not None and (b[0] or b[2] or not meant(b[1], root)):
             fails += 1

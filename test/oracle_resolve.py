@@ -1,16 +1,19 @@
 """Check the launcher's path resolution against the kernel's: the resolution oracle (17 item 2).
 
-A random maze of directories, files and symlinks (relative, absolute, dangling, looping, with `..`
-and trailing slashes) is added to a copy of an exclave under /maze. Every generated path is resolved
-twice: by the kernel with openat2(RESOLVE_IN_ROOT) on the tree, which has chroot semantics, and by
-the launcher from inside the exclave. The resulting paths and errnos must agree. The paths are
-spread over mazes of MAZE_PATHS each, made one after another in the same copy.
+The driver adds a random maze under /maze to a copy of an exclave: directories, files and
+symlinks, the links relative, absolute, dangling and looping, with `..` and trailing slashes.
+Every generated path is resolved twice:
+- by the kernel, with openat2(RESOLVE_IN_ROOT) on the tree, which has chroot semantics;
+- by the launcher, from inside the exclave.
+
+The resulting paths and errnos must agree. The paths are spread over mazes of MAZE_PATHS each,
+made one after another in the same copy.
 
     test/oracle_resolve.py --exclave EXCLAVE [--work DIR] [--paths N] [--seed S] [--keep]
 
-The seed is the commit's, the hex of `git rev-parse --short=8 HEAD`, when none is given, so that
-each commit explores new mazes and a run is reproduced from its commit; outside a git checkout, as
-in the matrix's VMs, it is 1. It is printed with any difference.
+When none is given, the seed is the commit's, the hex of `git rev-parse --short=8 HEAD`. Each
+commit then explores new mazes, and a run is reproduced from its commit. Outside a git checkout,
+as in the matrix's VMs, the seed is 1. It is printed with any difference.
 """
 
 import argparse
@@ -57,8 +60,8 @@ def kernel_resolve(
     fd = libc.syscall(
         machines.nr("openat2"), rootfd, rel.encode(), ctypes.byref(how), ctypes.sizeof(how)
     )
-    # EAGAIN under RESOLVE_IN_ROOT means "retry": the kernel saw what it
-    # took for a concurrent rename or mount (openat2(2)); RHEL 8's 4.18 says so for ..
+    # EAGAIN under RESOLVE_IN_ROOT means "retry": the kernel saw what it took for a concurrent
+    # rename or mount (openat2(2)). RHEL 8's 4.18 says so for `..`.
     for _ in range(20):
         if fd >= 0 or ctypes.get_errno() != errno.EAGAIN:
             break

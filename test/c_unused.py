@@ -1,11 +1,10 @@
 """Name every definition in the shared C headers that no source uses (scripts/check).
 
-The compiler reports an unused static function or macro of a .c file, but not one of a header: a
-header's definitions are there to be used by someone. This lists each macro, enum constant, struct
-and function that src/sys.h, src/common.h and src/elf.h define or declare, and fails on one that
-appears in no other place in src/ or the unit tests, counting a use in the headers
-themselves. A function's
-definition in a .c file, a line that starts with its type, is not a use.
+The compiler reports an unused static function or macro of a .c file, but not one of a header,
+whose definitions are there for someone to use. This lists each macro, enum constant, struct and
+function that src/sys.h, src/common.h and src/elf.h define or declare. It fails on one that
+appears in no other place in src/ or the unit tests, a use in the headers themselves counted. A
+function's definition in a .c file, a line that starts with its type, is not a use.
 """
 
 import os

@@ -1,15 +1,21 @@
 """Check the launcher's syscall classification against the kernel's table (DESIGN.md 17 item 5).
 
-Every syscall in the kernel's table for this machine is classified here: x86-64's unistd_64.h, or
-the generic table aarch64 uses. One at or below the filter's ceiling that this file does not know
-fails the test; one above it, which the running kernel is probed for, is a note, since the filter
-traps it and the handler answers ENOSYS until it is classified here and the ceiling moves (7.4.2).
-The launcher's trap list (src/filter.c) must equal TRAP, its refusals must cover DENIED and its
-ceiling must be HIGHEST_KNOWN; every number src/sys.h lays out must be the kernel's, a call the
-launcher makes as much as one it traps, for this machine and, where this machine has its table, for
-the other architecture. The filter's trap set and the
-syscall page must be the ones its FILTER_VERSION shipped with (SHIPPED), and every path and
-descriptor syscall the filter traps must have a case in the syscall probe (test/oracle_syscalls.py).
+Every syscall in the kernel's table for this machine is classified here. The table is x86-64's
+unistd_64.h, or the generic table aarch64 uses.
+- One at or below the filter's ceiling that this file does not know fails the test.
+- One above it, which the running kernel is probed for, is a note. The filter traps it, and the
+  handler answers ENOSYS until it is classified here and the ceiling moves (7.4.2).
+
+The launcher is held to this file:
+- its trap list (src/filter.c) must equal TRAP, its refusals must cover DENIED, and its ceiling
+  must be HIGHEST_KNOWN;
+- every number src/sys.h lays out must be the kernel's, a call the launcher makes as much as one
+  it traps. This holds for this machine and, where this machine has its table, for the other
+  architecture;
+- the filter's trap set and the syscall page must be the ones its FILTER_VERSION shipped with
+  (SHIPPED);
+- every path and descriptor syscall the filter traps must have a case in the syscall probe
+  (test/oracle_syscalls.py).
 
     test/syscalls.py [unistd.h]     default: the host's table for this machine
 """
@@ -114,10 +120,10 @@ DENIED = {
     "umount2",
     "uselib",
 }
-# a path inside a struct or a name that is not a filesystem path: not translated; a datagram
-# destination's sockaddr_un (sendto, sendmsg, sendmmsg) reaches the kernel untranslated, which the
-# visibility rule makes harmless for /tmp, /run and /var/run and which 13 item 31 lists for exclave
-# paths; bind and connect translate theirs (TRAP)
+# A path inside a struct, or a name that is not a filesystem path: not translated. bind and connect
+# translate theirs (TRAP). A datagram destination's sockaddr_un (sendto, sendmsg, sendmmsg)
+# reaches the kernel untranslated. The visibility rule makes that harmless for /tmp, /run and
+# /var/run, and 13 item 31 lists it for exclave paths.
 STRUCT_PATH = {
     "accept",
     "accept4",
@@ -447,15 +453,15 @@ EXTRA = {
     470: "listns",
     471: "rseq_slice_yield",
 }
-# the highest number src/filter.c classifies; anything above is trapped and answered ENOSYS by
-# rule 7.4.2
+# The highest number src/filter.c classifies. Anything above is trapped and answered ENOSYS by
+# rule 7.4.2.
 HIGHEST_KNOWN = 471
 
 
 # The digest of the trap set and the syscall page each filter version shipped with (7.4.2), as
-# trap_digest computes it. A launcher reuses an inherited filter of its own version, so a set or a
-# page changed under the same version would send a nested launcher's new trap to the host
-# untranslated: a change moves FILTER_VERSION (src/common.h) and records the new digest here.
+# trap_digest computes it. A launcher reuses an inherited filter of its own version. A set or a
+# page changed under the same version would then send a nested launcher's new trap to the host
+# untranslated, so a change moves FILTER_VERSION (src/common.h) and records the new digest here.
 SHIPPED = {
     6: "98bd90f1e7eeffbb",
     7: "b56b5e8d86ee308d",
@@ -481,9 +487,9 @@ DENY_TABLES = ("enosys_syscalls", "eperm_syscalls")
 def selected_lines(text: str) -> str:
     """The header's lines as a 64-bit, non-compat build sees them.
 
-    Only __BITS_PER_LONG and __SYSCALL_COMPAT are decided; an #ifdef on an architecture's choice
+    Only __BITS_PER_LONG and __SYSCALL_COMPAT are decided. An #ifdef on an architecture's choice
     (__ARCH_WANT_...) keeps both branches, so a form the machine does not select can appear
-    (sync_file_range2) and is classified rather than pruned.
+    (sync_file_range2). It is classified rather than pruned.
     """
     stack: list[bool | None] = []
     out: list[str] = []
@@ -514,8 +520,8 @@ def selected_lines(text: str) -> str:
 def parse_table(text: str) -> dict[str, int]:
     """Name to number from an x86-64 unistd_64.h, or from the generic table.
 
-    The generic table with its __NR3264_ indirections and 32-bit-only blocks. __NR_syscalls is the
-    count and arch_specific_syscall a reserved slot.
+    The generic table has __NR3264_ indirections and 32-bit-only blocks. __NR_syscalls is the
+    count and arch_specific_syscall a reserved slot, and neither is kept.
     """
     text = selected_lines(text)
     base = {str(n): int(v) for n, v in re.findall(r"#define __NR3264_([a-z0-9_]+)\s+(\d+)", text)}
@@ -555,8 +561,8 @@ def kernel_table(path: str | None = None, roots: Sequence[str] = ("/",)) -> dict
 def running_table() -> dict[str, int]:
     """The running kernel's own table, from its headers where they are installed, else nothing.
 
-    The userspace header lags the kernel; the kernel's own generated header names every syscall it
-    has, so a new one is unclassified here, and fails, as soon as the machine boots that kernel.
+    The userspace header lags the kernel. The kernel's own generated header names every syscall it
+    has, so a new one fails here as unclassified as soon as the machine boots that kernel.
     """
     arch = {"x86_64": "x86", "aarch64": "arm64"}.get(MACHINE, MACHINE)
     path = (
@@ -588,7 +594,7 @@ def kernel_probe(lo: int, hi: int) -> list[int]:
 def other_table(arch: str) -> dict[str, int] | None:
     """Another architecture's table from this machine's headers, or None where it has none.
 
-    The generic table is aarch64's, and an x86-64 machine's kernel headers carry it; x86-64's own
+    The generic table is aarch64's, and an x86-64 machine's kernel headers carry it. x86-64's own
     is installed for that machine alone.
     """
     path = {
@@ -599,10 +605,7 @@ def other_table(arch: str) -> dict[str, int] | None:
 
 
 def launcher_lists() -> tuple[set[str], set[str], set[str], int]:
-    """The trap list, the refusal lists and the descriptor syscalls of src/filter.c, by name.
-
-    Then the filter's ceiling.
-    """
+    """The trap list, refusals and descriptor syscalls of src/filter.c by name, and its ceiling."""
     with open(os.path.join(REPO, "src", "filter.c"), encoding="utf-8") as f:
         src = f.read()
 
@@ -624,9 +627,11 @@ def launcher_lists() -> tuple[set[str], set[str], set[str], int]:
 def trap_digest() -> tuple[int, str]:
     """The filter's version and the digest of what its version stands for (SHIPPED).
 
-    That is every syscall the filter singles out, by its table in src/filter.c and by name, with
-    the argument an argument trap reads; the ioctl requests it traps; and the syscall page's
-    address in src/sys.h, its judge slot and the handler-call slot's return.
+    The version stands for:
+    - every syscall the filter singles out, by its table in src/filter.c and by name, with the
+      argument an argument trap reads;
+    - the ioctl requests it traps;
+    - the syscall page's address in src/sys.h, its judge slot and the handler-call slot's return.
     """
     with open(os.path.join(REPO, "src", "filter.c"), encoding="utf-8") as f:
         src = f.read()
@@ -639,7 +644,7 @@ def trap_digest() -> tuple[int, str]:
     page = re.search(r"#define SC_PAGE (0x[0-9a-f]+)UL", sys_h)
     assert page, "no SC_PAGE in src/sys.h"
     lines = [f"page {page.group(1)}"]
-    # the judge slot, from version 10: the filter answers it, a program's own filter is built on it
+    # the judge slot, from version 10, which the filter answers and a program's filter is built on
     judge = re.search(r"#define SC_JUDGE \((.*?)\)", sys_h)
     if judge:
         lines.append(f"judge {judge.group(1)}")

@@ -1,18 +1,20 @@
 """The kernel's answers to the path programs of test/progs that print rather than judge.
 
-The suite asserts them of the launcher (test/regress_paths.py) and the namespace oracle asserts
-them of the kernel itself, on a read-only bind of the same tree (test/oracle_ns.py), so that an
-expectation written by hand is checked against the kernel at every run (DESIGN.md 17 items 1
-and 4). What a kernel is and has, for an answer an older one gives otherwise, is test/kernel.py's
-to say.
+The suite asserts them of the launcher (test/regress_paths.py). The namespace oracle asserts them
+of the kernel itself, on a read-only bind of the same tree (test/oracle_ns.py). An expectation
+written by hand is then checked against the kernel at every run (DESIGN.md 17 items 1 and 4).
+What a kernel is and has, for an answer an older one gives otherwise, is test/kernel.py's to say.
 
-A table written now is a tuple of (case, answer) lines with its judge, NAME_wrong, which calls
+A table written now is a tuple of (case, answer) lines. It has a judge, NAME_wrong, which calls
 lines_wrong, and its program's record in EXERCISERS, which registers it with the suite and the
-oracle: the answers are the newest kernel's, since the handler answers as that kernel does;
-what a stated rule makes the launcher answer otherwise is in a NAME_LAUNCHER dict beside it; and an
-answer an older kernel gives otherwise is dropped or replaced in the judge, by kernel.has where the
-difference is a call or a feature the kernel can be asked for, by kernel.version where it is a
-change of behaviour. The earlier tables keep the shapes they were written in.
+oracle.
+- The answers are the newest kernel's, since the handler answers as that kernel does.
+- What a stated rule makes the launcher answer otherwise is in a NAME_LAUNCHER dict beside it.
+- An answer an older kernel gives otherwise is dropped or replaced in the judge. kernel.has
+  decides where the difference is a call or a feature the kernel can be asked for, and
+  kernel.version where it is a change of behaviour.
+
+The earlier tables keep the shapes they were written in.
 """
 
 import dataclasses
@@ -40,7 +42,8 @@ CREAT_SLASH = (
     "creat of a directory's dot with a slash: Is a directory",
     "creat with O_EXCL of a directory's dotdot with a slash: File exists",
 )
-# O_EXCL's EEXIST before a directory's EISDIR since 5.8's do_open (fs/namei.c); do_last said EISDIR
+# O_EXCL's EEXIST comes before a directory's EISDIR since 5.8's do_open (fs/namei.c). do_last
+# said EISDIR.
 CREAT_SLASH_SINCE_5_8 = "creat with O_EXCL of a directory's dot"
 
 # unix_socket HOSTDIR /usr/share EXFILE /usr/share/exclave-test.sock CWDDIR: the case and its answer
@@ -128,10 +131,10 @@ OPEN_FLAGS = (
     "O_WRONLY|O_APPEND on a directory: Is a directory",
     "the mode of an existing file after O_CREAT with mode 0: kept",
 )
-# the cases a kernel before 6.3 answers otherwise: open and openat opened or created with
-# O_DIRECTORY|O_CREAT until build_open_flags refused the pair (fs/open.c); the launcher answers as
-# the newer kernels do
-# every O_DIRECTORY|O_CREAT line but O_PATH's, which drops O_CREAT on every kernel
+# The cases a kernel before 6.3 answers otherwise. open and openat opened or created with
+# O_DIRECTORY|O_CREAT until build_open_flags refused the pair (fs/open.c). The launcher answers as
+# the newer kernels do. The cases are every O_DIRECTORY|O_CREAT line but O_PATH's, which drops
+# O_CREAT on every kernel.
 OPEN_FLAGS_SINCE_6_3 = ("O_DIRECTORY|O_CREAT ", "openat O_DIRECTORY|O_CREAT ")
 
 
@@ -153,10 +156,12 @@ def open_flags_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
     return wrong
 
 
-# openat2 pathless HOSTDIR: one line per case, the case and the errno's name; the kernel walks a
-# scoped openat2 from the descriptor itself (path_init), so a removed directory is its own "." and
-# ".." in root, EXDEV beyond it beneath, EISDIR for a write and ENOENT for a name in it, and what
-# is no directory at all is ENOTDIR
+# openat2 pathless HOSTDIR: one line per case, the case and the errno's name. The kernel walks a
+# scoped openat2 from the descriptor itself (path_init). A removed directory is therefore:
+# - its own "." and ".." in root;
+# - EXDEV beyond it beneath;
+# - EISDIR for a write and ENOENT for a name in it.
+# What is no directory at all is ENOTDIR.
 OPENAT2_PATHLESS = (
     "removed directory, . beneath: ok",
     "removed directory, . in root: ok",
@@ -206,10 +211,13 @@ def openat2_pathless_wrong(out: str) -> list[str]:
     ]
 
 
-# rename_dots HOSTDIR OTHERDIR: one line per case, the case and the errno's name, in do_renameat2's
-# order: the parents looked up, the two mounts compared (EXDEV), a last name of "." or ".." refused
-# (EBUSY, or EEXIST for the new name under RENAME_NOREPLACE), the mount wanted writable (EROFS). A
-# case against OTHERDIR has a second answer, the one where OTHERDIR shares HOSTDIR's mount.
+# rename_dots HOSTDIR OTHERDIR: one line per case, the case and the errno's name, in
+# do_renameat2's order:
+# - the parents looked up;
+# - the two mounts compared (EXDEV);
+# - a last name of "." or ".." refused (EBUSY, or EEXIST for the new name under RENAME_NOREPLACE);
+# - the mount wanted writable (EROFS).
+# A case against OTHERDIR has a second answer, the one where OTHERDIR shares HOSTDIR's mount.
 RENAME_DOTS = (
     ("hdir/. to other", "EXDEV", "EBUSY"),
     ("other to hdir/.", "EXDEV", "EBUSY"),
@@ -264,10 +272,11 @@ def rename_dots_wrong(out: str, *, across: bool) -> list[str]:
     return wrong
 
 
-# program_perm: one line per case, the case and the errno text; the running program's own file on a
-# host path, writable and then made unwritable (chmod 0555): may_open's permission check comes
-# before do_dentry_open's and handle_truncate's ETXTBSY, with O_TRUNC asking for write access
-# under any access mode (build_open_flags), and vfs_truncate's before its own
+# program_perm: one line per case, the case and the errno text. The file is the running program's
+# own on a host path, writable and then made unwritable (chmod 0555).
+# - may_open's permission check comes before do_dentry_open's and handle_truncate's ETXTBSY.
+#   O_TRUNC asks for write access under any access mode (build_open_flags).
+# - vfs_truncate's permission check comes before its own ETXTBSY.
 PROGRAM_PERM = (
     "O_WRONLY on the writable program: Text file busy",
     "O_WRONLY|O_TRUNC on the writable program: Text file busy",
@@ -285,8 +294,8 @@ PROGRAM_PERM = (
 )
 
 
-# exe_link: one line per case; a forked child reads, stats, opens and runs its parent's exe link, by
-# the parent's pid and through a descriptor on the parent's /proc/self, and finds the program
+# exe_link: one line per case. A forked child reads, stats, opens and runs its parent's exe link,
+# by the parent's pid and through a descriptor on the parent's /proc/self, and finds the program.
 EXE_LINK = (
     "readlink parent exe: the program",
     "readlinkat procself exe: the program",
@@ -418,8 +427,8 @@ def sigcalls_wrong(out: str) -> list[str]:
     """The lines of sigcalls's output that differ from the kernel's answers.
 
     aarch64 delivers a handler installed without SA_RESTORER through the vdso's, where x86-64 kills
-    with SIGSEGV; a kernel before 5.11 keeps unknown sa_flags bits and has no epoll_pwait2, one
-    before 4.18 no io_pgetevents.
+    with SIGSEGV. A kernel before 5.11 keeps unknown sa_flags bits and has no epoll_pwait2, and one
+    before 4.18 has no io_pgetevents.
     """
     want = list(SIGCALLS)
     if platform.machine() == "aarch64":
@@ -430,8 +439,8 @@ def sigcalls_wrong(out: str) -> list[str]:
     k = kernel.version()
     if k < (5, 11):
         want = [w.replace("flag bit reported: dropped", "flag bit reported: kept") for w in want]
-    # a syscall this kernel lacks: ENOSYS from the kernel, where the launcher's own checks of the
-    # arguments before the re-issue answer as the newer kernels do
+    # A syscall this kernel lacks is ENOSYS from the kernel. The launcher's own checks of the
+    # arguments, before the re-issue, answer as the newer kernels do.
     lacking = ("epoll_pwait2 ",) * (k < (5, 11)) + ("io_pgetevents ",) * (k < (4, 18))
     also = {
         w: w.split(": ")[0] + ": Function not implemented" for w in want if w.startswith(lacking)
@@ -495,8 +504,8 @@ def same_lines_wrong(out: str, want: tuple[str, ...]) -> list[str]:
     return wrong
 
 
-# sigstack: the alternate signal stack, one line per case; the first line is the machine's
-# MINSIGSTKSZ and is compared by its prefix
+# sigstack: the alternate signal stack, one line per case. The first line is the machine's
+# MINSIGSTKSZ and is compared by its prefix.
 SIGSTACK = (
     "MINSIGSTKSZ: 3376 bytes",
     "alternate stack of MINSIGSTKSZ, handler does nothing: exit 1",
@@ -516,8 +525,8 @@ SIGSTACK = (
         "plain alternate stack: inside flags SS_ONSTACK, stat ok, rearm Operation not permitted, "
         "stat ok; after flags 0"
     ),
-    # inside the handler the stack is disarmed (__save_altstack), and its return restores it, flag
-    # and all (restore_altstack), over the stack armed inside
+    # Inside the handler the stack is disarmed (__save_altstack). Its return restores it, flag and
+    # all (restore_altstack), over the stack armed inside.
     "SS_AUTODISARM: inside flags SS_DISABLE, stat ok, rearm ok, stat ok; after flags SS_AUTODISARM",
     "nested handlers on the alternate stack: both trapped",
     "handler on the main stack beside an armed alternate stack: both trapped",
@@ -529,9 +538,11 @@ SIGSTACK_SMALL = ("MINSIGSTKSZ", "4 KB", "5 KB", "6 KB")
 # exerciser's child exits 3 in both worlds
 MINSIGSTKSZ_LEAST = {"x86_64": 2048, "aarch64": 5120}
 SIGSTACK_SIZES = {"4 KB": 4096, "5 KB": 5120, "6 KB": 6144}
-# what the install of a handler takes of an alternate stack beyond the kernel's frame, where the
-# install is a trap and the launcher's handler runs on that stack (13 item 30): 672 bytes measured
-# on the reference machine, whose frame of 2 952 bytes leaves a 4 KB stack 472 to spare
+# What the install of a handler takes of an alternate stack beyond the kernel's frame, where the
+# install is a trap and the launcher's handler runs on that stack (13 item 30). It measured 672
+# bytes on the reference machine, beyond the 2 952-byte frame the kernel writes there, leaving a
+# 4 KB stack 472 to spare. The bound is 720, 4 KB less that machine's AT_MINSIGSTKSZ of 3 376
+# bytes, so a 4 KB stack must pass there and is excused where AT_MINSIGSTKSZ is larger.
 SIGSTACK_INSTALL = {"x86_64": 720}
 
 
@@ -545,14 +556,16 @@ def minsigstksz() -> int:
 def sigstack_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
     """The lines of sigstack's output that differ from the kernel's answers.
 
-    by_the_kernel: the kernel itself answered. Otherwise the launcher did, and a handler that traps
-    on an alternate stack smaller than 8 KB is its stated limitation (13 item 30), 8 KB too where
-    the kernel's frame passes 3.5 KB; a handler that does nothing is installed by a trap on that
-    stack, so a stack smaller than the kernel's frame on this machine and the install's own is the
-    same limitation, a 4 KB stack on a CPU whose frame passes 3.4 KB; and a 5 KB handler without
-    SA_ONSTACK landing during a trap exits 9 from the SIGSEGV handler, since it runs on the 8 KB
-    alternate stack (13 item 51), or is killed where that handler has no room either, as on
-    aarch64.
+    by_the_kernel: the kernel itself answered. Otherwise the launcher did, and its stated
+    limitations allow these answers:
+    - a handler that traps on an alternate stack smaller than 8 KB (13 item 30), and on 8 KB too
+      where the kernel's frame passes 3.5 KB;
+    - a handler that does nothing, on a stack smaller than the kernel's frame on this machine and
+      the install's own. A trap on that stack installs the handler, so this is the same
+      limitation, a 4 KB stack on a CPU whose frame passes 3.4 KB;
+    - a 5 KB handler without SA_ONSTACK landing during a trap. It exits 9 from the SIGSEGV
+      handler, since it runs on the 8 KB alternate stack (13 item 51), or is killed where that
+      handler has no room either, as on aarch64.
     """
     got = out.splitlines()
     wrong = []
@@ -624,12 +637,15 @@ CLONES = (
 def clones_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
     """The lines of clones's output that differ from the kernel's answers.
 
-    by_the_kernel: the kernel itself answered. Otherwise the launcher did, and a clone(CLONE_VM)
-    child trapping on a 4 KB or 2 KB stack is its stated limitation (13 item 30), 8 KB too where
-    the kernel's frame passes 3.5 KB; so is a thread on the least stack its libc allows where that
-    is as small, musl's 2 KB, a death reported with the stack's size. A deferred cancellation of a
-    thread blocked in a trapped open is acted on, the trampoline presenting the trap site's frame
-    to the libc's cancellation handler (7.5.7).
+    by_the_kernel: the kernel itself answered. Otherwise the launcher did, and its stated
+    limitation (13 item 30) allows these deaths:
+    - a clone(CLONE_VM) child trapping on a 4 KB or 2 KB stack, and on 8 KB too where the
+      kernel's frame passes 3.5 KB;
+    - a thread on the least stack its libc allows where that is as small, musl's 2 KB, a death
+      reported with the stack's size.
+
+    A deferred cancellation of a thread blocked in a trapped open is acted on. The trampoline
+    presents the trap site's frame to the libc's cancellation handler (7.5.7).
     """
     got = out.splitlines()
     wrong = []
@@ -656,8 +672,8 @@ def clones_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
     return wrong
 
 
-# sigframe HOSTDIR: what a program's handler finds in its frame and decides there (7.5.7); a line
-# that differs by architecture gives its answers by machine
+# sigframe HOSTDIR: what a program's handler finds in its frame and decides there (7.5.7). A line
+# that differs by architecture gives its answers by machine.
 SIGFRAME: tuple[str | dict[str, str] | None, ...] = (
     "blocking open, SA_RESTART: counter at the syscall instruction",
     {
@@ -708,8 +724,8 @@ SIGFRAME: tuple[str | dict[str, str] | None, ...] = (
 )
 
 
-# under the launcher a query, which passes to the kernel, reports what the launcher installed: the
-# stub as the handler and the mask without SIGSYS (13 item 20)
+# Under the launcher a query passes to the kernel and reports what the launcher installed: the stub
+# as the handler and the mask without SIGSYS (13 item 20).
 SIGFRAME_QUERY = (
     "query of an installed action: handler another, mask without SIGSYS, flags as written"
 )
@@ -732,13 +748,13 @@ def sigframe_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
     return wrong
 
 
-# unwind_frame HOSTDIR, built with -fexceptions: an unwind from a handler during a trapped call
-# walks into the program's frames (7.5.7)
+# unwind_frame HOSTDIR, built with -fexceptions. An unwind from a handler during a trapped call
+# walks into the program's frames (7.5.7).
 UNWIND_FRAME = (
     "pthread_cancel in a blocking trapped open: cancelled, the cleanup handler ran",
     "a forced unwind from a handler during a trapped open: cleanup end",
 )
-# on musl natively too: libgcc steps through its restorer, whose bytes it knows, but stops at
+# on musl, natively too: libgcc steps through its restorer, whose bytes it knows, but stops at
 # __syscall_cp_asm, which carries no unwind information
 UNWIND_FRAME_MUSL = "a forced unwind from a handler during a trapped open: end"
 
@@ -753,11 +769,12 @@ def unwind_frame_wrong(out: str, *, musl: bool = False) -> list[str]:
     return wrong
 
 
-# memfd_exec: exec of a memfd, the kernel's exec permission before its reading of the header. The
-# flags MFD_EXEC and MFD_NOEXEC_SEAL are 6.3's, EINVAL before; a memfd made with no flag is sealed
-# against exec where vm.memfd_noexec is 1, which the program's last line, the host's facts, shows
-# in its seals (F_SEAL_EXEC); and under a bwrap whose child an AppArmor profile confines, every
-# exec of a memfd is EACCES (tree.memfd_exec_under_bwrap)
+# memfd_exec: exec of a memfd, the kernel's exec permission before its reading of the header.
+# - The flags MFD_EXEC and MFD_NOEXEC_SEAL are 6.3's, EINVAL before.
+# - A memfd made with no flag is sealed against exec where vm.memfd_noexec is 1. The program's last
+#   line, the host's facts, shows it in its seals (F_SEAL_EXEC).
+# - Under a bwrap whose child an AppArmor profile confines, every exec of a memfd is EACCES
+#   (tree.memfd_exec_under_bwrap).
 OLD_MEMFD = kernel.version() < (6, 3)
 F_SEAL_EXEC = 0x20
 
@@ -833,8 +850,8 @@ def creat_slash_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
     return [] if got == want else [f"got {got!r}, the kernel says {want!r}"]
 
 
-# slash_links HOSTDIR EXFILE EXDIR EXLINK: the case and its answer, measured under bwrap on 7.0; the
-# exlink lines are left out where the tree has no symlink to a directory ("exlink: skipped")
+# slash_links HOSTDIR EXFILE EXDIR EXLINK: the case and its answer, measured under bwrap on 7.0.
+# The exlink lines are left out where the tree has no symlink to a directory ("exlink: skipped").
 SLASH_LINKS = (
     "hdang mkdir: ret=-1 errno=17",
     "hdang mkdirat: ret=-1 errno=17",
@@ -1009,11 +1026,13 @@ MAGIC_LINKS_FDS = ("stdin", "pipe", "memfd", "inotify", "unlinked")
 AT_FDCWD = -100
 AT_EMPTY_PATH = 0x1000
 
-# magic_links link-empty DIR: linkat with AT_EMPTY_PATH on a descriptor whose file has no path,
-# the kernel's answer for each, from do_linkat and vfs_link in fs/namei.c: the link made for an
-# O_TMPFILE file (6.10 and later), ENOENT for an unlinked file, whose link count is zero, EXDEV
-# for an object with no mount in common, EPERM for a directory, and EROFS for a new name in the
-# tree
+# magic_links link-empty DIR: linkat with AT_EMPTY_PATH on a descriptor whose file has no path.
+# The kernel's answer for each, from do_linkat and vfs_link in fs/namei.c:
+# - the link made for an O_TMPFILE file (6.10 and later);
+# - ENOENT for an unlinked file, whose link count is zero;
+# - EXDEV for an object with no mount in common;
+# - EPERM for a directory;
+# - EROFS for a new name in the tree.
 LINK_EMPTY = {
     "tmpfile": "ok",
     "unlinked": "errno 2",
@@ -1028,9 +1047,10 @@ LINK_EMPTY = {
 def link_empty_allowed(hostdir: str) -> set[str]:
     """The lines magic_links link-empty DIR may print on this kernel.
 
-    Before 6.10 linkat with AT_EMPTY_PATH wanted CAP_DAC_READ_SEARCH and answered ENOENT without
-    it before any lookup; the kernel is asked natively, with an O_TMPFILE file in hostdir, and
-    then every case may answer ENOENT too, the launcher's own EROFS for a name in the tree aside.
+    Before 6.10 linkat with AT_EMPTY_PATH wanted CAP_DAC_READ_SEARCH, and answered ENOENT without
+    it before any lookup. The kernel is asked natively, with an O_TMPFILE file in hostdir. Where it
+    answers so, every case may answer ENOENT too, the launcher's own EROFS for a name in the tree
+    aside.
     """
     allowed = {f"link-empty {k} {v}" for k, v in LINK_EMPTY.items()}
     try:
@@ -1053,8 +1073,9 @@ def magic_links_missing(hostdir: str) -> set[str]:
     """The failure lines of magic_links pathless DIR that this kernel answers natively.
 
     Each call the program makes that can be missing is asked of the kernel here, outside any
-    exclave: a memfd, an O_TMPFILE file in hostdir, statx and faccessat2. A line for a call it
-    answers with an error is the kernel's own answer, and the only failure the program may print.
+    exclave: a memfd, an O_TMPFILE file in hostdir, statx and faccessat2. A line for a call the
+    kernel answers with an error is the kernel's own answer. It is the only failure the program may
+    print.
     """
     lines: set[str] = set()
     try:
@@ -1085,8 +1106,9 @@ def magic_links_wrong(out: str, missing: set[str]) -> list[str]:
     return [line for line in out.splitlines() if not line.endswith(" ok") and line not in missing]
 
 
-# ---------- exec: the four exercisers of test/regress_exec.py, one line per case, "<case>:
-# <answer>" ---------- the machine's name where a line answers it
+# ---------- exec: the four exercisers of test/regress_exec.py ----------
+# One line per case, "<case>: <answer>". MACHINE stands for the machine's name where a line
+# answers it.
 MACHINE = "MACHINE"
 
 
@@ -1100,8 +1122,8 @@ def lines_wrong(
     """The lines of out that differ from want, the kernel's answers in order.
 
     An answer of None is any (a value the kernel decides for the machine), a tuple any of its
-    members, MACHINE the machine's name. The launcher's answers that a stated rule makes differ
-    from the kernel's are in launcher and replace the kernel's unless by_the_kernel.
+    members, and MACHINE the machine's name. launcher holds the answers a stated rule makes the
+    launcher's differ from the kernel's. They replace the kernel's unless by_the_kernel.
     """
     got = dict(line.split(": ", 1) for line in out.splitlines() if ": " in line)
     wrong = []
@@ -1133,10 +1155,11 @@ def lines_wrong(
     return wrong
 
 
-# exec_script run HOSTDIR (test/progs/exec_script.c), measured under bwrap on 7.0; an unreadable
-# script's status is its interpreter's, dash's 2 or bash's 126
-# the #! buffer of 128 bytes until 5.1, which cut the interpreter's argument sooner; a distribution
-# kernel may carry the change (RHEL 8's 4.18 does), so before 5.1 either answer is the kernel's
+# exec_script run HOSTDIR (test/progs/exec_script.c), measured under bwrap on 7.0. An unreadable
+# script's status is its interpreter's, dash's 2 or bash's 126.
+# The #! buffer was 128 bytes until 5.1, which cut the interpreter's argument sooner. A
+# distribution kernel may carry the change (RHEL 8's 4.18 does), so before 5.1 either answer is
+# the kernel's.
 OLD_BUF = kernel.version() < (5, 1)
 
 
@@ -1149,15 +1172,15 @@ def shebang_line(case: str, new: str, old: str) -> tuple[str, str | tuple[str, .
     return case, (answer(old), answer(new)) if OLD_BUF else answer(new)
 
 
-# before 5.9 exec opened the file before checking that it was regular, and a socket's open answers
-# ENXIO; a distribution kernel may carry the change (Ubuntu's 4.15 does), so either answer is the
-# kernel's, and the launcher answers as the newer kernels do
+# Before 5.9 exec opened the file before checking that it was regular, and a socket's open answers
+# ENXIO. A distribution kernel may carry the change (Ubuntu's 4.15 does), so either answer is the
+# kernel's. The launcher answers as the newer kernels do.
 OLD_EXEC_OPEN = kernel.version() < (5, 9)
 EXEC_SCRIPT: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("line127", "status=0 out=argv=[$E|interp a*full|$H/line127|x]"),
     ("line127-nonl", "status=0 out=argv=[$E|interp a*full|$H/line127-nonl|x]"),
-    # a kernel before 5.1 read a 128-byte #! line and cut the argument 128 bytes sooner (OLD_BUF);
-    # the launcher reads 256 bytes on every kernel
+    # A kernel before 5.1 read a 128-byte #! line and cut the argument 128 bytes sooner (OLD_BUF).
+    # The launcher reads 256 bytes on every kernel.
     *(
         shebang_line(case + nonl, new, old)
         for case, new, old in (
@@ -1176,9 +1199,9 @@ EXEC_SCRIPT: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("nul in line", "status=0 out=argv=[$E|$H/nul|x]"),
     ("empty interpreter", "ENOEXEC"),
     ("blank interpreter", "ENOEXEC"),
-    # a bare "#!" without a newline: ENOEXEC until binfmt_script's truncation rework in 5.5
-    # (allow interpreter argument truncation); EACCES since (measured: 5.4 and 5.10); the
-    # launcher answers EACCES on every kernel
+    # A bare "#!" without a newline is ENOEXEC until binfmt_script's truncation rework in 5.5
+    # (allow interpreter argument truncation), and EACCES since (measured: 5.4 and 5.10). The
+    # launcher answers EACCES on every kernel.
     ("only #! no newline", "ENOEXEC" if kernel.version() < (5, 5) else "EACCES"),
     ("only # no newline", "ENOEXEC"),
     ("empty file", "ENOEXEC"),
@@ -1226,8 +1249,8 @@ EXEC_SCRIPT: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("absent", "ENOENT"),
     ("under a file", "ENOTDIR"),
 )
-# where the launcher answers otherwise by a stated rule: an executable but unreadable file cannot
-# run, the EACCES the kernel's own answer to the read (13 item 12)
+# Where the launcher answers otherwise by a stated rule: an executable but unreadable file cannot
+# run, its EACCES the kernel's own answer to the read (13 item 12).
 EXEC_SCRIPT_LAUNCHER: dict[str, str] = {
     "unreadable interpreter": "EACCES",
     "unreadable elf": "EACCES",
@@ -1249,22 +1272,23 @@ EXEC_SCRIPT_LAUNCHER: dict[str, str] = {
         else {}
     ),
 }
-# exec_elf HOSTDIR (test/progs/exec_elf.c), measured under bwrap on 7.0: the image's entry runs on
-# the stack on x86-64, so the two stack cases die there, and exits in place on aarch64 (STACK),
-# as do the two images whose second PT_LOAD covers the first, measured alike in both worlds on
-# each machine
+# exec_elf HOSTDIR (test/progs/exec_elf.c), measured under bwrap on 7.0. The image's entry runs on
+# the stack:
+# - on x86-64 the two stack cases die there;
+# - on aarch64 they exit in place (STACK).
+# The two images whose second PT_LOAD covers the first do the same, measured alike in both worlds
+# on each machine.
 STACK = "signal=11" if platform.machine() == "x86_64" else "status=42"
-# until 5.8 a 64-bit image without PT_GNU_STACK got READ_IMPLIES_EXEC, every mapping executable
-# (x86/elf: Disable automatic READ_IMPLIES_EXEC for 64-bit address spaces), so the kernel ran the
-# three images whose entry runs on the stack or on a page mapped twice; the launcher answers as the
-# newer kernels do
-# a distribution kernel before 5.8 may carry the change (RHEL 8's 4.18 does), so the kernel's
-# own answer is either
+# Until 5.8 a 64-bit image without PT_GNU_STACK got READ_IMPLIES_EXEC, every mapping executable
+# (x86/elf: Disable automatic READ_IMPLIES_EXEC for 64-bit address spaces). The kernel then ran
+# the three images whose entry runs on the stack or on a page mapped twice. The launcher answers
+# as the newer kernels do. A distribution kernel before 5.8 may carry the change (RHEL 8's 4.18
+# does), so the kernel's own answer is either.
 OLD_RIE = kernel.version() < (5, 8)
 OLD_RIE_ANSWER: str | tuple[str, ...] = ("status=42", STACK) if OLD_RIE else STACK
-# a PT_INTERP naming an ET_EXEC image already at its own address: until 6.7 the interpreter's
-# mapping failed and the exec was killed; elf_load() took the interpreter's mapping in 6.7 and the
-# image runs (measured: 6.6 kills, 6.8 runs); the launcher answers by 7.3's own rule either way
+# A PT_INTERP naming an ET_EXEC image already at its own address. Until 6.7 the interpreter's
+# mapping failed and the exec was killed. elf_load() took the interpreter's mapping in 6.7, and the
+# image runs (measured: 6.6 kills, 6.8 runs). The launcher answers by 7.3's own rule either way.
 OLD_INTERP = "signal=11" if kernel.version() < (6, 7) else "status=42"
 
 
@@ -1340,14 +1364,14 @@ EXEC_ELF: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("dynamic pie", ("status=42", "compile failed")),
     ("dynamic pie execstack", ("status=42", "compile failed")),
 )
-# where the launcher answers otherwise by a stated rule: a loader that is not the exclave's own file
-# is refused by name by the child launcher, where the kernel loads it (7.3)
+# Where the launcher answers otherwise by a stated rule: the child launcher refuses by name a
+# loader that is not the exclave's own file, where the kernel loads it (7.3).
 EXEC_ELF_LAUNCHER: dict[str, str] = {
     "PT_INTERP the base image": "status=127",
     "PT_INTERP itself": "status=127",
     "ET_DYN with PT_INTERP the base image": "status=127",
-    # the loader refuses a segment at an address already in use on every machine (7.3), as
-    # x86-64's kernel does; aarch64's maps the identical segment over the first and runs it
+    # The loader refuses a segment at an address already in use on every machine (7.3), as
+    # x86-64's kernel does. aarch64's maps the identical segment over the first and runs it.
     **({"two identical PT_LOADs": "signal=11"} if platform.machine() == "aarch64" else {}),
     **(
         {
@@ -1360,9 +1384,9 @@ EXEC_ELF_LAUNCHER: dict[str, str] = {
         else {}
     ),
 }
-# exec_auxv HOSTDIR (test/progs/exec_auxv.c), measured under bwrap on 7.0; a value the kernel copies
-# as its own, the vector's entries, the page size, the hardware capabilities and the loader's name,
-# is any (None), and AT_PLATFORM is the machine's name (MACHINE)
+# exec_auxv HOSTDIR (test/progs/exec_auxv.c), measured under bwrap on 7.0. A value the kernel
+# copies as its own is any (None): the vector's entries, the page size, the hardware capabilities
+# and the loader's name. AT_PLATFORM is the machine's name (MACHINE).
 EXEC_AUXV: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     # the machine's: whether a process may give the kernel the record of its image
     ("PR_SET_MM_MAP", None),
@@ -1577,11 +1601,12 @@ EXEC_AUXV: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("hard 3 open fds", "opendir EMFILE"),
     ("hard 3 soft limit", "3"),
 )
-# where the launcher answers otherwise by a stated rule: the kernel laid the strings out for the
-# launcher, so AT_EXECFN names a string of the launcher's own and the environment's end in
-# /proc/self/stat is not its place (13 item 50); at the border the four fixed variables are the
-# launcher's strings (6.2), so the own run's environment is not the kernel's area; an exec under a
-# hard descriptor limit of 3 is EMFILE (13 item 12)
+# Where the launcher answers otherwise by a stated rule:
+# - the kernel laid the strings out for the launcher, so AT_EXECFN names a string of the
+#   launcher's own, and the environment's end in /proc/self/stat is not its place (13 item 50);
+# - at the border the three fixed variables are the launcher's strings (6.2), so the own run's
+#   environment is not the kernel's area;
+# - an exec under a hard descriptor limit of 3 is EMFILE (13 item 12).
 EXEC_AUXV_LAUNCHER: dict[str, str] = {
     "own envp[0] after argv's last": "no",
     "own envp strings contiguous ascending": "no",
@@ -1602,17 +1627,17 @@ EXEC_AUXV_LAUNCHER: dict[str, str] = {
     "hard 3 open fds": "exec EMFILE",
     "hard 3 soft limit": "exec EMFILE",
 }
-# on a kernel that takes no record of an image from a process, PR_SET_MM_MAP's absence, the
-# record's code and stack stay the launcher's (7.3, 13 item 50)
+# On a kernel that takes no record of an image from a process (PR_SET_MM_MAP's absence), the
+# record's code and stack stay the launcher's (7.3, 13 item 50).
 EXEC_AUXV_NO_RECORD: dict[str, str] = {
     f"{run} stat {c}": "no"
     for run in ("own", "exec", "suid", "sgid")
     for c in ("code holds main", "startstack is sp")
 }
-# exec_state HOSTDIR (test/progs/exec_state.c), measured under bwrap on 7.0; what the caller's own
-# state decides, the timer slack, the affinity, the umask and the ignored signals of the plain and
-# the thread runs, and what the kernel or the host decides, MDWE and the speculation control, is
-# any, None
+# exec_state HOSTDIR (test/progs/exec_state.c), measured under bwrap on 7.0. These are any (None):
+# - what the caller's own state decides: the timer slack, the affinity, the umask and the ignored
+#   signals of the plain and the thread runs;
+# - what the kernel or the host decides: MDWE and the speculation control.
 EXEC_STATE: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("plain SIGUSR1 blocked", "no"),
     ("plain SIGHUP blocked", "no"),
@@ -1727,8 +1752,8 @@ EXEC_STATE: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("thread tid is pid", "yes"),
     ("thread NoNewPrivs", "1"),
 )
-# where the launcher answers otherwise by a stated rule: SIGSYS is the launcher's, never blocked
-# (7.5.1) and caught by its handler, which a program's sigaction sees (13 item 23)
+# Where the launcher answers otherwise by a stated rule: SIGSYS is the launcher's, never blocked
+# (7.5.1) and caught by its handler, which a program's sigaction sees (13 item 23).
 EXEC_STATE_LAUNCHER: dict[str, str] = {
     "plain SigCgt": "0000000040000000",
     "plain SIGSYS": "handler",
@@ -1762,7 +1787,7 @@ def exec_auxv_wrong(
 ) -> list[str]:
     """The lines of exec_auxv's output that differ from the kernel's answers.
 
-    static_libc: the tree has a static libc; without one the descriptor cases cannot be built and
+    static_libc: the tree has a static libc. Without one the descriptor cases cannot be built, and
     the exerciser says so in their place.
     """
     want = EXEC_AUXV
@@ -1779,10 +1804,10 @@ def exec_state_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
     return lines_wrong(out, EXEC_STATE, EXEC_STATE_LAUNCHER, by_the_kernel=by_the_kernel)
 
 
-# mem_layout (test/progs/mem_layout.c), measured under bwrap on 7.0: the break, the image's place,
-# the kernel's record of the image and a lowered RLIMIT_AS and RLIMIT_DATA, from the program's own
-# run, an exec and an exec without randomization. Where a libc moves the break before main, the
-# break's first value is the libc's.
+# mem_layout (test/progs/mem_layout.c), measured under bwrap on 7.0. It checks the break, the
+# image's place, the kernel's record of the image and a lowered RLIMIT_AS and RLIMIT_DATA. They are
+# asked of the program's own run, an exec and an exec without randomization. Where a libc moves
+# the break before main, the break's first value is the libc's.
 MEM_LAYOUT_RUN = (
     ("brk above image end", "yes"),
     ("brk within 1 GB above image end", "yes"),
@@ -1802,8 +1827,8 @@ MEM_LAYOUT_RUN = (
     ("stat start_brk within 1 GB above image end", "yes"),
 )
 MEM_LAYOUT: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
-    # the machine's: whether a process may give the kernel the record of its image, and has
-    # random numbers to place one by
+    # the machine's: whether a process may give the kernel the record of its image, and whether it
+    # has random numbers to place one by
     ("PR_SET_MM_MAP and getrandom", None),
     *((f"own {c}", a) for c, a in MEM_LAYOUT_RUN),
     *(
@@ -1822,24 +1847,26 @@ MEM_LAYOUT: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("AS 16MB", "ran"),
     ("DATA 4096KB", "ran"),
     ("DATA 1024KB", "ran"),
-    # the libc's: glibc's loader cannot map its libc beside this program's own data and says so,
-    # status 127; a smaller libc fits
+    # The libc's: glibc's loader cannot map its libc beside this program's own data and says so,
+    # status 127. A smaller libc fits.
     ("DATA 128KB", ("ran", "status 127", "signal 11")),
     ("arg limit slack under 64 bytes", "yes"),
     ("arg limit E2BIG past it", "yes"),
 )
-# The launcher's: the kernel's copy of the auxiliary vector is the launcher's (13 item 62); the
-# launcher's own memory counts against RLIMIT_DATA, 128 KB less than its image charges (13 item
-# 60); the launcher's variables take room from the argument area (13 item 61).
+# The launcher's answers:
+# - the kernel's copy of the auxiliary vector is the launcher's (13 item 62);
+# - the launcher's own memory counts against RLIMIT_DATA, 128 KB less than its image charges
+#   (13 item 60);
+# - the launcher's variables take room from the argument area (13 item 61).
 MEM_LAYOUT_LAUNCHER: dict[str, str] = {
     **{
         f"own {src} {t}": "another"
         for src in ("/proc/self/auxv", "PR_GET_AUXV")
         for t in ("AT_PHDR", "AT_ENTRY", "AT_BASE")
     },
-    # the launcher's image alone, its .bss with the arena's first block and its tables, charges
-    # RLIMIT_DATA more than 128 KB, so the kernel kills its exec: a .bss shrunk below that moves
-    # this answer to the next charge's
+    # The launcher's image alone, its .bss with the arena's first block and its tables, charges
+    # RLIMIT_DATA more than 128 KB, so the kernel kills its exec. A .bss shrunk below that moves
+    # this answer to the next charge's.
     "DATA 128KB": "signal 11",
     "arg limit slack under 64 bytes": "no",
 }
@@ -1870,14 +1897,19 @@ MEM_LAYOUT_PLACED = frozenset(
 def mem_layout_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
     """The lines of mem_layout's output that differ from the kernel's answers.
 
-    PR_GET_AUXV is 6.4's: a kernel without it drops its cases. On a kernel that takes no
-    record of an image from a process, PR_SET_MM_MAP's absence, or has no getrandom, the launcher
-    places a program where mmap does and the break stays the kernel's, so what it places is not
-    judged there. Three answers are an older kernel's own: before 3.16 the vDSO's data lies in the
-    fixmap, with no [vvar] mapping; before 4.7 RLIMIT_DATA counts the break alone, so the
-    launcher's image is not charged and its exec is not killed; and before 5.0 exec checks the
-    argument area against its limit a page at a time (get_arg_page), so the room left under the
-    limit is up to a page, where a later kernel counts bytes.
+    PR_GET_AUXV is 6.4's, and a kernel without it drops its cases.
+
+    A kernel may take no record of an image from a process (PR_SET_MM_MAP's absence) or have no
+    getrandom. There the launcher places a program where mmap does and the break stays the
+    kernel's, so what it places is not judged.
+
+    Three answers are an older kernel's own:
+    - before 3.16 the vDSO's data lies in the fixmap, with no [vvar] mapping;
+    - before 4.7 RLIMIT_DATA counts the break alone, so the launcher's image is not charged and
+      its exec is not killed;
+    - before 5.0 exec checks the argument area against its limit a page at a time
+      (get_arg_page). The room left under the limit is then up to a page, where a later kernel
+      counts bytes.
     """
     want = MEM_LAYOUT
     launcher = MEM_LAYOUT_LAUNCHER
@@ -1895,11 +1927,13 @@ def mem_layout_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
     return lines_wrong(out, want, launcher, by_the_kernel=by_the_kernel)
 
 
-# mem_policy (test/progs/mem_policy.c), measured under bwrap on 7.0: under prctl(PR_SET_MDWE),
-# 6.3's, no mapping is both writable and executable and none becomes executable that was not
-# (map_deny_write_exec), a file's page mapped executable is neither, and the policy is inherited
-# across execve, so the programs the process then runs start under it. A kernel without the
-# policy answers the prctl EINVAL and refuses nothing.
+# mem_policy (test/progs/mem_policy.c), measured under bwrap on 7.0. Under prctl(PR_SET_MDWE),
+# 6.3's:
+# - no mapping is both writable and executable, and none becomes executable that was not,
+#   as map_deny_write_exec rules;
+# - a file's page mapped executable is neither;
+# - the policy is inherited across execve, so the programs the process then runs start under it.
+# A kernel without the policy answers the prctl EINVAL and refuses nothing.
 MEM_POLICY: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("the policy set", "ok"),
     ("the policy read back", "1"),
@@ -1926,10 +1960,12 @@ def mem_policy_wrong(out: str) -> list[str]:
     return lines_wrong(out, want, {}, by_the_kernel=True)
 
 
-# mem_edge HOSTDIR (test/progs/mem_edge.c), measured under bwrap on 7.0: a path, an attribute's
-# name, a vector and a variable that end where their mapping does are read to their end and no
-# further, and a buffer that ends there is written; what is not ended before its mapping is, is
-# EFAULT. A filesystem without user attributes answers the name's case so.
+# mem_edge HOSTDIR (test/progs/mem_edge.c), measured under bwrap on 7.0.
+# - A path, an attribute's name, a vector and a variable that end where their mapping does are
+#   read to their end and no further.
+# - A buffer that ends there is written.
+# - What does not end before its mapping does is EFAULT.
+# A filesystem without user attributes answers the name's case so.
 MEM_EDGE_RAN = "ran with 3 arguments, A=1 B=2"
 MEM_EDGE: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("stat, a path that ends where its mapping does", "ok"),
@@ -1954,11 +1990,15 @@ def mem_edge_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
     return lines_wrong(out, MEM_EDGE, {}, by_the_kernel=by_the_kernel)
 
 
-# fd_procs HOSTDIR (test/progs/fd_procs.c), measured under bwrap on 7.0: the descriptors a program
-# starts with and gets, at the soft limit's edge and after close_range, other processes' links,
-# working directories changed by clones, threads and posix_spawn, a descriptor passed or taken,
-# and wait statuses. close_range is 5.9's, its CLOEXEC 5.11's, the pidfd calls 5.6's and
-# /proc/thread-self 3.17's: a kernel without one drops those cases (FD_PROCS_SINCE).
+# fd_procs HOSTDIR (test/progs/fd_procs.c), measured under bwrap on 7.0. It checks:
+# - the descriptors a program starts with and gets, at the soft limit's edge and after
+#   close_range;
+# - other processes' links;
+# - working directories changed by clones, threads and posix_spawn;
+# - a descriptor passed or taken;
+# - wait statuses.
+# close_range is 5.9's, its CLOEXEC 5.11's, the pidfd calls 5.6's and /proc/thread-self 3.17's. A
+# kernel without one drops those cases (FD_PROCS_SINCE).
 FD_PROCS: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("start fds", "0,1,2"),
     ("start F_GETFD 0", "0"),
@@ -2028,9 +2068,9 @@ FD_PROCS: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("closed 0 1 2 0 1 2 open", "1 0 0"),
     ("closed 0 1 2 first open", "0"),
 )
-# the cases a kernel without the call answers otherwise, by their prefix, and what the kernel must
-# have for them (kernel.has): asked of the kernel, since a refusal the program prints under the
-# launcher might be the launcher's own
+# The cases a kernel without the call answers otherwise, by their prefix, and what the kernel must
+# have for them (kernel.has). The kernel is asked, since a refusal the program prints under the
+# launcher might be the launcher's own.
 FD_PROCS_SINCE: tuple[tuple[str, str], ...] = (
     ("close_range", "close_range"),
     ("close_range cloexec", "close_range cloexec"),
@@ -2047,8 +2087,8 @@ def fd_procs_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
     return lines_wrong(out, want, {}, by_the_kernel=by_the_kernel)
 
 
-# top_reach limit A B FILE (test/progs/top_reach.c), measured under bwrap on 7.0: the kernel's walk
-# needs no descriptor, so a path's answer is the same with every descriptor in use
+# top_reach limit A B FILE (test/progs/top_reach.c), measured under bwrap on 7.0. The kernel's walk
+# needs no descriptor, so a path's answer is the same with every descriptor in use.
 TOP_REACH_LIMIT: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("soft limit full, a path under the first", "ENOENT"),
     ("soft limit after", "3"),
@@ -2061,11 +2101,11 @@ TOP_REACH_LIMIT: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("a descriptor freed, standard input's filesystem read-only", "no"),
     ("a descriptor freed, the path under the second", "ENOENT"),
 )
-# where the launcher answers otherwise by a stated rule (13 item 64): a top-level directory of the
-# tree is read when a path first reaches it, and the read needs a descriptor, so with none to be
-# had under the hard limit a path's call answers EMFILE and a call on a descriptor takes the
-# directory as the exclave's, read-only; the file's two cases are the launcher's only where the
-# file lies under such a directory
+# Where the launcher answers otherwise by a stated rule (13 item 64). A top-level directory of the
+# tree is read when a path first reaches it, and the read needs a descriptor. With none to be had
+# under the hard limit, a path's call answers EMFILE, and a call on a descriptor takes the
+# directory as the exclave's, read-only. The file's two cases are the launcher's only where the
+# file lies under such a directory.
 TOP_REACH_LIMIT_LAUNCHER: dict[str, str] = {
     "hard limit full, a path under the second": "EMFILE",
     "hard limit full, the same again": "EMFILE",
@@ -2090,9 +2130,9 @@ def top_reach_limit_wrong(
     return lines_wrong(out, TOP_REACH_LIMIT, rule, by_the_kernel=by_the_kernel)
 
 
-# seccomp_filter HOSTDIR (test/progs/seccomp_filter.c), measured under bwrap on 7.0: a program's own
-# filter as the kernel applies it, every install in a child of its own. An older kernel lacks some
-# of what the cases use, and those answer as it decides (SECCOMP_FILTER_SINCE).
+# seccomp_filter HOSTDIR (test/progs/seccomp_filter.c), measured under bwrap on 7.0. A program's
+# own filter as the kernel applies it, every install in a child of its own. An older kernel lacks
+# some of what the cases use, and those answer as it decides (SECCOMP_FILTER_SINCE).
 SECCOMP_FILTER: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("PR_GET_SECCOMP before", "0"),
     ("errno install openat", "ok"),
@@ -2197,11 +2237,15 @@ SECCOMP_FILTER: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
     ("notification sizes", "ok"),
     ("refusals end", "exited 0"),
 )
-# where the launcher answers otherwise by a stated rule (7.4.2, 13 item 5): its own filter is
-# installed before the program runs, and the installs it cannot honour are ENOSYS: strict mode, a
-# return of A, the TRAP and TRACE actions, a listener, a read of the instruction pointer, which a
-# judged call would see as the judge slot's, a body longer than the room the prologue and the
-# epilogue leave, and an ERRNO of MARK_NONE
+# Where the launcher answers otherwise by a stated rule (7.4.2, 13 item 5). Its own filter is
+# installed before the program runs. The installs it cannot honour are ENOSYS:
+# - strict mode;
+# - a return of A;
+# - the TRAP and TRACE actions;
+# - a listener;
+# - a read of the instruction pointer, which a judged call would see as the judge slot's;
+# - a body longer than the room the prologue and the epilogue leave;
+# - an ERRNO of MARK_NONE.
 SECCOMP_FILTER_LAUNCHER: dict[str, str] = {
     "PR_GET_SECCOMP before": "2",
     "strict seccomp": "ENOSYS",
@@ -2218,12 +2262,13 @@ SECCOMP_FILTER_LAUNCHER: dict[str, str] = {
 }
 
 
-# the cases that need a kernel of at least a version, answered as that kernel decides before it:
-# seccomp(2) itself (3.17), whose absence the program meets with the prctl form where it can; the
-# LOG action and the availability query (4.14), where an older kernel kills on LOG and the launcher
-# refuses it, since the judge would not; a listener and the notification sizes (5.0); the cap of an
-# ERRNO action's data at MAX_ERRNO (3.19), before which -65535 reaches the program uncapped and
-# its libc reads it as success
+# The cases that need a kernel of at least a version, answered as the kernel decides before it:
+# - seccomp(2) itself (3.17), whose absence the program meets with the prctl form where it can;
+# - the LOG action and the availability query (4.14). An older kernel kills on LOG, and the
+#   launcher refuses it, since the judge would not;
+# - a listener and the notification sizes (5.0);
+# - the cap of an ERRNO action's data at MAX_ERRNO (3.19). Before it, -65535 reaches the program
+#   uncapped and its libc reads it as success.
 SECCOMP_FILTER_SINCE: tuple[tuple[tuple[int, int], tuple[str, ...]], ...] = (
     ((3, 19), ("errno 65535 mkdirat",)),
     ((5, 0), ("new listener", "notification sizes")),
@@ -2283,8 +2328,8 @@ class World:
 class Exerciser:
     """A program of test/progs that prints one line per case, registered here once.
 
-    The suite compiles it with the tree's compiler and its test runs it under the launcher
-    (suite.exerciser); the namespace oracle runs it under the kernel (test/oracle_ns.py); both
+    The suite compiles it with the tree's compiler, and its test runs it under the launcher
+    (suite.exerciser). The namespace oracle runs it under the kernel (test/oracle_ns.py). Both
     judge its lines by wrong. One with flags of its own is built by its test, which skips where
     the tree's compiler takes none of them.
     """

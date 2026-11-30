@@ -5,18 +5,21 @@ The check reads the gcc -fcallgraph-info=su output of the current build.
     test/stackcheck.py build/launcher.debug-*.ci
 
 The handler path is every function the call graph reaches from exclave_on_sigsys, each with the
-frame gcc wrote beside it, so a function is on the path because it is called there, not because a
-list names it. Fails if one of them has a frame above 512 bytes or an unbounded dynamic frame, if
-the graph has a cycle other than exec_target's own (a #! chain of host scripts, exec_script inlined
-into it, six frames as binfmt_script allows five interpreters), if exclave_on_sigsys or exec_target
-is not in the graph (a rename must be loud), or if the deepest chain, with the 48 bytes the entry
-stub takes for the trap's record and its call (src/handler.c, 7.5.7), exceeds 3072 bytes. gcc
-writes no edge for a call through a pointer, and the launcher makes none.
+frame gcc wrote beside it. A function is on the path because it is called there, not because a
+list names it. The check fails:
+- if one of them has a frame above 512 bytes or an unbounded dynamic frame;
+- if the graph has a cycle other than exec_target's own. That one is a #! chain of host scripts,
+  exec_script inlined into it, six frames deep as binfmt_script allows five interpreters;
+- if exclave_on_sigsys or exec_target is not in the graph, so that a rename is loud;
+- if the deepest chain exceeds 3072 bytes, with the 48 bytes the entry stub takes for the trap's
+  record and its call (src/handler.c, 7.5.7).
+
+gcc writes no edge for a call through a pointer, and the launcher makes none.
 
 The trampoline's C (src/tramp.c, 7.5.7) is a second path, from exclave_tramp_present and
-exclave_tramp_after: it runs below the presented frame where the reserved register may hold a
-program's value, so it fails on any call out of src/tramp.c, a helper gcc emits included, and its
-deepest chain is held to 512 bytes.
+exclave_tramp_after. It runs below the presented frame, where the reserved register may hold a
+program's value. The check fails on any call out of src/tramp.c, a helper gcc emits included,
+and its deepest chain is held to 512 bytes.
 """
 
 import os

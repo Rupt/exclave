@@ -2,16 +2,21 @@
 
     test/grammar_test.py [--cases N] [--seed S] [--c-parser PATH]
 
-Two statements hold for every byte sequence b, asked of the exclave command's format: a value
-spelt in canonical form is canonical (format is idempotent), and a value spelt with every byte
-escaped is rewritten to that canonical form (decode, then encode, is the identity). The canonical
-form is quote below, the rule of 6.2 written out here. And the two implementations of the grammar,
-the command's and the launcher's C parser (built by scripts/gate's unit step, run with the files as
-arguments), accept and reject the same inputs: manifests and their malformed variants (MUTATIONS);
-and both name the same line and column of an error, which on a known line (POSITIONS) is the
-one expected. The launcher's parser decodes each
-value of the properties to the bytes it was made from, in canonical form and with every byte
-escaped. Each parser reads every file of a batch in one run.
+Two statements hold for every byte sequence b, asked of the exclave command's format:
+- a value spelt in canonical form is canonical (format is idempotent);
+- a value spelt with every byte escaped is rewritten to that canonical form (decode, then encode,
+  is the identity).
+
+The canonical form is quote below, the rule of 6.2 written out here.
+
+The two implementations of the grammar are the command's and the launcher's C parser, which
+scripts/gate's unit step builds and which runs with the files as arguments. The two:
+- accept and reject the same inputs, manifests and their malformed variants (MUTATIONS);
+- name the same line and column of an error, which on a known line (POSITIONS) is the one
+  expected.
+
+The launcher's parser decodes each value of the properties to the bytes it was made from, in
+canonical form and with every byte escaped. Each parser reads every file of a batch in one run.
 """
 
 import argparse
@@ -26,14 +31,13 @@ lazy from collections.abc import Callable
 import tree
 from tree import REPO
 
-# the command, whose Go refuses a bad file and never crashes on one; a panic would exit 2
-
 
 def quote(b: bytes) -> str:
     r"""Return the canonical string literal for b (6.2).
 
-    Printable UTF-8 as itself; backslash, double quote, newline and tab by their one-letter escapes;
-    any other control character, C1 controls byte by byte, and any malformed byte as \xHH.
+    - printable UTF-8 as itself;
+    - backslash, double quote, newline and tab by their one-letter escapes;
+    - any other control character, C1 controls byte by byte, and any malformed byte as \xHH.
     """
     out, i = ['"'], 0
     while i < len(b):
@@ -58,7 +62,7 @@ def _well_formed(b: bytes) -> bool:
 
 
 def write_files(d: str, texts: list[bytes]) -> list[str]:
-    """Write the texts as files under d, named by their index; returns their paths."""
+    """Write the texts as files under d, named by their index, and return their paths."""
     paths = [os.path.join(d, f"f{i:06d}") for i in range(len(texts))]
     for p, t in zip(paths, texts, strict=True):
         with open(p, "wb") as f:
@@ -96,6 +100,7 @@ def format_files(texts: list[bytes], *, check: bool) -> tuple[dict[int, str], li
             capture_output=True,
             check=False,
         )
+        # the command's Go refuses a bad file and never crashes on one; a panic would exit 2
         if p_.returncode not in {0, 1}:
             sys.exit(f"FAIL format exited {p_.returncode}: {p_.stderr.decode(errors='replace')}")
         said = {}
@@ -145,7 +150,7 @@ def properties(rng: random.Random, cases: int, c_parser: str | None) -> int:
         if after[i] != canonical[i]:  # decode(encode(b)) == b
             bad += 1
             print(f"FAIL every byte of {b!r} escaped: {said.get(i)} -> {after[i]!r}")
-    # the launcher's decoding, which a wrong hex digit or code point would leave accepting all
+    # the launcher's decoding, which a wrong hex digit or code point would break yet accept all
     if c_parser is not None:
         for spelt, texts in (("canonical", canonical), ("every byte escaped", escaped)):
             for b, line in zip(values, c_parse(c_parser, texts), strict=True):
@@ -233,7 +238,7 @@ POSITIONS = [
     (b"exclave 1\n\n" + records("data", 33), "line 35 col 1"),
     # two-byte characters before an error
     ('exclave 1\n\nown "/\u00e9\u00e9\\q"\n'.encode(), "line 3 col 9"),
-    # a field's limit of 4095 bytes: a string's decoded, past it by its 4096th byte's character
+    # a field's limit of 4095 bytes, a string's decoded: the error at its 4096th byte's character
     (b'exclave 1\n\nown "/' + b"a" * 9000 + b'"\n', "line 3 col 4101"),
     (b'exclave 1\n\nown "/' + "\u00e9".encode() * 3000 + b'"\n', "line 3 col 2054"),
     (b"exclave 1\n\ncpu " + b"1" * 5000 + b"\n", "line 3 col 4100"),

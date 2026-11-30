@@ -1,9 +1,12 @@
 """What the tests know of each architecture, in one table (DESIGN.md 7.1).
 
-The names and numbers a test needs of a machine: the ELF machine, seccomp's architecture word,
-Debian's and Go's name for it, glibc's loader, and a syscall's number, which is src/sys.h's for a
-call the launcher names (test/syscalls.py holds that table to the kernel's) and, for the few it
-does not, the number every architecture gives a call added since 5.1.
+The names and numbers a test needs of a machine:
+- the ELF machine and seccomp's architecture word;
+- Debian's and Go's name for it;
+- glibc's loader;
+- a syscall's number. For a call the launcher names it is src/sys.h's, which test/syscalls.py
+  holds to the kernel's table. For the few it does not name, it is the number every architecture
+  gives a call added since 5.1.
 """
 
 import dataclasses
@@ -40,7 +43,7 @@ def numbers() -> dict[str, dict[str, int | None]]:
     """The syscall numbers src/sys.h lays out, by architecture: None for a form marked ABSENT."""
     with open(os.path.join(REPO, "src", "sys.h"), encoding="utf-8") as f:
         sysh = f.read()
-    # the architecture block that lays the numbers out, whichever of sys.h's blocks it is
+    # the architecture block that lays the numbers out, wherever it falls in sys.h
     block = next(b for b in sysh.split("#if defined(__x86_64__)")[1:] if "NR_read = " in b)
     x86, a64 = block.split("#elif defined(__aarch64__)", 1)
     return {
