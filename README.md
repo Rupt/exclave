@@ -1,4 +1,4 @@
-# exclave; make software portable
+# Make software portable with exclave
 
 **Turn Linux software into one directory you can copy to any x86-64 Linux machine and run without root.**
 
