@@ -1,54 +1,55 @@
+# exclave; make software portable
+
 **Turn Linux software into one directory you can copy to any x86-64 Linux machine and run without root.**
 
-# exclave
-
 exclave turns Linux packages into one directory that holds a program and
-everything it needs: a compiler, a TeX system, or any other program. Copy
-the directory to another x86-64 Linux machine and run a program in it by
+everything it needs.
+
+Copy the directory to another x86-64 Linux machine and run a program in it by
 its path.
 
-Your software should not depend on what a machine's administrator
-installed or allows. An exclave needs no root, no daemon, no container
-runtime and no installation. Its programs never use the host's
+An exclave needs no root, no daemon, no container runtime and no installation.
+It should need no administrator powers. Its programs never use the host's
 libraries, headers or dynamic loader, and need none of its programs.
 
-Of the host's configuration, programs read only four things: who the
-users are, how names resolve, which certificate authorities the host
-trusts, and its time zone. These come from eleven host files and three
-directories. Every file the exclave ships comes from the exclave.
+Of the host's configuration, programs read only four things:
+- who the users are,
+- how names resolve,
+- which certificate authorities the host trusts, and
+- its time zone.
+
+These come from eleven host files and three directories.
+Every file the exclave ships comes from the exclave.
 Outputs go to host paths.
 
-exclave is not a sandbox. It keeps software away from the host's files.
-It does not protect the host from the software.
-
 exclave is experimental. Versions are whole numbers counted from 1. No
-version promises to read an exclave that another version made. A build
-may refuse such an exclave, and then names the version it does not know.
-Make the exclave again from its packages.
+version promises to read an exclave that another version made.
+Make the exclave again from its packages if you need a version upgrade.
 
 Download
 [`exclave-x86_64.tar.gz`](https://github.com/Rupt/exclave/releases/latest/download/exclave-x86_64.tar.gz)
-from the latest release. The [release page](https://github.com/Rupt/exclave/releases)
-shows its SHA-256. The archive holds the two commands, `exclave` and
-`exclave-fetch`, which need nothing else installed. Beside them are
-`LICENSE`, `NOTICES` and `VERSION`, the line `exclave version` prints.
-This makes
-an exclave of `pdflatex` from Ubuntu's packages:
+from the latest release.
+The [release page](https://github.com/Rupt/exclave/releases) shows its SHA-256.
+The archive holds the two commands, `exclave` and `exclave-fetch`, which need
+nothing else installed.
+Beside them are `LICENSE`, `NOTICES` and `VERSION`, the line `exclave version` prints.
+
+This example makes an exclave of `pdflatex` from Ubuntu's packages:
 
 ```bash
 tar -xzf exclave-x86_64.tar.gz
-PATH=$PWD/exclave-x86_64:$PATH
-exclave-fetch debs --out debs texlive-latex-base   # download the package and its dependencies, each checked against the signed index
-exclave unpack tex.exclave debs/*.deb              # unpack them into a directory
-exclave wrap tex.exclave                           # replace every program with a link to the launcher, check the tree, record its hash
-exclave caches tex.exclave                         # build TeX's formats and indexes with the tree's own programs
+exclave-x86_64/exclave-fetch debs --out debs texlive-latex-base   # download the package and its dependencies, each checked against the signed index
+exclave-x86_64/exclave unpack tex.exclave debs/*.deb              # unpack them into a directory
+exclave-x86_64/exclave wrap tex.exclave                           # replace every program with a link to the launcher, check the tree, record its hash
+exclave-x86_64/exclave caches tex.exclave                         # build TeX's formats and indexes with the tree's own programs
 tex.exclave/tree/usr/bin/pdflatex paper.tex        # run it by path, from this directory or any copy
 ```
 
 `exclave help` lists the commands.
 
 <details>
-<summary>What works</summary>
+
+## What works
 
 - **Packages in, a directory out.** The `exclave` command builds
   exclaves from Debian and Ubuntu `.deb`, Alpine `.apk`, and Fedora,
@@ -79,10 +80,7 @@ Figures here and in `docs/DESIGN.md` come from the reference machine: an
 AMD Ryzen AI 7 350 (8 cores, 16 threads), Ubuntu 24.04, kernel 7.0,
 glibc 2.39.
 
-</details>
-
-<details>
-<summary>How it works</summary>
+## How it works
 
 An exclave is a directory. `tree/` holds the packages' files,
 unmodified. `.exclave/launcher` is one static binary that uses no libc.
@@ -210,10 +208,7 @@ Afterwards the directory holds:
   second run reuses;
 - `log/`, one file per step.
 
-</details>
-
-<details>
-<summary>Limits you meet first</summary>
+## Limits you meet first
 
 Section 13 of `docs/DESIGN.md` lists every limitation. A new user meets
 these first.
@@ -339,10 +334,7 @@ exclave confines the program's own calls. It does not confine an
 attacker who runs code in the program: the syscall page at a fixed
 address is a gadget that the program's filter lets through.
 
-</details>
-
-<details>
-<summary>Make your own exclave</summary>
+## Make your own exclave
 
 The `exclave` command is `build/exclave` in a checkout, or `exclave` in
 the release: one static file that carries its launcher and needs
@@ -444,10 +436,7 @@ The runtime the result needs comes from packages you already have. The
 static check confirms that every library the ELF files name resolves
 inside the exclave; the dynamic check covers what a run opens.
 
-</details>
-
-<details>
-<summary>Read the log and run the checks</summary>
+## Read the log and run the checks
 
 `EXCLAVE_LOG=FILE` turns on the launcher's log. `FILE` is a host path,
 absolute and outside the exclave. The launcher refuses a relative path
@@ -504,10 +493,7 @@ After a prune, a failed open in a new log names what pruning removed.
 The cycle is: prune, run the whole workload, add back from an unpruned
 copy. The suite runs on exclaves pruned this way.
 
-</details>
-
-<details>
-<summary>Ship an exclave</summary>
+## Ship an exclave
 
 Nothing outside an exclave refers to it, so `tar` makes it one file.
 `tar` keeps the hard links, so the wrappers stay links to the launcher.
@@ -520,10 +506,7 @@ zstd -dc app.exclave.tar.zst | tar -xf -             # on another
 ./exclave check app.exclave                          # the tree against its hashes file, the wrappers, the static check
 ```
 
-</details>
-
-<details>
-<summary>Develop exclave</summary>
+## Develop exclave
 
 Every command is a POSIX shell script in `scripts/` that runs from any
 directory. All but the wrappers of the two built programs source
@@ -605,47 +588,5 @@ docs/       DESIGN.md, the design and specification; RELEASE.md, how a release i
 .github/    the workflow that runs the gate and the matrix on GitHub's runners, when dispatched by hand
 build/      everything a script makes, with .uv/, .go/ and .venv/, the pinned tools; none of it is tracked
 ```
-
-</details>
-
-<details>
-<summary>Report a problem or contribute</summary>
-
-A useful problem report holds:
-- the failing lines of a run with `EXCLAVE_LOG=/tmp/x.log`;
-- `uname -r` and the distribution;
-- the exclave's `.exclave/hashes` file;
-- the output of `exclave check` on the exclave.
-
-A change must pass the gate on the gcc exclave. `scripts/extra` on the
-four exclaves and the kernel matrix are the broader runs, made when a
-maintainer asks. The gate says when a change reaches the matrix's VMs.
-The gate and the matrix also run on GitHub's hosted runners when the
-workflow is dispatched.
-
-The design decisions in section 19 of `docs/DESIGN.md` stand unless the
-change argues otherwise.
-
-</details>
-
-<details>
-<summary>Licence</summary>
-
-exclave is under the MIT licence, in `LICENSE`.
-
-Every exclave holds the launcher, so the launcher carries the licence's
-text, which the MIT licence asks to go with every copy. `readelf -p
-.exclave.license .exclave/launcher` prints it, and the README the tool
-writes says so.
-
-The software in an exclave's tree keeps its packages' own licences, and
-an exclave passed on passes their terms on with it. `exclave prune`
-keeps their texts. An Alpine exclave, as Alpine does, names its
-packages' licences in apk's database, `/lib/apk/db/installed`, and
-holds few texts.
-
-The Go modules that `go.mod` pins carry their own licences, BSD and
-MIT. `scripts/build` writes their texts to `build/NOTICES`, which goes
-beside the commands wherever they are passed on.
 
 </details>
