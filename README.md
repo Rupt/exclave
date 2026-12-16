@@ -103,10 +103,7 @@ build refuses, by name, a version it does not know, instead of
 misreading it. Where the versions have not moved, `exclave relink` with
 the newer command is enough (`docs/DESIGN.md` 6.7).
 
-</details>
-
-<details>
-<summary>Build from a checkout and run the example</summary>
+## Build from a checkout and run the example
 
 You need an x86-64 Linux host with `gcc`, `curl` or `wget`, and the
 network. Nothing needs root, a container runtime or user namespaces.
