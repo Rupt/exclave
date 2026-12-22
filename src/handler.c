@@ -302,12 +302,6 @@ static struct shape shape(int nr)
     default: die_invariant("no path is re-issued for syscall", nr);
     }
 }
-static int open_changes(long flags)
-{
-    long acc = flags & O_ACCMODE; /* 3 opens for neither reading nor writing, for ioctl alone */
-    return !(flags & O_PATH) &&
-           (acc == O_WRONLY || acc == O_RDWR || (flags & (O_CREAT | O_TRUNC | (O_TMPFILE & ~O_DIRECTORY))));
-}
 /* 7.9: no call that changes a file is made on a path of the tree. The handlers answer such a call themselves (8.2), so
  * one that arrives here is a defect of theirs, and the process ends before the call is made. */
 static void hosts_alone(const struct target *t, int nr)
@@ -374,34 +368,30 @@ static long lookup(struct scratch *S, int parent)
 }
 /* the kernel classifies a path's last component before it looks it up (fs/namei.c). "." and ".." are never created,
  * deleted or renamed, and neither is the root. Each syscall has its own answer. */
-static int last_special(const char *p) /* 0: a name; 1: "."; 2: ".."; 3: the root */
+static int last_special(const char *p)
 {
     size_t n = xstrlen(p);
     while (n > 1 && p[n - 1] == '/') n--;
-    if (n == 1 && p[0] == '/') return 3;
+    if (n == 1 && p[0] == '/') return LAST_ROOT;
     size_t s = n;
     while (s > 0 && p[s - 1] != '/') s--;
-    if (n - s == 1 && p[s] == '.') return 1;
-    if (n - s == 2 && p[s] == '.' && p[s + 1] == '.') return 2;
-    return 0;
+    if (n - s == 1 && p[s] == '.') return LAST_DOT;
+    if (n - s == 2 && p[s] == '.' && p[s + 1] == '.') return LAST_DOTDOT;
+    return LAST_NAME;
 }
 
-/* 8.2: the kernel-matching answers for a read-only exclave, in the kernel's order (oracle 17 item 7). ro_create
- * returns 0 for a host path, whose call is re-issued, or -errno. A create (filename_create) looks the name up
- * first. EEXIST for what exists and the name's own error therefore come before EROFS. A trailing slash on something
- * that is not a directory being made is ENOENT. */
-static long ro_create(const struct target *t, int is_dir)
+/* ro.c's RO_PERMISSION: the permission want the call needs of S->t's file, then the read-only mount's answer */
+static long permission_first(const struct scratch *S, int want)
 {
-    if (!t->ours) return 0;
-    if (t->kind != CK_NONE) return -EEXIST;
-    if (t->err != -ENOENT) return t->err;
-    return t->slash && !is_dir ? -ENOENT : -EROFS;
+    long r = sys_faccessat(AT_FDCWD, S->t.real, want);
+    return r < 0 ? r : -EROFS;
 }
-/* an attribute change of S->t. The file must exist, so its absence answers before EROFS. */
-static long change_attr(struct scratch *S, int nr, long *a)
+/* a change of S->t's attributes: the read-only answer (ro.c), or the call */
+static long change_attr(struct scratch *S, int nr, long *a, int bad_times)
 {
-    if (!ours(S)) return reissue(S, nr, a);
-    return S->t.kind == CK_NONE ? S->t.err : -EROFS;
+    ours(S); /* an empty path's owner is asked for here */
+    long r = ro_change(&S->t, bad_times);
+    return r ? r : reissue(S, nr, a);
 }
 /* an overlong last component of a delete. do_unlinkat and do_rmdir take the write lock on the parent before they look
  * the name up, so an exclave parent answers EROFS first. An overlong earlier component fails in the walk
@@ -488,35 +478,13 @@ static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
         long pe = sys_faccessat(AT_FDCWD, t->real, want);
         return pe < 0 ? pe : -ETXTBSY;
     }
-    int in = t->ours, ex = in && t->kind != CK_NONE, dir = in && t->kind == CK_DIR;
-    /* do_tmpfile looks up a directory (path_lookupat, LOOKUP_DIRECTORY), then wants the mount writable */
-    if (in && (flags & O_TMPFILE) == O_TMPFILE) return !ex ? t->err : dir ? -EROFS : -ENOTDIR;
-    /* do_open, path_lookupat: O_DIRECTORY wants a directory, ENOTDIR. That comes before may_open's answers, a
-     * symlink's ELOOP among them, and before the write access a read-only mount refuses. */
-    if (in && (flags & O_DIRECTORY) && ex && !dir) return -ENOTDIR;
+    r = ro_open(t, flags);
+    if (r == RO_PERMISSION) return permission_first(S, acc == O_RDWR ? R_OK | W_OK : W_OK);
+    if (r) return r;
     /* an identity file that is a host symlink (8.4), the host's own: the lookup's ENOTDIR, then may_open's ELOOP */
     if ((flags & O_NOFOLLOW) && !(flags & O_PATH) && vis_readlink_identity(S->v, S->tmp) == 1)
         return flags & O_DIRECTORY ? -ENOTDIR : -ELOOP;
-    if (in) {
-        /* the lookup's own error comes before the read-only answers */
-        long none = t->err != -ENOENT ? t->err : -EROFS;
-        if (creat && (flags & O_EXCL)) return ex ? -EEXIST : none;
-        if (creat && dir) return -EISDIR;
-        if (creat && !ex) return none;
-        if (wr && !ex) return t->err;
-        if (wr && dir) return -EISDIR;
-        if (wr && t->kind == CK_LINK) return -ELOOP; /* may_open, before the mount is asked */
-        /* do_open, may_open, do_dentry_open: a special file is opened as the kernel opens it, since the read-only
-         * mount does not protect it (ENXIO for a socket, a FIFO's own rules). On a regular file O_TRUNC wants the
-         * mount writable before anything, EROFS. Otherwise the permission comes first, EACCES, and the mount after
-         * it. */
-        if (wr && t->kind != CK_SPECIAL) {
-            if (flags & O_TRUNC) return -EROFS;
-            long pe = sys_faccessat(AT_FDCWD, t->real, acc == O_RDWR ? R_OK | W_OK : W_OK);
-            return pe < 0 ? pe : -EROFS;
-        }
-        flags &= ~O_CREAT; /* O_CREAT on an existing file, opened read-only, succeeds */
-    }
+    if (t->ours) flags &= ~O_CREAT; /* O_CREAT on an existing file, opened read-only, succeeds */
     /* O_PATH|O_NOFOLLOW on an identity symlink opens the host's link itself */
     if (!follow && !t->as_given) flags |= O_NOFOLLOW;
     if (nr == NR_openat) return reissue(S, nr, at(a, 0, 0, flags, mode, 0));
@@ -1449,13 +1417,8 @@ static long do_truncate(struct scratch *S, long *a)
         r = sys_faccessat(AT_FDCWD, S->t.real, W_OK);
         return r < 0 ? r : -ETXTBSY;
     }
-    if (!S->t.ours) return reissue(S, NR_truncate, a);
-    /* vfs_truncate: EISDIR and EINVAL for what cannot be truncated, then the permission, EACCES, then EROFS */
-    if (S->t.kind == CK_NONE) return S->t.err;
-    if (S->t.kind == CK_DIR) return -EISDIR;
-    if (S->t.kind == CK_SPECIAL) return -EINVAL;
-    r = sys_faccessat(AT_FDCWD, S->t.real, W_OK);
-    return r < 0 ? r : -EROFS;
+    r = ro_truncate(&S->t);
+    return r == RO_PERMISSION ? permission_first(S, W_OK) : r ? r : reissue(S, NR_truncate, a);
 }
 
 /* mkdirat, mknodat and symlinkat, and mkdir, mknod and symlink as them. The new name's parent comes first, then the
@@ -1492,13 +1455,12 @@ static long do_unlink(struct scratch *S, long *a)
     long r, fl = a[2];
     if ((unsigned)fl & ~(unsigned)AT_REMOVEDIR) return -EINVAL;
     if ((r = resolve(S, a, 1, 0, WALK_PARENT, 0)) < 0) return r == -ENAMETOOLONG ? delete_overlong(S, (int)a[0]) : r;
-    int sp = last_special(S->given); /* do_rmdir and do_unlinkat answer this before any lookup */
-    if (sp) return (fl & AT_REMOVEDIR) ? (sp == 1 ? -EINVAL : sp == 2 ? -ENOTEMPTY : -EBUSY) : -EISDIR;
-    /* EROFS before the last component is looked up at all. For an identity symlink, the host's link is deleted. */
-    return S->t.ours ? -EROFS : reissue(S, NR_unlinkat, a);
+    /* for an identity symlink, the host's link is what is deleted */
+    r = ro_delete(&S->t, last_special(S->given), (fl & AT_REMOVEDIR) != 0);
+    return r ? r : reissue(S, NR_unlinkat, a);
 }
 
-/* The parent of a name whose last component is "." or ".." (sp 1 or 2), kept for a rename. The kernel resolves every
+/* The parent of a name whose last component is "." or ".." (sp), kept for a rename. The kernel resolves every
  * component before it (filename_parentat) and leaves the last one to do_renameat2, which compares the parent's mount
  * before it refuses the name.
  * - v gets the parent's virtual path, walked from the given without its last component. The last of what remains is
@@ -1518,7 +1480,7 @@ static long parent_kept(struct scratch *S, const char *given, int dfd, int sp, c
     if (r < 0) return r;
     to_real_exec(v, real);
     if (xstrlen(real) + 3 >= PATH_MAX) return -ENAMETOOLONG;
-    scat(real, sp == 1 ? "/." : "/..", PATH_MAX);
+    scat(real, sp == LAST_DOT ? "/." : "/..", PATH_MAX);
     return 0;
 }
 
@@ -1536,28 +1498,17 @@ static long do_rename(struct scratch *S, int nr, long *a)
     struct target *old = &S->old, *new = &S->t;
     /* for a last component that is "." or "..", the parent is what the kernel compares and what it is given back. The
      * root is the tree's. */
-    if (osp == 1 || osp == 2) {
+    if (osp == LAST_DOT || osp == LAST_DOTDOT) {
         if ((r = parent_kept(S, old->given, old->dfd, osp, old->v, old->real)) < 0) return r;
         old->ours = is_exclave_path(old->v);
     }
     if ((r = resolve(S, a, 3, 2, WALK_PARENT, 0)) < 0) return r;
     int nsp = last_special(S->given);
-    if (nsp == 1 || nsp == 2) {
+    if (nsp == LAST_DOT || nsp == LAST_DOTDOT) {
         if ((r = parent_kept(S, new->given, new->dfd, nsp, new->v, new->real)) < 0) return r;
         new->ours = is_exclave_path(new->v);
     }
-    /* The kernel's order (do_renameat2, oracles 17 item 1 and 17 item 7):
-     * - different mounts first, the exclave's against the host's;
-     * - then, for two names the exclave owns, a last component that is "." or "..";
-     * - then the write check.
-     * Two names the host owns are the kernel's own, the special last component kept. The host's mounts may differ among
-     * themselves, which the kernel sees before the name (oracle 17 item 7). */
-    if (old->ours != new->ours) return -EXDEV;
-    if (old->ours) {
-        if (osp) return -EBUSY;
-        if (nsp) return (fl & RENAME_NOREPLACE) ? -EEXIST : -EBUSY;
-        return -EROFS;
-    }
+    if ((r = ro_rename(old, osp, new, nsp, (fl & RENAME_NOREPLACE) != 0))) return r;
     /* neither name is followed, so an identity symlink is the host's link on either side */
     return reissue_two(S, nr, a);
 }
@@ -1583,8 +1534,7 @@ static long do_link(struct scratch *S, long *a)
     /* then the new name, in either domain (EEXIST, the name's own error), then the read-only rule for a new name the
      * exclave owns, then EXDEV for an old one it owns */
     if (lookup(S, 1) == 0) return -EEXIST;
-    if ((r = ro_create(&S->t, 0))) return r;
-    if (S->old.ours) return -EXDEV;
+    if ((r = ro_link(&S->old, &S->t))) return r;
     /* An old name as given keeps its own flags. A resolved one names what the walk found, so an identity symlink is
      * the host's link unless the caller asked to follow. An old name the walk leaves the kernel to follow, a magic
      * link to a file with no path or an identity file's host link, is followed. A new name never is. */
@@ -1602,7 +1552,7 @@ static long do_chmod(struct scratch *S, int nr, long *a)
         return -EINVAL; /* do_fchmodat: the flags first */
     if ((r = resolve(S, a, 1, 0, !(fl & AT_SYMLINK_NOFOLLOW), (fl & AT_EMPTY_PATH) != 0)) < 0) return r;
     /* AT_EMPTY_PATH names the descriptor's own file, read-only if it is the exclave's */
-    return change_attr(S, nr, a);
+    return change_attr(S, nr, a, 0);
 }
 
 /* fchownat, and chown and lchown as it */
@@ -1612,7 +1562,7 @@ static long do_chown(struct scratch *S, long *a)
     if ((unsigned)fl & ~(unsigned)(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH))
         return -EINVAL; /* do_fchownat: the flags first */
     if ((r = resolve(S, a, 1, 0, !(fl & AT_SYMLINK_NOFOLLOW), (fl & AT_EMPTY_PATH) != 0)) < 0) return r;
-    return change_attr(S, NR_fchownat, a);
+    return change_attr(S, NR_fchownat, a, 0);
 }
 
 /* utime, futimesat and utimensat, and utimes as futimesat, in fs/utimes.c's order */
@@ -1641,7 +1591,7 @@ static long do_times(struct scratch *S, int nr, long *a)
             if ((int)a[0] == AT_FDCWD) return -EFAULT;
             if (fl) return -EINVAL;
             target_descriptor(S, (int)a[0]);
-            return !ours(S) ? reissue(S, nr, a) : badns ? -EINVAL : -EROFS;
+            return change_attr(S, nr, a, badns);
         }
     } else if (nr == NR_futimesat && a[2]) {
         /* do_futimesat answers EINVAL for a microsecond out of range before the lookup */
@@ -1651,8 +1601,7 @@ static long do_times(struct scratch *S, int nr, long *a)
     }
     if ((r = resolve(S, a, pi, di, !(fl & AT_SYMLINK_NOFOLLOW), (fl & AT_EMPTY_PATH) != 0)) < 0) return r;
     /* the name's own error, then the times, then the write. AT_EMPTY_PATH names the descriptor itself (5.9+). */
-    if (!ours(S)) return reissue(S, nr, a);
-    return S->t.kind == CK_NONE ? S->t.err : badns ? -EINVAL : -EROFS;
+    return change_attr(S, nr, a, badns);
 }
 
 /* the extended attributes by path and the chattr syscalls. The name and flags the kernel reads come first, then the
@@ -1664,7 +1613,7 @@ static long do_xattr(struct scratch *S, int nr, long *a)
     case NR_setxattrat:
     case NR_removexattrat: /* (dfd, path, at_flags, name, [xattr_args, its size]) */
         if ((r = resolve(S, a, 1, 0, !(a[2] & AT_SYMLINK_NOFOLLOW), (a[2] & AT_EMPTY_PATH) ? 2 : 0)) < 0) return r;
-        return change_attr(S, nr, a);
+        return change_attr(S, nr, a, 0);
     case NR_getxattrat:
     case NR_listxattrat:
         if ((r = resolve(S, a, 1, 0, !(a[2] & AT_SYMLINK_NOFOLLOW), (a[2] & AT_EMPTY_PATH) ? 2 : 0)) < 0) return r;
@@ -1673,7 +1622,7 @@ static long do_xattr(struct scratch *S, int nr, long *a)
     case NR_file_getattr:
     case NR_file_setattr:
         if ((r = resolve(S, a, 1, 0, !(a[4] & AT_SYMLINK_NOFOLLOW), (a[4] & AT_EMPTY_PATH) ? 2 : 0)) < 0) return r;
-        return nr == NR_file_setattr ? change_attr(S, nr, a) : reissue(S, nr, a);
+        return nr == NR_file_setattr ? change_attr(S, nr, a, 0) : reissue(S, nr, a);
     case NR_setxattr:
     case NR_lsetxattr:
     case NR_removexattr:
@@ -1683,7 +1632,7 @@ static long do_xattr(struct scratch *S, int nr, long *a)
                                                     : xattr_name(S, (const char *)a[1]);
         if (r) return r;
         if ((r = resolve(S, a, 0, -1, nr == NR_setxattr || nr == NR_removexattr, 0)) < 0) return r;
-        return change_attr(S, nr, a);
+        return change_attr(S, nr, a, 0);
     case NR_getxattr:
     case NR_lgetxattr:
     case NR_listxattr:

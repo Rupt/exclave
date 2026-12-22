@@ -290,6 +290,7 @@ filter_test src/filter.c src/str.c
 scratch_test src/scratch.c
 cache_test src/cache.c src/str.c
 isa_test src/isa.c src/str.c
+ro_test src/ro.c
 str_test src/str.c
 walk_test src/str.c
 EOF

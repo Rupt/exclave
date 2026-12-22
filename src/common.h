@@ -348,6 +348,18 @@ _Static_assert(WALK_FOLLOW == 1, "a caller passes a truth value for it: follow, 
 int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *out); /* 0 or -errno */
 int through_magic(struct scratch *S, const char *path, int dfd, char *out);
 void target_from_walk(struct scratch *S, int parent);
+
+/* ro.c: what a call that would change an exclave's file answers (8.2) */
+enum { RO_KERNEL = 0, RO_PERMISSION = 1 };
+enum { LAST_NAME = 0, LAST_DOT, LAST_DOTDOT, LAST_ROOT }; /* a path's last component (last_special) */
+int open_changes(long flags);
+long ro_open(const struct target *t, long flags);
+long ro_create(const struct target *t, int is_dir);
+long ro_change(const struct target *t, int bad_times);
+long ro_truncate(const struct target *t);
+long ro_delete(const struct target *t, int special, int is_rmdir);
+long ro_rename(const struct target *old, int old_special, const struct target *new, int new_special, int noreplace);
+long ro_link(const struct target *old, const struct target *new);
 int fd_virtual(int fd, char *out);
 long fd_real_path(int fd, char *out); /* the kernel's own name for the descriptor, its length or -errno */
 int cwd_virtual(char *out);

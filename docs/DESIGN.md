@@ -3077,8 +3077,9 @@ finds a breach.
   change a file answers for an exclave path itself, by the rules of
   8.2. A call on a path is re-issued in one place, `reissue` in
   `src/handler.c` (7.4.3). It ends the process where such a call would
-  carry a path of the tree. The syscall probe compares the answers with
-  a read-only bind mount's (17 item 7).
+  carry a path of the tree. `test/ro_test.c` enumerates the answers.
+  The syscall probe compares them with a read-only bind mount's (17
+  item 7).
 - **A name has one owner, and a walk decides it in virtual space.**
   `src/vis.c` alone holds the rule (8.1), and `src/canon.c` alone
   follows links (7.4.4). `test/walk_test.c` compares both with a plain
@@ -3274,6 +3275,12 @@ kernel answers on a read-only bind mount in a user namespace. The
 oracle of 17 item 1 measures those answers, and the syscall probe of
 17 item 7 checks them syscall by syscall. `fs/namei.c`, `fs/open.c`
 and `fs/utimes.c` are the references for the kernel's order.
+
+The answers are functions of the target (7.4.3) and of what the call
+asks, in `src/ro.c`, which makes no syscall. `test/ro_test.c` asks for
+every case there is: each kind of file and lookup error, crossed with
+each flag. It compares an open's with a plain statement of the kernel's
+steps, and fails on any change of an exclave's file let through.
 
 - These fail with `EROFS` on an exclave path, or on a descriptor that
   refers to one: write-mode opens, `O_TRUNC`, `O_TMPFILE`, creation,
@@ -7942,8 +7949,8 @@ line with its time and ok, SKIP or FAIL:
     its lock across `fork` (`test/cache_test.c`), the test of the `#!`
     line, of the launcher's own variables told from a string's head
     and of a status file's `TracerPid` (`test/str_test.c`), the CPU
-    level test, and the path walk with the visibility rule
-    (`test/walk_test.c`). Each is built from the current sources for the host
+    level test, the read-only answers (`test/ro_test.c`), and the path
+    walk with the visibility rule (`test/walk_test.c`). Each is built from the current sources for the host
     under AddressSanitizer and UndefinedBehaviorSanitizer, where a
     finding exits 99, which no test answers;
   - the command's ELF, `ld.so.cache` and log readers on hostile files,

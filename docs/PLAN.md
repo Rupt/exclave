@@ -225,7 +225,7 @@ commit each. Status is in brackets.
     would carry a tree path.
 26. **One lookup for a miss** [done]: a tree path the walk found
     missing is answered without the kernel asked again.
-27. **The read-only answers as a function** [open] of the call and the
+27. **The read-only answers as a function** [done] of the call and the
     target, its cases enumerated in the unit step.
 28. **One world for a run** [open]: the manifest, the tree's top level
     and the host's identity files are read once, where the run starts,
