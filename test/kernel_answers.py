@@ -2145,6 +2145,41 @@ def sighold_wrong(out: str) -> list[str]:
     return same_lines_wrong(out, SIGHOLD)
 
 
+# missing_name HOSTDIR (test/progs/missing_name.c), measured under bwrap on 7.0. A call the kernel
+# lacks is ENOSYS whatever its path.
+MISSING_NAME = (
+    ("openat2 exclave missing", "ENOENT"),
+    ("faccessat2 exclave missing", "ENOENT"),
+    ("statx exclave missing", "ENOENT"),
+    ("openat2 exclave /bin", "ok"),
+    ("faccessat2 exclave /bin", "ok"),
+    ("statx exclave /bin", "ok"),
+    ("openat2 host missing", "ENOENT"),
+    ("faccessat2 host missing", "ENOENT"),
+    ("statx host missing", "ENOENT"),
+    ("access shut f", "ok"),
+    ("faccessat2 AT_EACCESS shut f", "EACCES"),
+    ("stat shut f", "EACCES"),
+    ("access shut missing", "ENOENT"),
+    ("faccessat2 AT_EACCESS shut missing", "EACCES"),
+    ("stat shut missing", "EACCES"),
+)
+
+
+def missing_name_wrong(out: str, lacks: Callable[[str], bool]) -> list[str]:
+    """The lines that are not the kernel's, `lacks` saying which syscalls it is without."""
+    want = tuple(
+        f"{case}: {'ENOSYS' if lacks(case.split()[0]) else answer}" for case, answer in MISSING_NAME
+    )
+    if "no user namespace" in out.splitlines():
+        want = (*want[:9], "no user namespace")
+    return same_lines_wrong(out, want)
+
+
+def _lacks(call: str) -> bool:
+    return call in {"openat2", "faccessat2", "statx"} and not kernel.has(call)
+
+
 # seccomp_filter HOSTDIR (test/progs/seccomp_filter.c), measured under bwrap on 7.0. A program's
 # own filter as the kernel applies it, every install in a child of its own. An older kernel lacks
 # some of what the cases use, and those answer as it decides (SECCOMP_FILTER_SINCE).
@@ -2394,5 +2429,6 @@ EXERCISERS: dict[str, Exerciser] = {
         cflags=("-fexceptions",),
     ),
     "host_once": Exerciser(("HOSTDIR",), _plain(host_once_wrong)),
+    "missing_name": Exerciser(("HOSTDIR",), lambda out, _world: missing_name_wrong(out, _lacks)),
     "seccomp_filter": Exerciser(("HOSTDIR",), _by_world(seccomp_filter_wrong)),
 }

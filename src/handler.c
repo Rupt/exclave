@@ -344,6 +344,22 @@ static void let_signals_in(struct scratch *S)
     __atomic_store_n(&S->trap->held, 0UL, __ATOMIC_SEQ_CST);
     sys_rt_sigprocmask(SIG_SETMASK, frame_mask(S->trap->uc), 0, KSIGSET_SIZE);
 }
+/* Whether the kernel is known to have a call newer than the oldest kernel the launcher runs on. One it lacks answers
+ * ENOSYS before anything else. */
+static int newer_calls; /* a bit for each that has answered anything else */
+static int newer_call(int nr) { return nr == NR_statx ? 1 : nr == NR_openat2 ? 2 : nr == NR_faccessat2 ? 4 : 0; }
+/* Whether the walk's error for a missing name is the call's own (16.6 item 13). It is not for:
+ * - a call the kernel may lack;
+ * - an open of a host's name, since the kernel takes the descriptor first, and answers EMFILE where there is none
+ *   (13 item 68);
+ * - an access to a host's name without AT_EACCESS, which looks it up as the real user, where the walk did as the
+ *   effective one. */
+static int missing_known(const struct target *t, struct shape s, int nr, const long *a)
+{
+    if (!s.checked || t->kind != CK_NONE || newer_call(nr) & ~newer_calls) return 0;
+    if (t->ours) return 1;
+    return s.change != OPENS && nr != NR_faccessat && !(nr == NR_faccessat2 && !(a[3] & AT_EACCESS));
+}
 /* The program's call on S->t, a its arguments: the one place a call on one path is re-issued. A real path names what
  * the walk found, so the call is told not to follow a link there. It follows where the walk ended on a link the kernel
  * is to follow (canon, 8.4). a then holds the call as it was made. */
@@ -351,9 +367,7 @@ static long reissue(struct scratch *S, int nr, long *a)
 {
     const struct target *t = &S->t;
     struct shape s = shape(nr);
-    /* 16.6 item 13: a missing name, which the walk has looked up, is not looked up again. An open of a host's is, since
-     * the kernel takes the descriptor first, and answers EMFILE where there is none (13 item 68). */
-    if (s.checked && t->kind == CK_NONE && (t->ours || s.change != OPENS)) return t->err;
+    if (missing_known(t, s, nr, a)) return t->err;
     place(t, a, s.di, s.pi);
     if (s.fi >= 0 && !t->as_given && !t->follow_end) a[s.fi] |= s.nofollow;
     /* a special file opened for writing changes nothing of the tree's (do_open) */
@@ -362,7 +376,9 @@ static long reissue(struct scratch *S, int nr, long *a)
         hosts_alone(t, nr);
     /* an open waits for a FIFO's other end, and an open and a truncate for a lease to be broken */
     if (s.change == OPENS || nr == NR_truncate) let_signals_in(S);
-    return RE6(nr, a[0], a[1], a[2], a[3], a[4], a[5]);
+    long r = RE6(nr, a[0], a[1], a[2], a[3], a[4], a[5]);
+    if (r != -ENOSYS) newer_calls |= newer_call(nr);
+    return r;
 }
 /* the same for a call on two paths, S->old at arguments 0 and 1 and S->t at 2 and 3, which changes both directories */
 static long reissue_two(struct scratch *S, int nr, long *a)

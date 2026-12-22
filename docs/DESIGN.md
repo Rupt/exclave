@@ -7291,10 +7291,20 @@ figures of the launcher as a whole.
     alternated rounds of 40 000. Such an `open` with no descriptor left
     is 13 item 68. Check: `missing_looked_up_once`.
 
+    Three calls are newer than the oldest kernel the launcher runs on:
+    `statx`, `openat2` and `faccessat2`. A kernel without one answers
+    `ENOSYS` before it reads the path. Each is therefore re-issued
+    until the kernel has answered it once with anything else. Check:
+    `missing_name_answers`.
+
     A host name the walk looked up and found missing is not looked up
-    again either, but for an `open`, whose `EMFILE` stays the kernel's,
-    and a path the kernel is to walk from a descriptor. Check:
-    `host_name_looked_up_once`.
+    again either, but for:
+    - an `open`, whose `EMFILE` stays the kernel's;
+    - an `access` without `AT_EACCESS`, which looks up as the real
+      user, where the walk did as the effective one;
+    - a path the kernel is to walk from a descriptor.
+
+    Checks: `host_name_looked_up_once` and `missing_name_answers`.
 
 Items 4 and 7 are shortcuts past the walk. A shortcut drops every
 question the walk asked, the ones nobody wrote down included. Each

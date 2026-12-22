@@ -8,6 +8,7 @@ import os
 import platform
 import re
 import shutil
+import struct
 lazy import ctypes
 
 import kernel
@@ -268,6 +269,42 @@ def host_walk_one_step(ctx: Ctx) -> None:
             "RESOLVE_NO_SYMLINKS" in read_text(trace),
             "the one-step check did not run where the tree's filesystem is mounted once",
         )
+
+
+NEWER_CALLS = {"openat2": 437, "faccessat2": 439, "statx": machines.nr("statx")}
+
+
+def _without_newer_calls() -> None:
+    """Install a seccomp filter that answers ENOSYS for NEWER_CALLS, as a kernel without them."""
+    load, jump_eq, ret = 0x20, 0x15, 0x06
+    calls = [n for n in NEWER_CALLS.values() if n is not None]
+    prog = [struct.pack("=HBBI", load, 0, 0, 0)]
+    prog += [struct.pack("=HBBI", jump_eq, len(calls) - i, 0, n) for i, n in enumerate(calls)]
+    prog += [struct.pack("=HBBI", ret, 0, 0, a) for a in (0x7FFF0000, 0x00050000 | errno.ENOSYS)]
+    code = ctypes.create_string_buffer(b"".join(prog))
+    fprog = struct.pack("@HP", len(prog), ctypes.addressof(code))
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(38, 1, 0, 0, 0) or libc.prctl(22, 2, fprog, 0, 0):  # NO_NEW_PRIVS, SECCOMP
+        raise OSError(ctypes.get_errno(), "no filter")
+
+
+@test
+def missing_name_answers(ctx: Ctx) -> None:
+    """16.6 item 13: a missing name answers as the kernel does, by the walk or by itself.
+
+    test/progs/missing_name.c asks for missing names, on the kernel as it is and under a filter
+    that answers ENOSYS for openat2, faccessat2 and statx.
+    - access, which looks up as the real user, is asked of the kernel.
+    - A call the kernel lacks is ENOSYS, whatever its path.
+    """
+    bad = exerciser_wrong(ctx, "missing_name")
+    expect(not bad, "; ".join(bad))
+    d = os.path.join(ctx.work, f"missing-{os.getpid()}")
+    os.makedirs(d)
+    prog = [ctx.launcher, os.path.join(ctx.progs, "missing_name"), d]
+    rc, out, err = run(prog, cwd=ctx.work, env=ctx.env, preexec=_without_newer_calls)
+    bad = kernel_answers.missing_name_wrong(out, lambda call: call in NEWER_CALLS)
+    expect(rc == 0 and not bad, f"without the calls: rc={rc} {bad} {err!r}")
 
 
 @test
