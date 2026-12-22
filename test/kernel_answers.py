@@ -2134,6 +2134,10 @@ SIGHOLD = (
     "SA_SIGINFO: 0 wrong, 0 wrong answers",
     "SA_RESETHAND: 2000 of 2000 ran, 0 wrong answers",
     "real-time signals: 0 out of order, 0 wrong answers",
+    "a handler that runs at once, return: 0 wrong masks in it, 0 after",
+    "a handler that runs at once, _longjmp: 0 wrong masks in it, 0 after",
+    "two signals on stats: 0 wrong masks in a handler, 0 after",
+    "two signals on opens: 0 wrong masks in a handler, 0 after",
 )
 
 

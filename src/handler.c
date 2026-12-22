@@ -14,6 +14,8 @@
  */
 #include "common.h"
 
+#include <stdbool.h>
+
 /* fs/utimes.c */
 static int nsec_valid(long ns) { return ns == UTIME_OMIT || ns == UTIME_NOW || (ns >= 0 && ns <= 999999999); }
 
@@ -330,11 +332,17 @@ static void place(const struct target *t, long *a, int di, int pi)
     a[pi] = (long)(t->as_given ? t->given : t->real);
 }
 /* Lets the signals the trampoline put back be delivered, ahead of a call that can wait, and holds no more during this
- * trap (7.5.7). One that waited runs its handler here, as if it had arrived just before the call. */
+ * trap (7.5.7). One that waited runs its handler here, as if it had arrived just before the call. Where there is one,
+ * all are blocked while held is cleared: a signal landing between would run its handler with the others blocked. */
 static void let_signals_in(struct scratch *S)
 {
-    unsigned long held = __atomic_exchange_n(&S->trap->held, 0UL, __ATOMIC_SEQ_CST);
-    if (held & ~SIGSYS_BIT) sys_rt_sigprocmask(SIG_SETMASK, frame_mask(S->trap->uc), 0, KSIGSET_SIZE);
+    unsigned long held = SIGSYS_BIT, all = ~SIGSYS_BIT;
+    /* none waits, or the trap holds none */
+    if (__atomic_compare_exchange_n(&S->trap->held, &held, 0UL, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) || !held)
+        return;
+    sys_rt_sigprocmask(SIG_SETMASK, &all, 0, KSIGSET_SIZE);
+    __atomic_store_n(&S->trap->held, 0UL, __ATOMIC_SEQ_CST);
+    sys_rt_sigprocmask(SIG_SETMASK, frame_mask(S->trap->uc), 0, KSIGSET_SIZE);
 }
 /* The program's call on S->t, a its arguments: the one place a call on one path is re-issued. A real path names what
  * the walk found, so the call is told not to follow a link there. It follows where the walk ended on a link the kernel
@@ -1081,26 +1089,29 @@ static long do_sigaction(struct scratch *S, long *a)
     /* written last, as sys_rt_sigaction writes it. A bad pointer is EFAULT with the new action in force. */
     return copy_out(S->pid, old, &o, sizeof o);
 }
+/* sys_rt_sigprocmask, made on the trap's frame, which holds the program's mask throughout the trap and gives it to the
+ * kernel at the trap's return (7.5.2). The thread's own mask meanwhile has the signals put back in it (7.5.7). The
+ * change is one atomic step, so a program's handler landing here finds the mask from before it or after it. */
 static long do_sigprocmask(struct scratch *S, long *a, void *uc)
 {
-    int how = (int)a[0];
     const void *set = (const void *)a[1];
     void *old = (void *)a[2];
-    long size = a[3];
-    if (!set || size != KSIGSET_SIZE) return RE5(NR_rt_sigprocmask, how, set, old, size, 0);
-    unsigned long m;
-    long r = copy_exact(S->pid, &m, set, KSIGSET_SIZE);
-    if (r) return r;
-    if (how == SIG_BLOCK || how == SIG_SETMASK) m &= ~SIGSYS_BIT;
-    unsigned long was;
-    r = RE5(NR_rt_sigprocmask, how, &m, &was, size, 0);
-    if (r) return r;
-    /* The mask now in force goes into the frame. It is read by blocking every signal but SIGSYS, so none lands between
-     * the read and the store, where a program's handler's mask would be overwritten (7.5.7). A signal arriving now
-     * waits for the trap's return, as natively one arriving during the call is delivered after it. */
-    unsigned long cur, all = ~SIGSYS_BIT;
-    if (SC5(NR_rt_sigprocmask, SIG_SETMASK, &all, &cur, 8, 0) == 0) *frame_mask(uc) = cur;
-    /* the old mask is written last, as sys_rt_sigprocmask writes it. A bad pointer is EFAULT with the mask changed. */
+    if (a[3] != KSIGSET_SIZE) return -EINVAL;
+    unsigned long m, was, *mask = frame_mask(uc);
+    if (set) {
+        long r = copy_exact(S->pid, &m, set, KSIGSET_SIZE);
+        if (r) return r;
+        m &= ~(1UL << (SIGKILL - 1) | 1UL << (SIGSTOP - 1) | SIGSYS_BIT);
+        switch ((int)a[0]) {
+        case SIG_BLOCK: was = __atomic_fetch_or(mask, m, __ATOMIC_SEQ_CST); break;
+        case SIG_UNBLOCK: was = __atomic_fetch_and(mask, ~m, __ATOMIC_SEQ_CST); break;
+        case SIG_SETMASK: was = __atomic_exchange_n(mask, m, __ATOMIC_SEQ_CST); break;
+        default: return -EINVAL;
+        }
+    } else {
+        was = *mask;
+    }
+    /* written last, as sys_rt_sigprocmask writes it. A bad pointer is EFAULT with the mask changed. */
     return old ? copy_out(S->pid, old, &was, KSIGSET_SIZE) : 0;
 }
 static long do_sigsuspend(struct scratch *S, long *a)
@@ -2228,7 +2239,6 @@ static int waits_or_masks(int nr)
 {
     switch (nr) {
     case NR_rt_sigaction:
-    case NR_rt_sigprocmask:
     case NR_rt_sigsuspend:
     case NR_ppoll:
     case NR_pselect6:

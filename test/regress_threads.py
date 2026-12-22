@@ -71,6 +71,9 @@ def signals_wait_for_the_call(ctx: Ctx) -> None:
     - The lowest free descriptor a handler finds is the program's.
     - The signal keeps its siginfo, one with SA_RESETHAND runs its handler once, and real-time
       signals keep their order.
+    - A handler that runs at once, while another signal waits, finds its own sa_mask in force and
+      no more, and leaves no more blocked by _longjmp.
+    - Two signals raining on stats and opens leave the program's mask as it was.
     """
     wrong = exerciser_wrong(ctx, "sighold")
     expect(not wrong, "\n".join(wrong))

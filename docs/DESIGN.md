@@ -2179,18 +2179,20 @@ the signal, so the process dies as it would natively.
 
 #### 7.5.2 Masks are edited in the signal frame
 
-`rt_sigprocmask` cannot be honoured by re-issuing it alone, because
-the kernel restores the mask from the frame at `sigreturn`. The
-handler re-issues the call with `SIGSYS` scrubbed from the set. The
-kernel then applies the block, unblock or set semantics and fills
-`oldset` with the pre-trap mask. The handler then copies the resulting
-mask into the frame's `uc_sigmask`, so that it survives the return.
+The trap's frame holds the program's mask throughout the trap, and the
+kernel restores the mask from there at `sigreturn`. The thread's own
+mask may hold more meanwhile, the signals that wait for the trap's end
+(7.5.7).
 
-The handler reads that mask by blocking every signal but `SIGSYS`,
-and the block lasts until the trap's return installs the frame's mask.
-No program handler's mask (7.5.7) can then land between the read and
-the copy. A signal that arrives meanwhile is delivered after the call,
-as natively.
+The handler therefore answers `rt_sigprocmask` on the frame. It scrubs
+`SIGSYS`, `SIGKILL` and `SIGSTOP` from the set, applies the block,
+unblock or set to the frame's `uc_sigmask` in one atomic step, and
+gives the mask from before it as `oldset`. It makes no syscall. The
+return from the trap puts the new mask in force and delivers what it
+unblocks. A signal the program handles that arrives meanwhile waits
+for that return, and is then blocked or delivered by the new mask, as
+natively. One that does not wait (7.5.7) runs its handler before the
+call returns.
 
 The handler re-issues the mask-carrying waits through the page with a
 scrubbed copy of their mask, and all six arguments. Each of these
@@ -2583,25 +2585,30 @@ These do not wait:
   trampoline. A Ctrl-C ends a program stuck in a dead network mount as
   its default action does;
 - a signal that lands in a call whose wait or mask is its own business:
-  `rt_sigaction`, `rt_sigprocmask`, `rt_sigsuspend`, the waits that
-  carry a mask, `ptrace`, `prctl`, `seccomp` and `ioctl`;
+  `rt_sigaction`, `rt_sigsuspend`, the waits that carry a mask, `ptrace`, `prctl`, `seccomp` and `ioctl`;
 - `SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE` and `SIGTRAP`, which a fault
   raises again at once;
 - one whose handler was installed with `SA_RESETHAND`, since the kernel
   has already reset the action a second delivery would meet;
 - a real-time signal behind which another of its number is queued, since
   it would then come second;
-- one the kernel has no room to queue.
+- a real-time signal the kernel has no room to queue.
 
 Before a call that can wait, which is an `open`, a `truncate`, a
 `connect` or an `execve`, the launcher lets in the signals it put back,
-by one `rt_sigprocmask` where there are any, and puts back no more in
-that trap. Their handlers run there, the call about to be made, and one
+by setting the thread's mask to the program's where there are any, and
+puts back no more in that trap. Their handlers run there, the call about to be made, and one
 that lands in the wait itself interrupts it as natively.
 
 The record's fifth word says whether signals wait in this trap and
-which do. A handler that runs meanwhile, for one of the signals above,
-finds the program's mask in its frame without them.
+which do. Before a handler that runs meanwhile, for one of the signals
+above, the trampoline lets them in: natively they would have been
+delivered by then, and this handler would otherwise run with them
+blocked, and leave them so by a `longjmp`. Those that its own `sa_mask`
+blocks wait for its return. It does the same for a handler that lands
+on the way out of the trap. Each time, every signal but `SIGSYS` is
+blocked while the record changes, so that no handler runs between with
+the others blocked.
 
 **The trap's record.** Every trap has a record of five words on the
 launcher's stack, which the handler's entry stub makes before anything
@@ -2744,9 +2751,9 @@ The presented frame holds:
   way;
 - `uc_stack` as the trap's frame's, the alternate stack as it stood at
   the trap site;
-- the mask of this delivery's frame. That is the mask in force at the
-  re-issue, which is the program's (7.5.3), or, for a wait that
-  carries a mask, the mask from before the wait, as natively.
+- the mask of the trap's frame, which is the program's (7.5.2). For a
+  wait that carries a mask it is the mask from before the wait, as
+  natively.
 
 The trampoline then loads registers for the handler:
 
@@ -2805,8 +2812,10 @@ again from headers the handler may have edited, so a handler's edit
 reaches the program, as on x86-64 it does through the pointer.
 
 The same mask, with `SIGSYS` cleared, goes into the kernel's frame for
-this delivery. The rest of the launcher's handler then runs with it,
-as the program would after the handler's return. musl needs this: its
+this delivery, with whatever the launcher itself had blocked, which is
+what that frame's mask held beyond the trap's frame's. The rest of the
+launcher's handler then runs with it, as the program would after the
+handler's return. musl needs this: its
 handler, finding a call that is not its cancellable one, blocks its
 cancel signal in the frame and sends the signal again, and that signal
 must stay blocked until the call is done.
@@ -6018,9 +6027,16 @@ found. By what they concern:
       trampoline writes it into the trap's frame's record. ASan reads it
       to tell a write fault, which a signal landing during a trapped
       call is not.
-    - Past 256 distinct pairs of handler and mask installed in one
-      process, an install is made directly, and its handler finds the
-      launcher's frame.
+    - Past 256 slots (7.5.7), an install is made directly, and its
+      handler finds the launcher's frame.
+    - A signal that waited loses its `siginfo` where the user's queue of
+      signals is full (`RLIMIT_SIGPENDING`) and the `siginfo` is of a
+      signal below `SIGRTMIN` from `sigqueue`, `tgkill` or a POSIX
+      timer. The kernel takes the signal, drops the `siginfo` and
+      reports no error, so the handler finds an `si_code` of 0.
+    - A tracer stops twice for a signal that waited, at its arrival and
+      at its delivery. For a handler without `SA_SIGINFO` the second
+      stop shows the process itself as the sender.
     - The handler runs on less of the alternate stack (item 51).
 
 59. **A program's image and break lie where the launcher's own draw
@@ -6251,7 +6267,8 @@ gdb -iex 'set auto-load safe-path /' ./prog                                    #
 through both. `info files` lists what the script added, and `info
 sharedlibrary` is empty (7.6, item 1). Every translated syscall is a
 `SIGSYS` stop that gdb passes through, so a run under gdb slows in
-proportion to its traps.
+proportion to its traps. A signal the program handles may stop gdb
+twice where it lands during a trap (13 item 58).
 
 A gdb inside an exclave takes the same commands. It also takes the
 program itself, as well as the launcher by its host path: `gdb ./prog`
@@ -6991,9 +7008,9 @@ By count, a spawn is:
 
 | | native | exclave |
 |---|---|---|
-| syscalls, of the parent and the child (`strace -f -c`) | 37 | 228 |
+| syscalls, of the parent and the child (`strace -f -c`) | 37 | 222 |
 | page faults of the child (`getrusage`) | 55 | 86 |
-| user instructions (`perf stat`) | 127 k | 322 k |
+| user instructions (`perf stat`) | 126 k | 321 k |
 | kernel instructions | 797 k | 1 384 k |
 
 The syscalls are these:
@@ -7519,6 +7536,9 @@ each opening with its name in bold:
        `siglongjmp` out, look for the lowest free descriptor, read their
        `siginfo` or are installed for one delivery, and the order of
        real-time signals (7.5.7);
+     - the mask a handler runs with and leaves where another signal
+       waits, and the program's mask after two signals rain on `stat`s
+       and `open`s (7.5.7);
      - a handler that changes its mask in the frame, one that
        `siglongjmp`s out, and one that unwinds;
      - installs from a `vfork` child and from two threads at once, an

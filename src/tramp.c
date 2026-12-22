@@ -184,29 +184,70 @@ INL int on_way_out(unsigned long pc, const unsigned long *g)
 INL int may_wait(unsigned long sig, unsigned long slot)
 { return !(1UL << (sig - 1) & FAULTS) && !(exclave_slots[slot].how & SLOT_ONCE); }
 
-/* Puts this delivery back in the thread's queue, blocked until the trap returns, where the launcher is at work on a
- * call that does not wait (7.5.7). 1 where it did: the launcher goes on, and the return through the trap's frame, whose
- * mask is the program's, delivers the signal again.
- * - A delivery onto stubs not yet entered is judged by where the first of them landed. Each of theirs must be one
- *   that waits too, since its handler would otherwise run with this one blocked.
- * - The signal is blocked first, since an action with SA_NODEFER leaves it open here.
- * - A handler without SA_SIGINFO sees no siginfo, so its signal is sent plainly.
- * - The queue may be full, and then the handler runs now. */
-TRAMP static int put_back(struct tramp_block *b)
+/* the frame of the trap being returned through, where a delivery lands on the way out */
+INL char *frame_out(unsigned long pc, const unsigned long *g)
 {
-    char *f2 = UC_OF(b->kframe);
-    const unsigned long *g = regs(f2);
+#if defined(__x86_64__)
+    return (char *)g[REG_SP] + (pc - SC_RESTORER < 16 ? 0 : 8);
+#else
+    (void)pc;
+    return (char *)g[REG_SP] + 128;
+#endif
+}
+/* What a delivery interrupts of the launcher's work. A delivery onto stubs not yet entered is judged by where the
+ * first of them landed.
+ * - rec: the trap's record, or 0 on the way out and where no trap is interrupted.
+ * - uc: the trap's frame, or 0 where there is none, or nothing of the launcher's is blocked yet.
+ * - waits: the signal may wait, and so may each of those stubs'. A handler that does not wait would otherwise run with
+ *   this one blocked.
+ * - keep: the signals those stubs' actions block. */
+struct under {
+    struct trap *rec;
+    char *uc;
+    int waits;
+    unsigned long keep;
+};
+INL struct under trap_under(const struct tramp_block *b)
+{
+    const unsigned long *g = regs(UC_OF(b->kframe));
     unsigned long pc = b->f2pc;
-    if (!may_wait(b->sig, b->slot)) return 0;
+    struct under u = {0, 0, may_wait(b->sig, b->slot), 0};
     while (at_stub(pc)) {
-        if (!may_wait(g[REG_ARG0], (pc - (unsigned long)exclave_stubs) / TRAMP_STUB)) return 0;
+        unsigned long slot = (pc - (unsigned long)exclave_stubs) / TRAMP_STUB;
+        if (!may_wait(g[REG_ARG0], slot)) u.waits = 0;
+        u.keep |= exclave_slots[slot].mask | 1UL << (g[REG_ARG0] - 1);
         g = regs(UC_OF((char *)g[REG_SP]));
         pc = g[REG_PC];
     }
-    if (!in_launcher(pc) || in_entry(pc) || on_way_out(pc, g)) return 0;
-    struct trap *rec = (struct trap *)b->saved;
-    if (!rec || rec->magic != TRAP_MAGIC) broken();
-    if (!rec->held) return 0;
+    if (!in_launcher(pc) || in_entry(pc)) return u;
+    if (on_way_out(pc, g)) {
+        u.uc = frame_out(pc, g);
+        return u;
+    }
+    u.rec = (struct trap *)b->saved;
+    if (!u.rec || u.rec->magic != TRAP_MAGIC) broken();
+    u.uc = u.rec->uc;
+    return u;
+}
+INL unsigned long *mask_of(char *uc) { return (unsigned long *)(uc + UC_SIGMASK_OFF); }
+/* names the record to a delivery that lands in a syscall of the trampoline's own */
+INL void set_record(struct trap *rec)
+{
+#if defined(__x86_64__)
+    __asm__ volatile("mov %0, %%r15" ::"r"(rec) : "memory");
+#else
+    __asm__ volatile("mov x27, %0" ::"r"(rec) : "memory");
+#endif
+}
+
+/* Puts this delivery back in the thread's queue, blocked until the trap returns (7.5.7). 1 where it did: the launcher
+ * goes on, and the return through the trap's frame, whose mask is the program's, delivers the signal again.
+ * - The signal is blocked first, since an action with SA_NODEFER leaves it open here.
+ * - A handler without SA_SIGINFO sees no siginfo, so its signal is sent plainly.
+ * - The queue may be full, and then the handler runs now. */
+TRAMP static int put_back(struct tramp_block *b, struct trap *rec)
+{
+    char *f2 = UC_OF(b->kframe);
     unsigned long bit = 1UL << (b->sig - 1), was;
     __sc6(NR_rt_sigprocmask, SIG_BLOCK, (long)&bit, (long)&was, KSIGSET_SIZE, 0, 0);
     /* another real-time signal of the number is queued: this one, put back, would come after it */
@@ -220,8 +261,37 @@ TRAMP static int put_back(struct tramp_block *b)
         return 0;
     }
     rec->held |= bit;
-    *(unsigned long *)(f2 + UC_SIGMASK_OFF) |= bit;
+    *mask_of(f2) |= bit;
     return 1;
+}
+
+/* Lets the signals put back so far be delivered, ahead of a handler that runs now. It would otherwise run with them
+ * blocked, and leave them so by a longjmp. Those that this handler's action blocks, or an unentered stub's, stay so
+ * until it returns. All are blocked while the record changes, so none lands between and finds half of it. On the way
+ * out the trap's record is gone, and the handlers let in find one that says the call is over. */
+TRAMP static void let_waiting_in(struct tramp_block *b, const struct under *u)
+{
+    char *f = UC_OF(b->kframe);
+    unsigned long all = ~SIGSYS_BIT, now, pc = b->f2pc;
+    /* what the record says was put back, and on the way out whatever the trap's frame does not block */
+    unsigned long own = *mask_of(f) & ~*mask_of(u->uc) & ~u->keep & all & (u->rec ? u->rec->held : all);
+    if (!own) return;
+    __sc6(NR_rt_sigprocmask, SIG_SETMASK, (long)&all, (long)&now, KSIGSET_SIZE, 0, 0);
+    struct trap over = {.magic = TRAP_MAGIC, .uc = u->uc, .answer = ANSWER_NONE, .redirected = 1, .held = 0};
+    struct trap *rec = u->rec ? u->rec : &over;
+    unsigned long held = rec->held;
+    /* in the frames of the stubs not yet entered too, which the launcher's work is resumed through */
+    *mask_of(f) &= ~own;
+    while (at_stub(pc)) {
+        f = UC_OF((char *)regs(f)[REG_SP]);
+        *mask_of(f) &= ~own;
+        pc = regs(f)[REG_PC];
+    }
+    now &= ~(own & ~(exclave_slots[b->slot].mask | 1UL << (b->sig - 1)));
+    __atomic_store_n(&rec->held, 0UL, __ATOMIC_SEQ_CST);
+    set_record(rec);
+    __sc6(NR_rt_sigprocmask, SIG_SETMASK, (long)&now, 0, KSIGSET_SIZE, 0, 0);
+    __atomic_store_n(&rec->held, held & ~own, __ATOMIC_SEQ_CST);
 }
 
 /* Where the delivery landed, what the program resumes from, and how its call stands (7.5.7): the redirect flag, then
@@ -242,11 +312,7 @@ TRAMP static int resolve(struct tramp_block *b, long *answer)
     }
     if (on_way_out(pc, g2)) {
         b->kind = KIND_DONE;
-#if defined(__x86_64__)
-        b->resume = (char *)g2[REG_SP] + (pc - SC_RESTORER < 16 ? 0 : 8);
-#else
-        b->resume = (char *)g2[REG_SP] + 128;
-#endif
+        b->resume = frame_out(pc, g2);
         return AS_IS;
     }
     struct trap *rec = (struct trap *)b->saved;
@@ -297,11 +363,16 @@ TRAMP static unsigned long records(const char *res, long *esr)
 }
 #endif
 
-/* the signals put back during the trap the delivery interrupted, blocked now and not by the program */
-INL unsigned long put_back_now(const struct tramp_block *b)
+/* The launcher's call for a program that a handler redirected: a re-issue not made, or rewound to be made again, ends
+ * with EINTR, and the entry stub's write of the answer is passed over. */
+INL void end_call(const struct tramp_block *b, unsigned long *g2)
 {
-    if (b->kind != KIND_TRAP) return 0;
-    return ((struct trap *)b->saved)->held & ~SIGSYS_BIT & ~*(const unsigned long *)(b->resume + UC_SIGMASK_OFF);
+    if (b->f2pc - SC_REISSUE < REISSUE_AFTER) {
+        g2[REG_PC] = SC_REISSUE + REISSUE_AFTER;
+        g2[REG_RESULT] = (unsigned long)-EINTR;
+    }
+    if (b->f2pc >= (unsigned long)exclave_sigsys_tail && b->f2pc < (unsigned long)exclave_sigsys_done)
+        g2[REG_PC] = (unsigned long)exclave_sigsys_done;
 }
 
 /* 1 where the signal was put back and no handler is to run */
@@ -312,13 +383,16 @@ TRAMP static long exclave_tramp_present(struct tramp_block *b)
     b->f2pc = g2[REG_PC];
     b->saved = g2[REG_RECORD];
     b->handler = exclave_slots[b->slot].h;
-    if (put_back(b)) return 1;
+    const struct under u = trap_under(b);
+    if (u.rec && u.rec->held && u.waits && put_back(b, u.rec)) return 1;
+    if (u.uc) let_waiting_in(b, &u);
     long answer = 0;
     int state = resolve(b, &answer);
-    /* this delivery's own: its siginfo, its frame's fields, its mask */
+    /* this delivery's own: its siginfo and its frame's fields. The mask is the program's, which the frame it resumes
+     * from holds throughout a trap (7.5.2). The kernel's own for this delivery has the signals put back in it too. */
     copy_words(INFO_OF(puc), INFO_OF(f2), 128);
     copy_words(puc, f2, UC_HEAD);
-    *(unsigned long *)(puc + UC_SIGMASK_OFF) &= ~put_back_now(b);
+    *mask_of(puc) = *mask_of(b->resume);
     unsigned long *pr = regs(puc);
     presented(b, state, answer, pr);
     copy_words(puc + UC_STACK, b->resume + UC_STACK, 24);
@@ -353,18 +427,22 @@ TRAMP static void exclave_tramp_after(struct tramp_block *b)
     presented(b, state, answer, e);
     int changed = 0;
     for (int i = 0; i < NREGS; i++) changed |= pr[i] != e[i];
-    /* The mask the handler left, SIGSYS never blocked (7.5.1). The rest of the launcher's handler runs with it, and the
-     * program has it after the trap. */
-    unsigned long mask = *(unsigned long *)(puc + UC_SIGMASK_OFF) & ~SIGSYS_BIT;
-    *(unsigned long *)(f2 + UC_SIGMASK_OFF) = mask | put_back_now(b);
-    *(unsigned long *)(b->resume + UC_SIGMASK_OFF) = mask;
+    struct trap *rec = b->kind == KIND_TRAP ? (struct trap *)b->saved : 0;
+    /* The mask the handler left, SIGSYS never blocked (7.5.1). The program has it after the trap. The rest of the
+     * launcher's work runs with it and with what the launcher itself had blocked, the signals put back among them. */
+    unsigned long mask = *mask_of(puc) & ~SIGSYS_BIT, own = *mask_of(f2) & ~*mask_of(b->resume);
+    *mask_of(f2) = mask | own;
+    *mask_of(b->resume) = mask;
     copy_words(b->resume + UC_STACK, puc + UC_STACK, 24);
 #if defined(__aarch64__)
     /* exactly the bytes copied out, never a length from headers the handler may have edited */
     copy_words(b->resume + RESERVED, puc + RESERVED, b->reg_len);
 #endif
+    if (changed) copy_words(regs(b->resume), pr, NREGS * 8UL);
+    if (rec && changed) rec->redirected = 1;
+    /* by this handler, or by one let in before it */
+    if (rec && rec->redirected) end_call(b, g2);
     if (!changed) return;
-    copy_words(regs(b->resume), pr, NREGS * 8UL);
     /* a stub landing whose handler left the counter as presented: the stub runs next, its own handler presented */
     if (b->kind == KIND_STUB && pr[REG_PC] == e[REG_PC]) g2[REG_PC] = b->f2pc;
     if (b->kind == KIND_ENTRY) {
@@ -377,15 +455,6 @@ TRAMP static void exclave_tramp_after(struct tramp_block *b)
         g2[REG_SP] = (unsigned long)b->resume - 128;
         g2[30] = SC_RESTORER;
 #endif
-    } else if (b->kind == KIND_TRAP) {
-        ((struct trap *)b->saved)->redirected = 1;
-        unsigned long r = b->f2pc - SC_REISSUE;
-        if (r < REISSUE_AFTER) { /* the re-issue not made, or rewound to be made again: it ends with EINTR */
-            g2[REG_PC] = SC_REISSUE + REISSUE_AFTER;
-            g2[REG_RESULT] = (unsigned long)-EINTR;
-        }
-        if (b->f2pc >= (unsigned long)exclave_sigsys_tail && b->f2pc < (unsigned long)exclave_sigsys_done)
-            g2[REG_PC] = (unsigned long)exclave_sigsys_done;
     }
 }
 
