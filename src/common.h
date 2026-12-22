@@ -276,9 +276,9 @@ struct scratch {
      * identity file's host link or a link at or below an identity directory, followed on the host (8.4) */
     int follow_end;
     /* What the walk learnt of a host name at its end (canon). missing is its lookup's error, or 0. held is a descriptor
-     * on it (O_PATH), or -1, which the walk leaves only where hold asks for one, and the caller closes. */
+     * on it (O_PATH), or -1, which the walk leaves only under WALK_HOLD, and the caller closes. */
     int missing;
-    int hold, held;
+    int held;
     struct target t, old; /* what the call's path names, and the first path of a call with two (handler.c) */
     /* openat2's struct open_how as given, for a walk that never touched the exclave (7.4.3) */
     unsigned long how0[3];
@@ -356,7 +356,9 @@ int cache_classify(const char *v, const char *real, char *tmp);
  *   WALK_FOLLOW decides, since O_CREAT follows what the lookup found (open_last_lookups). */
 #define WALK_FOLLOW 1
 #define WALK_PARENT 2
+#define WALK_HOLD 4 /* leave a descriptor on a host file in S->held, where the walk has one */
 _Static_assert(WALK_FOLLOW == 1, "a caller passes a truth value for it: follow, or do not");
+void walk_forget(struct scratch *S);
 int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *out); /* 0 or -errno */
 int through_magic(struct scratch *S, const char *path, int dfd, char *out);
 void target_from_walk(struct scratch *S, int parent);

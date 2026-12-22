@@ -914,15 +914,15 @@ static int differs(const char *path, int mode)
     static char out[PATH_MAX], real[PATH_MAX], tmp[PATH_MAX];
     struct answer w;
     want_walk(path, mode, &w);
-    S.hold = (int)below(2);
-    int r = canon(&S, path, AT_FDCWD, mode, out);
+    int hold = below(2) ? WALK_HOLD : 0;
+    int r = canon(&S, path, AT_FDCWD, mode | hold, out);
     /* a descriptor the walk leaves is asked for, and is on the very file the walk names, a host's and no link */
     if (S.held >= 0) {
         struct node *n;
         char name[LEN];
         fd_open[S.held - 3] = 0;
         helds++;
-        if (!S.hold || r || strcmp(out, fds[S.held - 3]) != 0 || !want_host(out) || host_walk(out, 0, name, &n) < 0 ||
+        if (!hold || r || strcmp(out, fds[S.held - 3]) != 0 || !want_host(out) || host_walk(out, 0, name, &n) < 0 ||
             n->kind == LINK)
             DIFFERS("canon answers %d %.500s, and holds %s", r, r ? "" : out, fds[S.held - 3]);
     }

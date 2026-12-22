@@ -313,7 +313,7 @@ static long open_plain(struct scratch *S, const char *p, size_t n, int flags)
  * - 0: the chain does not qualify.
  * - -1: the openat2 was made and could not vouch for it. The walk remembers this until it restarts at a link, so a
  *   failing chain is not tried again at every component. */
-static int host_chain(struct scratch *S, char *cur, char **rpp, int whole, int *absent)
+static int host_chain(struct scratch *S, char *cur, char **rpp, int whole, int hold, int *absent)
 {
     if (no_openat2 || tree_once < 0) return 0;
     /* magic links and the process's own exe are the walk's */
@@ -351,7 +351,7 @@ static int host_chain(struct scratch *S, char *cur, char **rpp, int whole, int *
         p[n] = '/';
         xmemcpy(p + n + 1, q, ql + 1);
         if (vis_plain_host_chain(p, from) && (fd = open_plain(S, p, n + 1 + ql, 0)) >= 0) {
-            if (S->hold) S->held = (int)fd;
+            if (hold) S->held = (int)fd;
             else sys_close((int)fd);
             scpy(cur, p, PATH_MAX);
             *rpp = q + ql;
@@ -400,6 +400,14 @@ int through_magic(struct scratch *S, const char *path, int dfd, char *out)
     return 0;
 }
 
+/* what a walk leaves in S beside its path, as no walk leaves it */
+void walk_forget(struct scratch *S)
+{
+    S->touched_exclave = 0; /* a walk that stays in the host's domain is the kernel's own to make (7.4.3) */
+    S->follow_end = 0;
+    S->missing = 0;
+    S->held = -1;
+}
 /* a walk's state from one component to the next (canon) */
 struct walk {
     char *rp;           /* the rest of the path, in S->rest */
@@ -410,6 +418,7 @@ struct walk {
     int hops;           /* links followed, at most MAXSYMLINKS */
     int chain_failed;   /* a one-step host check that could not vouch, not tried again until a link */
     int whole;          /* the walk looks the last component up, and the path has no slash after it */
+    int hold;           /* the caller takes a descriptor on a host file (WALK_HOLD) */
     int absent;         /* the one-step host check found the last component, now the next, missing */
     /* the length of the starting directory a relative walk walks again from the root. Its own components cross no
      * mount for RESOLVE_NO_XDEV, since the kernel starts in that directory. */
@@ -676,7 +685,7 @@ static int walk_classify(struct scratch *S, struct walk *w, int last, int *err)
         return CK_NONE;
     }
     /* the one-step host check, standing in for the directories before the final component */
-    if (!last && !w->rf && !w->chain_failed && (chain = host_chain(S, cur, &w->rp, w->whole, &w->absent)) > 0)
+    if (!last && !w->rf && !w->chain_failed && (chain = host_chain(S, cur, &w->rp, w->whole, w->hold, &w->absent)) > 0)
         return CK_ONWARD;
     if (chain < 0) w->chain_failed = 1; /* the walk's, from here to the next link */
     scpy(real, hreal, PATH_MAX); /* to_real_exec's answer for a host path */
@@ -700,11 +709,8 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
     w.magic_err = (w.rf & (RESOLVE_NO_MAGICLINKS | RESOLVE_NO_SYMLINKS)) ? -ELOOP
                   : (w.rf & (RESOLVE_BENEATH | RESOLVE_IN_ROOT))         ? -EXDEV
                                                                          : 0;
-    /* a walk that stays in the host's domain is the kernel's own to make (7.4.3) */
-    S->touched_exclave = 0;
-    S->follow_end = 0;
-    S->missing = 0;
-    S->held = -1;
+    walk_forget(S);
+    w.hold = (follow_last & WALK_HOLD) != 0;
     w.whole = (follow_last & (WALK_FOLLOW | WALK_PARENT)) == WALK_FOLLOW && !trailing;
     int r = walk_start(S, &w, path, dfd, out);
     if (r) return r < 0 ? r : 0;

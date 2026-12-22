@@ -213,10 +213,7 @@ static void target_descriptor(struct scratch *S, int dfd)
  *   EFAULT for NULL, AT_EMPTY_PATH or not (oracle 17 item 7). */
 static long resolve(struct scratch *S, const long *a, int pi, int di, int follow, int allow_empty)
 {
-    S->follow_end = 0;
-    S->missing = 0;
-    S->held = -1;
-    S->touched_exclave = 0;
+    walk_forget(S);
     int dfd = di < 0 ? AT_FDCWD : (int)a[di];
     /* A call on the descriptor's own file is re-issued through it as given (7.4.3), and the kernel applies its own
      * rule for AT_EMPTY_PATH, such as linkat's CAP_DAC_READ_SEARCH check before 6.10 (oracle 17 item 7). */
@@ -1414,9 +1411,7 @@ static long do_stat(struct scratch *S, int nr, long *a)
         /* vfs_fstatat: the flags before the name */
         if ((unsigned)a[3] & ~(unsigned)(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_EMPTY_PATH | AT_STATX_SYNC_TYPE))
             return -EINVAL;
-        S->hold = 1;
-        r = resolve(S, a, 1, 0, !(a[3] & AT_SYMLINK_NOFOLLOW), (a[3] & AT_EMPTY_PATH) ? 2 : 0);
-        S->hold = 0;
+        r = resolve(S, a, 1, 0, a[3] & AT_SYMLINK_NOFOLLOW ? 0 : WALK_FOLLOW | WALK_HOLD, a[3] & AT_EMPTY_PATH ? 2 : 0);
         if (r < 0) return r;
         if (S->held >= 0) return stat_held(S, nr, a, 3);
         if ((r = reissue(S, nr, a)) == 0) dir_upstream(S, 0, a[2], (int)a[0], (const char *)a[1]);
@@ -1427,9 +1422,9 @@ static long do_stat(struct scratch *S, int nr, long *a)
         if (((unsigned)a[3] & STATX__RESERVED) || (fl & AT_STATX_SYNC_TYPE) == AT_STATX_SYNC_TYPE ||
             (fl & ~(unsigned)(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_EMPTY_PATH | AT_STATX_SYNC_TYPE)))
             return -EINVAL;
-        S->hold = (fl & AT_NO_AUTOMOUNT) != 0; /* without it the call mounts what the descriptor would not */
-        r = resolve(S, a, 1, 0, !(fl & AT_SYMLINK_NOFOLLOW), (fl & AT_EMPTY_PATH) ? 2 : 0);
-        S->hold = 0;
+        /* without AT_NO_AUTOMOUNT the call mounts what the descriptor would not */
+        int hold = fl & AT_NO_AUTOMOUNT ? WALK_HOLD : 0;
+        r = resolve(S, a, 1, 0, fl & AT_SYMLINK_NOFOLLOW ? 0 : WALK_FOLLOW | hold, fl & AT_EMPTY_PATH ? 2 : 0);
         if (r < 0) return r;
         if (S->held >= 0) return stat_held(S, nr, a, 2);
         if ((r = reissue(S, nr, a)) == 0) dir_upstream(S, 1, a[4], (int)a[0], (const char *)a[1]);
@@ -2296,7 +2291,6 @@ void exclave_on_sigsys(int sig, void *info, void *uc, struct trap *rec)
     struct scratch *S = scratch_get(pid, tid, frame);
     if (S) {
         S->resolve = 0;
-        S->hold = 0;
         S->held = -1;
         S->v[0] = 0;
         S->trap = rec;
