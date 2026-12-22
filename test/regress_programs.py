@@ -41,13 +41,18 @@ def identical_object(ctx: Ctx) -> str | None:
     Where the host has the same compiler, it shows that translation changes nothing a compile reads
     or writes. A byte read short or a write lost would change the object. It cannot tell a file
     served from the host from the tree's, which are the same files on such a host. It skips where
-    the host has no gcc-13.
+    the host has no gcc-13, or another build of it.
     """
     host = "/usr/bin/gcc-13"
     if "gcc-13" not in ctx.gcc:
         skip(f"the exclave's compiler is {ctx.gcc}: no host twin")
     if not os.path.exists(host):
         skip("no host gcc-13")
+    # a build of the compiler names itself in the objects it writes
+    ours = run([wrapper(ctx, ctx.gcc), "--version"], cwd=ctx.work, env=ctx.env)[1].split("\n")[0]
+    theirs = run([host, "--version"], cwd=ctx.work)[1].split("\n")[0]
+    if ours.split("(")[-1] != theirs.split("(")[-1]:
+        skip(f"the host's gcc-13 is another build: {theirs}")
     src = hello_source(ctx)
     a, b = os.path.join(ctx.work, "h_host.o"), os.path.join(ctx.work, "h_exclave.o")
     run([host, "-O2", "-c", src, "-o", a], cwd=ctx.work)
