@@ -2145,6 +2145,18 @@ def sighold_wrong(out: str) -> list[str]:
     return same_lines_wrong(out, SIGHOLD)
 
 
+# sigpairs HOSTDIR (test/progs/sigpairs.c), measured under bwrap on 7.0.
+SIGPAIRS = (
+    "a signal to the process that a thread blocks: 0 lost",
+    "a handler that runs at once in a rain: 0 wrong masks, 0 left blocked",
+    "a mkdir already made: 0 shown as still to be made, 0 failed",
+)
+
+
+def sigpairs_wrong(out: str) -> list[str]:
+    return same_lines_wrong(out, SIGPAIRS)
+
+
 # missing_name HOSTDIR (test/progs/missing_name.c), measured under bwrap on 7.0. A call the kernel
 # lacks is ENOSYS whatever its path.
 MISSING_NAME = (
@@ -2420,6 +2432,7 @@ EXERCISERS: dict[str, Exerciser] = {
     "sigcalls": Exerciser((), _plain(sigcalls_wrong)),
     "sigrain": Exerciser(("HOSTDIR",), _plain(sigrain_wrong)),
     "sighold": Exerciser(("HOSTDIR",), _plain(sighold_wrong)),
+    "sigpairs": Exerciser(("HOSTDIR",), _plain(sigpairs_wrong)),
     "sigstack": Exerciser((), _by_world(sigstack_wrong)),
     "clones": Exerciser(("HOSTDIR",), _by_world(clones_wrong)),
     "sigframe": Exerciser(("HOSTDIR",), _by_world(sigframe_wrong)),

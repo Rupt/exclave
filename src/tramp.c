@@ -200,18 +200,20 @@ INL char *frame_out(unsigned long pc, const unsigned long *g)
  * - uc: the trap's frame, or 0 where there is none, or nothing of the launcher's is blocked yet.
  * - waits: the signal may wait, and so may each of those stubs'. A handler that does not wait would otherwise run with
  *   this one blocked.
- * - keep: the signals those stubs' actions block. */
+ * - keep: the signals those stubs' actions block.
+ * - made: the re-issue is made and the slot has yet to write its answer in the record, which is answer. */
 struct under {
     struct trap *rec;
     char *uc;
-    int waits;
+    int waits, made;
     unsigned long keep;
+    long answer;
 };
 INL struct under trap_under(const struct tramp_block *b)
 {
     const unsigned long *g = regs(UC_OF(b->kframe));
     unsigned long pc = b->f2pc;
-    struct under u = {0, 0, may_wait(b->sig, b->slot), 0};
+    struct under u = {0, 0, may_wait(b->sig, b->slot), 0, 0, 0};
     while (at_stub(pc)) {
         unsigned long slot = (pc - (unsigned long)exclave_stubs) / TRAMP_STUB;
         if (!may_wait(g[REG_ARG0], slot)) u.waits = 0;
@@ -227,6 +229,8 @@ INL struct under trap_under(const struct tramp_block *b)
     u.rec = (struct trap *)b->saved;
     if (!u.rec || u.rec->magic != TRAP_MAGIC) broken();
     u.uc = u.rec->uc;
+    u.made = pc - SC_REISSUE >= REISSUE_AFTER && pc - SC_REISSUE < REISSUE_SKIP;
+    u.answer = (long)g[REG_RESULT];
     return u;
 }
 INL unsigned long *mask_of(char *uc) { return (unsigned long *)(uc + UC_SIGMASK_OFF); }
@@ -242,14 +246,15 @@ INL void set_record(struct trap *rec)
 
 /* Puts this delivery back in the thread's queue, blocked until the trap returns (7.5.7). 1 where it did: the launcher
  * goes on, and the return through the trap's frame, whose mask is the program's, delivers the signal again.
- * - The signal is blocked first, since an action with SA_NODEFER leaves it open here.
+ * - All are blocked first. A handler landing before the record holds this signal would run with it blocked, and by a
+ *   longjmp leave it so. The return through the delivery's frame sets the mask again.
  * - A handler without SA_SIGINFO sees no siginfo, so its signal is sent plainly.
  * - The queue may be full, and then the handler runs now. */
 TRAMP static int put_back(struct tramp_block *b, struct trap *rec)
 {
     char *f2 = UC_OF(b->kframe);
-    unsigned long bit = 1UL << (b->sig - 1), was;
-    __sc6(NR_rt_sigprocmask, SIG_BLOCK, (long)&bit, (long)&was, KSIGSET_SIZE, 0, 0);
+    unsigned long bit = 1UL << (b->sig - 1), all = ~SIGSYS_BIT, was;
+    __sc6(NR_rt_sigprocmask, SIG_SETMASK, (long)&all, (long)&was, KSIGSET_SIZE, 0, 0);
     /* another real-time signal of the number is queued: this one, put back, would come after it */
     unsigned long queued = 0;
     if (b->sig >= SIGRTMIN) __sc6(NR_rt_sigpending, (long)&queued, KSIGSET_SIZE, 0, 0, 0, 0);
@@ -266,31 +271,35 @@ TRAMP static int put_back(struct tramp_block *b, struct trap *rec)
 }
 
 /* Lets the signals put back so far be delivered, ahead of a handler that runs now. It would otherwise run with them
- * blocked, and leave them so by a longjmp. Those that this handler's action blocks, or an unentered stub's, stay so
+ * blocked, and leave them so by a longjmp. Those that an unentered stub's action blocks, or this handler's, stay so
  * until it returns. All are blocked while the record changes, so none lands between and finds half of it. On the way
  * out the trap's record is gone, and the handlers let in find one that says the call is over. */
 TRAMP static void let_waiting_in(struct tramp_block *b, const struct under *u)
 {
     char *f = UC_OF(b->kframe);
-    unsigned long all = ~SIGSYS_BIT, now, pc = b->f2pc;
+    unsigned long all = ~SIGSYS_BIT, now, before = *mask_of(u->uc), pc = b->f2pc;
     /* what the record says was put back, and on the way out whatever the trap's frame does not block */
-    unsigned long own = *mask_of(f) & ~*mask_of(u->uc) & ~u->keep & all & (u->rec ? u->rec->held : all);
+    unsigned long own = *mask_of(f) & ~before & ~u->keep & all & (u->rec ? u->rec->held : all);
     if (!own) return;
     __sc6(NR_rt_sigprocmask, SIG_SETMASK, (long)&all, (long)&now, KSIGSET_SIZE, 0, 0);
     struct trap over = {.magic = TRAP_MAGIC, .uc = u->uc, .answer = ANSWER_NONE, .redirected = 1, .held = 0};
     struct trap *rec = u->rec ? u->rec : &over;
     unsigned long held = rec->held;
-    /* in the frames of the stubs not yet entered too, which the launcher's work is resumed through */
-    *mask_of(f) &= ~own;
-    while (at_stub(pc)) {
-        f = UC_OF((char *)regs(f)[REG_SP]);
-        *mask_of(f) &= ~own;
-        pc = regs(f)[REG_PC];
-    }
+    /* a call just made is made for the handlers let in too, where the slot has not written its answer yet */
+    if (u->made) rec->answer = u->answer;
     now &= ~(own & ~(exclave_slots[b->slot].mask | 1UL << (b->sig - 1)));
     __atomic_store_n(&rec->held, 0UL, __ATOMIC_SEQ_CST);
     set_record(rec);
     __sc6(NR_rt_sigprocmask, SIG_SETMASK, (long)&now, 0, KSIGSET_SIZE, 0, 0);
+    /* The frames the launcher's work resumes through, those of the stubs not yet entered among them, block them no
+     * more, and have the program's mask as the handlers left it. */
+    unsigned long gone = own | (before & ~u->keep), after = *mask_of(u->uc);
+    *mask_of(f) = (*mask_of(f) & ~gone) | after;
+    while (at_stub(pc)) {
+        f = UC_OF((char *)regs(f)[REG_SP]);
+        *mask_of(f) = (*mask_of(f) & ~gone) | after;
+        pc = regs(f)[REG_PC];
+    }
     __atomic_store_n(&rec->held, held & ~own, __ATOMIC_SEQ_CST);
 }
 
@@ -388,11 +397,10 @@ TRAMP static long exclave_tramp_present(struct tramp_block *b)
     if (u.uc) let_waiting_in(b, &u);
     long answer = 0;
     int state = resolve(b, &answer);
-    /* this delivery's own: its siginfo and its frame's fields. The mask is the program's, which the frame it resumes
-     * from holds throughout a trap (7.5.2). The kernel's own for this delivery has the signals put back in it too. */
+    /* This delivery's own: its siginfo and its frame's fields. Its mask is the program's, since none put back is
+     * blocked now, and what a handler the kernel has begun to run blocks (let_waiting_in). */
     copy_words(INFO_OF(puc), INFO_OF(f2), 128);
     copy_words(puc, f2, UC_HEAD);
-    *mask_of(puc) = *mask_of(b->resume);
     unsigned long *pr = regs(puc);
     presented(b, state, answer, pr);
     copy_words(puc + UC_STACK, b->resume + UC_STACK, 24);
@@ -428,11 +436,11 @@ TRAMP static void exclave_tramp_after(struct tramp_block *b)
     int changed = 0;
     for (int i = 0; i < NREGS; i++) changed |= pr[i] != e[i];
     struct trap *rec = b->kind == KIND_TRAP ? (struct trap *)b->saved : 0;
-    /* The mask the handler left, SIGSYS never blocked (7.5.1). The program has it after the trap. The rest of the
-     * launcher's work runs with it and with what the launcher itself had blocked, the signals put back among them. */
-    unsigned long mask = *mask_of(puc) & ~SIGSYS_BIT, own = *mask_of(f2) & ~*mask_of(b->resume);
-    *mask_of(f2) = mask | own;
-    *mask_of(b->resume) = mask;
+    /* The mask the handler left, SIGSYS never blocked (7.5.1). The rest of the launcher's work runs with it, and the
+     * program has it after the trap, but for what another handler not yet entered blocks until it returns. */
+    unsigned long mask = *mask_of(puc) & ~SIGSYS_BIT, others = *mask_of(f2) & ~*mask_of(b->resume);
+    *mask_of(f2) = mask;
+    *mask_of(b->resume) = mask & ~others;
     copy_words(b->resume + UC_STACK, puc + UC_STACK, 24);
 #if defined(__aarch64__)
     /* exactly the bytes copied out, never a length from headers the handler may have edited */

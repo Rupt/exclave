@@ -343,7 +343,7 @@ static void let_signals_in(struct scratch *S)
 }
 /* Whether the kernel is known to have a call newer than the oldest kernel the launcher runs on. One it lacks answers
  * ENOSYS before anything else. */
-static int newer_calls; /* a bit for each that has answered anything else */
+static int newer_calls; /* a bit for each that has answered anything else, but for a filter's likely EPERM */
 static int newer_call(int nr) { return nr == NR_statx ? 1 : nr == NR_openat2 ? 2 : nr == NR_faccessat2 ? 4 : 0; }
 /* Whether the walk's error for a missing name is the call's own (16.6 item 13). It is not for:
  * - a call the kernel may lack;
@@ -374,7 +374,7 @@ static long reissue(struct scratch *S, int nr, long *a)
     /* an open waits for a FIFO's other end, and an open and a truncate for a lease to be broken */
     if (s.change == OPENS || nr == NR_truncate) let_signals_in(S);
     long r = RE6(nr, a[0], a[1], a[2], a[3], a[4], a[5]);
-    if (r != -ENOSYS) newer_calls |= newer_call(nr);
+    if (r != -ENOSYS && r != -EPERM) newer_calls |= newer_call(nr);
     return r;
 }
 /* the same for a call on two paths, S->old at arguments 0 and 1 and S->t at 2 and 3, which changes both directories */
@@ -1102,9 +1102,10 @@ static long do_sigaction(struct scratch *S, long *a)
     /* written last, as sys_rt_sigaction writes it. A bad pointer is EFAULT with the new action in force. */
     return copy_out(S->pid, old, &o, sizeof o);
 }
-/* sys_rt_sigprocmask, made on the trap's frame, which holds the program's mask throughout the trap and gives it to the
- * kernel at the trap's return (7.5.2). The thread's own mask meanwhile has the signals put back in it (7.5.7). The
- * change is one atomic step, so a program's handler landing here finds the mask from before it or after it. */
+/* sys_rt_sigprocmask, made on the trap's frame, which holds the program's mask and gives it to the kernel at the
+ * trap's return (7.5.2). Every signal but SIGSYS is blocked first, until that return:
+ * - no handler of the program's lands from here on, to find or to leave another mask than the frame's;
+ * - a signal sent to the process that the new mask blocks stays with the process, for a thread that has it open. */
 static long do_sigprocmask(struct scratch *S, long *a, void *uc)
 {
     const void *set = (const void *)a[1];
@@ -1114,15 +1115,14 @@ static long do_sigprocmask(struct scratch *S, long *a, void *uc)
     if (set) {
         long r = copy_exact(S->pid, &m, set, KSIGSET_SIZE);
         if (r) return r;
+        if ((unsigned)a[0] > SIG_SETMASK) return -EINVAL;
         m &= ~(1UL << (SIGKILL - 1) | 1UL << (SIGSTOP - 1) | SIGSYS_BIT);
-        switch ((int)a[0]) {
-        case SIG_BLOCK: was = __atomic_fetch_or(mask, m, __ATOMIC_SEQ_CST); break;
-        case SIG_UNBLOCK: was = __atomic_fetch_and(mask, ~m, __ATOMIC_SEQ_CST); break;
-        case SIG_SETMASK: was = __atomic_exchange_n(mask, m, __ATOMIC_SEQ_CST); break;
-        default: return -EINVAL;
-        }
+        unsigned long all = ~SIGSYS_BIT;
+        sys_rt_sigprocmask(SIG_SETMASK, &all, 0, KSIGSET_SIZE);
+        was = __atomic_load_n(mask, __ATOMIC_SEQ_CST);
+        *mask = (int)a[0] == SIG_BLOCK ? was | m : (int)a[0] == SIG_UNBLOCK ? was & ~m : m;
     } else {
-        was = *mask;
+        was = __atomic_load_n(mask, __ATOMIC_SEQ_CST);
     }
     /* written last, as sys_rt_sigprocmask writes it. A bad pointer is EFAULT with the mask changed. */
     return old ? copy_out(S->pid, old, &was, KSIGSET_SIZE) : 0;
@@ -2250,6 +2250,7 @@ static int waits_or_masks(int nr)
 {
     switch (nr) {
     case NR_rt_sigaction:
+    case NR_rt_sigprocmask:
     case NR_rt_sigsuspend:
     case NR_ppoll:
     case NR_pselect6:

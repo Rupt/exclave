@@ -80,6 +80,18 @@ def signals_wait_for_the_call(ctx: Ctx) -> None:
 
 
 @test
+def signals_in_pairs(ctx: Ctx) -> None:
+    """7.5.2, 7.5.7: two signals, or two threads, about one trapped call.
+
+    - A signal sent to the process while one thread blocks it stays with the process.
+    - A handler that runs at once runs with the mask its frame shows, whatever else waits.
+    - A handler that waited finds a call already made as made.
+    """
+    wrong = exerciser_wrong(ctx, "sigpairs")
+    expect(not wrong, "\n".join(wrong))
+
+
+@test
 def alternate_stacks(ctx: Ctx) -> str:
     """7.5.3, 13 items 30 and 51: the alternate signal stack under the launcher.
 
