@@ -1002,3 +1002,22 @@ def go_build_cgo(go: str, out_dir: str, machine: str, work: str) -> str | None:
         msg = f"go build go_fwd for {machine}: {p.stderr.decode(errors='replace')[-600:]}"
         raise RuntimeError(msg)
     return path
+
+
+def mounted_once(path: str) -> bool:
+    """Return the one-step check's condition (canon.c tree_mounted_once).
+
+    The condition is that the mount holding path is its filesystem's only one in
+    /proc/self/mountinfo, with path's own device number.
+    """
+    real = os.path.realpath(path)
+    dev = os.stat(real).st_dev
+    best, mm, lines = -1, None, []
+    with open("/proc/self/mountinfo", encoding="utf-8") as mountinfo:
+        for entry in mountinfo:
+            f = entry.split()
+            mp = f[4].encode().decode("unicode_escape")
+            lines.append(f[2])
+            if (real == mp or real.startswith(mp.rstrip("/") + "/")) and len(mp) >= best:
+                best, mm = len(mp), f[2]
+    return mm is not None and lines.count(mm) == 1 and mm == f"{os.major(dev)}:{os.minor(dev)}"

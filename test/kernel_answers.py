@@ -2267,7 +2267,10 @@ DOTS_SEARCH: dict[str, str] = {
 }
 
 
-def dots_search_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
+def dots_search_wrong(
+    out: str, *, by_the_kernel: bool = False, from_root: bool = False
+) -> list[str]:
+    """The lines that are not the rule's. from_root says a relative path is walked from the root."""
     found = {"readlink": "EINVAL", "mkdir": "EEXIST"}
     calls = ("stat", "lstat", "open", "access", "readlink", "mkdir")
     want = tuple(
@@ -2275,8 +2278,10 @@ def dots_search_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
         for path, answer in DOTS_SEARCH.items()
         for call in calls
     )
-    # the launcher names the working directory in full, through the directories above (13 item 14)
-    limited = {f"{call} above shut, {path}": "EACCES" for call in calls for path in DOTS_FROM[:2]}
+    # The launcher names the working directory in full, through the directories above, and .. too
+    # where it walks from the root (13 item 14).
+    named = DOTS_FROM[: 3 if from_root else 2]
+    limited = {f"{call} above shut, {path}": "EACCES" for call in calls for path in named}
     return lines_wrong(out, want, limited, by_the_kernel=by_the_kernel)
 
 
@@ -2533,6 +2538,11 @@ EXERCISERS: dict[str, Exerciser] = {
     ),
     "host_once": Exerciser(("HOSTDIR",), _plain(host_once_wrong)),
     "missing_name": Exerciser(("HOSTDIR",), lambda out, _world: missing_name_wrong(out, _lacks)),
-    "dots_search": Exerciser(("HOSTDIR",), _by_world(dots_search_wrong)),
+    "dots_search": Exerciser(
+        ("HOSTDIR",),
+        lambda out, world: dots_search_wrong(
+            out, by_the_kernel=world.by_the_kernel, from_root=not tree.mounted_once(world.root)
+        ),
+    ),
     "seccomp_filter": Exerciser(("HOSTDIR",), _by_world(seccomp_filter_wrong)),
 }

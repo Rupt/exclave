@@ -258,7 +258,7 @@ def host_walk_one_step(ctx: Ctx) -> None:
     expect(rc != 0 and "No such file" in err, f"a missing directory in the middle: {err!r}")
     # these answers hold with or without the one-step check. Where the launcher would use it, it
     # must have run.
-    if shutil.which("strace") is not None and kernel.has("openat2") and mounted_once(ctx.root):
+    if shutil.which("strace") is not None and kernel.has("openat2") and tree.mounted_once(ctx.root):
         trace = os.path.join(ctx.work, f"deephost-{os.getpid()}.trace")
         run(
             ["strace", "-f", "-e", "trace=openat2", "-o", trace, cat, os.path.join(deep, "f")],
@@ -320,7 +320,11 @@ def host_name_looked_up_once(ctx: Ctx) -> None:
     """
     bad = exerciser_wrong(ctx, "host_once")
     expect(not bad, "; ".join(bad))
-    if shutil.which("strace") is None or not kernel.has("openat2") or not mounted_once(ctx.root):
+    if (
+        shutil.which("strace") is None
+        or not kernel.has("openat2")
+        or not tree.mounted_once(ctx.root)
+    ):
         return
     base = os.path.join(ctx.work, f"once-{os.getpid()}")
     deep = os.path.join(base, "h1", "h2", "h3", "h4")
@@ -353,25 +357,6 @@ def host_name_looked_up_once(ctx: Ctx) -> None:
             0 < len(asked) <= most,
             f"{step}: the kernel walked the path {len(asked)} times, not {most}: {asked!r}",
         )
-
-
-def mounted_once(path: str) -> bool:
-    """Return the one-step check's condition (canon.c tree_mounted_once).
-
-    The condition is that the mount holding path is its filesystem's only one in
-    /proc/self/mountinfo, with path's own device number.
-    """
-    real = os.path.realpath(path)
-    dev = os.stat(real).st_dev
-    best, mm, lines = -1, None, []
-    with open("/proc/self/mountinfo", encoding="utf-8") as mountinfo:
-        for entry in mountinfo:
-            f = entry.split()
-            mp = f[4].encode().decode("unicode_escape")
-            lines.append(f[2])
-            if (real == mp or real.startswith(mp.rstrip("/") + "/")) and len(mp) >= best:
-                best, mm = len(mp), f[2]
-    return mm is not None and lines.count(mm) == 1 and mm == f"{os.major(dev)}:{os.minor(dev)}"
 
 
 @test
@@ -1320,13 +1305,33 @@ def create_through_a_slashed_host_link(ctx: Ctx) -> None:
 
 
 @test
-def dots_want_the_search_permission(ctx: Ctx) -> None:
+def dots_want_the_search_permission(ctx: Ctx) -> str | None:
     """7.4.3: . and .. in a directory the caller may not search are EACCES.
 
     The kernel asks for the permission before every name (link_path_walk), and the directory's own
     lookup needs none. The paths are absolute, relative and through a link, and relative to a
     directory shut itself or below one that is. The calls are stat, lstat, open, access, readlink
     and mkdir. The launcher once took the dots off the path and asked nothing.
+
+    The program runs a second time with the exclave mounted twice, where a relative path is walked
+    from the root (16.6 item 5), as it is on btrfs. A user namespace makes the mount, and the
+    program runs in another that maps no user, so that the directories' modes hold for it.
     """
     bad = exerciser_wrong(ctx, "dots_search")
     expect(not bad, "; ".join(bad))
+    d, mnt = (os.path.join(ctx.work, f"dots-{what}") for what in ("host", "mount"))
+    for p in (d, mnt):
+        shutil.rmtree(p, ignore_errors=True)
+        os.makedirs(p)
+    script = 'mount --bind "$1" "$2" && unshare -U true || exit 99; shift 2; exec unshare -U "$@"'
+    args = [ctx.exclave, mnt, ctx.launcher, os.path.join(ctx.progs, "dots_search"), d]
+    rc, out, err = run(
+        ["unshare", "-Urm", "sh", "-c", script, "sh", *args],
+        env=dict(ctx.env, PATH="/usr/bin:/bin"),
+    )
+    if rc == 99 or (rc != 0 and not out and "unshare" in err):
+        return "one mount alone: no user namespace here"
+    expect(rc == 0, f"the exclave mounted twice: rc={rc} {out!r} {err!r}")
+    bad = kernel_answers.dots_search_wrong(out, from_root=True)
+    expect(not bad, "the exclave mounted twice: " + "; ".join(bad))
+    return None

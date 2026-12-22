@@ -5249,8 +5249,11 @@ found. By what they concern:
 
     A directory above the working one may have no search permission for
     the caller. The kernel then still resolves a relative path. The
-    handler names the working directory in full, and the answer is
-    `EACCES` (`test/progs/dots_search.c`).
+    handler names the working directory in full, so a path to that
+    directory or below it is `EACCES`. A path that climbs out of it with
+    `..` is answered as the kernel does, unless the walk starts at the
+    root (7.4.3), as it does on btrfs. That one is `EACCES` too
+    (`test/progs/dots_search.c`).
 
     A path relative to a descriptor has none of these problems: one whose walk
     never touched the exclave is re-issued as given (7.4.3). `..` above
