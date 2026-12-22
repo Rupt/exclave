@@ -5,8 +5,9 @@
  * - a path that climbs out of an identity directory, one whose name is a link where the host has such;
  * - a link to another process's program, and to one that runs a script of the exclave's.
  * A program does so with each kind of handler: an ordinary one, one with SA_RESETHAND, one for SIGTRAP, one for
- * SIGSEGV, and an ordinary one beside a second thread. The handler of a signal sent to a process of two threads, both
- * of which have it open, runs on the main one. Prints one line per case. The kernel is the oracle. */
+ * SIGSEGV, and an ordinary one beside a second thread. That thread also reads the main one's mask while the calls are
+ * made. The signal must never be blocked there, since the kernel would then give it to the other thread. Prints one
+ * line per case. The kernel is the oracle. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -23,9 +24,13 @@
 #include <unistd.h>
 
 #define JUMPS 400
+#define READS 300
 
 static sigjmp_buf env;
-static volatile sig_atomic_t elsewhere; /* the handler ran on the other thread, which must not jump */
+/* The handler ran on the other thread, which must not jump. The kernel may choose it on a busy machine, where the main
+ * one is off its CPU with the trap's own signal pending (wants_signal, 13 item 58). */
+static volatile sig_atomic_t elsewhere;
+static volatile int reads, blocked; /* of the main thread's mask, and those that found SIGALRM in it */
 static timer_t timer;
 static char deep[4096], none[4200], text[4200], climb[64], exe[64], script[64];
 
@@ -33,14 +38,28 @@ static void h_jump(int s)
 {
     (void)s;
     if (syscall(SYS_gettid) != getpid()) {
-        elsewhere++;
+        elsewhere = 1;
         return;
     }
     siglongjmp(env, 1);
 }
-static void *idle(void *arg)
+/* reads the main thread's mask whenever reads is less than READS */
+static void *watch(void *arg)
 {
-    for (;;) pause();
+    char path[64], text_[4096];
+    snprintf(path, sizeof path, "/proc/self/task/%d/status", (int)getpid());
+    for (;;) {
+        while (reads >= READS) usleep(1000);
+        int fd = open(path, O_RDONLY);
+        ssize_t n = fd < 0 ? -1 : read(fd, text_, sizeof text_ - 1);
+        if (n <= 0) _exit(3);
+        close(fd);
+        text_[n] = 0;
+        const char *mask = strstr(text_, "SigBlk:");
+        if (!mask) _exit(3);
+        blocked += (int)(strtoull(mask + 7, NULL, 16) >> (SIGALRM - 1) & 1);
+        reads++;
+    }
     return arg;
 }
 static int open_now(void)
@@ -79,8 +98,14 @@ static void leave(const struct kind *kind)
 {
     pthread_t t;
     if (kind->thread) {
-        pthread_create(&t, NULL, idle, NULL);
-        usleep(20000);
+        struct sigaction sa = {.sa_handler = h_jump};
+        sigaction(SIGALRM, &sa, NULL); /* a signal without a handler is not one the launcher would block */
+        for (int k = 0; k < (int)(sizeof calls / sizeof *calls); k++) {
+            blocked = 0, reads = 0;
+            if (k == 0) pthread_create(&t, NULL, watch, NULL);
+            while (reads < READS) call(k);
+            printf("%s, %s watched: blocked in %d reads\n", kind->name, calls[k], blocked);
+        }
     }
     struct sigevent ev = {.sigev_notify = SIGEV_SIGNAL, .sigev_signo = kind->sig};
     timer_create(CLOCK_MONOTONIC, &ev, &timer);
@@ -93,10 +118,10 @@ static void leave(const struct kind *kind)
             struct itimerspec at = {{0, 0}, {0, 2000 + (i % 100) * 150}};
             timer_settime(timer, 0, &at, NULL);
             while (!elsewhere) call(k);
+            elsewhere = 0;
         }
         printf("%s, %s: %d descriptors left\n", kind->name, calls[k], open_now() - before);
     }
-    if (kind->thread) printf("%s: %d signals on the other thread\n", kind->name, (int)elsewhere);
     fflush(stdout);
 }
 

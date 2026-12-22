@@ -2163,7 +2163,7 @@ SIGLEAVE = (
         for kind in SIGLEAVE_KINDS
         for call in SIGLEAVE_CALLS
     ),
-    ("beside a thread", "0 signals on the other thread"),
+    *((f"beside a thread, {call} watched", "blocked in 0 reads") for call in SIGLEAVE_CALLS),
 )
 # The launcher opens a descriptor for these, and blocks no signal where another thread would take
 # it (13 item 58).

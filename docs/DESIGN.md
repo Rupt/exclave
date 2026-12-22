@@ -6039,6 +6039,16 @@ found. By what they concern:
       `rt_sigprocmask` may run its handler on another thread that has
       it open (7.5.2). Natively the kernel prefers the main one. With a
       thread that did nothing else, 11 of 20 000 did.
+    - On a busy machine such a signal may run its handler on another
+      thread after any trapped call. The kernel passes over a thread
+      that is off its CPU with a signal pending (`wants_signal`), and
+      the trap's own `SIGSYS` is one until it is delivered. A filter
+      that traps does this by itself. On a CPU shared with three busy
+      loops, 132 of 1 500 signals went to the other thread under the
+      launcher, 198 in a bare program with a trapping filter, and none
+      where nothing trapped. A program that directs a signal to a
+      thread (`pthread_kill`, `SIGEV_THREAD_ID`), or blocks it in the
+      others, is unaffected.
     - On aarch64, a delivery's `esr_context`, a fault's syndrome, is
       presented only where the trap's frame carries one too, since the
       trampoline writes it into the trap's frame's record. ASan reads it

@@ -87,7 +87,8 @@ def handlers_that_leave(ctx: Ctx) -> None:
     - The calls are stats of a deep host path and of a missing name, execs of a missing file and of
       a file that is no program, a climb out of an identity directory, and a link to another
       process's program or to one that runs a script.
-    - A signal to a process whose two threads have it open runs its handler on the main one.
+    - The second thread reads the first's mask during the calls. The launcher never blocks the
+      signal there, since the kernel would then give it to the second.
     """
     wrong = exerciser_wrong(ctx, "sigleave")
     expect(not wrong, "\n".join(wrong))
