@@ -101,8 +101,9 @@ int main(int argc, char **argv)
     close(lowest);
     bad = 0;
     for (int i = 0; i < 4000; i++) {
+        int was = signals; /* before the timer, which may fire at once */
         arm(500 + (i % 100) * 100);
-        for (int was = signals; signals == was;)
+        while (signals == was)
             if (stat(path, &st)) bad++;
     }
     printf("lowest descriptor in a handler: %d of the launcher's, %d wrong answers\n", (int)others, bad);
@@ -113,8 +114,9 @@ int main(int argc, char **argv)
     others = 0;
     bad = 0;
     for (int i = 0; i < 4000; i++) {
+        int was = signals; /* before the timer, which may fire at once */
         arm(500 + (i % 100) * 100);
-        for (int was = signals; signals == was;)
+        while (signals == was)
             if (stat(path, &st)) bad++;
     }
     printf("SA_SIGINFO: %d wrong, %d wrong answers\n", (int)others, bad);
@@ -125,8 +127,9 @@ int main(int argc, char **argv)
         sa.sa_flags = (int)SA_RESETHAND;
         sa.sa_handler = h_count;
         sigaction(SIGALRM, &sa, NULL);
+        int was = signals; /* before the timer, which may fire at once */
         arm(500 + (i % 100) * 100);
-        for (int was = signals; signals == was;)
+        while (signals == was)
             if (stat(path, &st)) bad++;
     }
     printf("SA_RESETHAND: %d of 2000 ran, %d wrong answers\n", (int)signals, bad);
