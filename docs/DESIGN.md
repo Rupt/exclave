@@ -6857,10 +6857,10 @@ An exclave costs a program in four places:
 
 In summary (16.8):
 
-- a trapped `stat` costs 2.1 to 3.9 µs, where the host's costs 0.3 to
-  0.4;
+- a trapped `stat` costs 7 to 11 times the host's, 2 to 3 µs on an
+  exclave path;
 - an untrapped syscall costs about 10 ns more than natively;
-- a `posix_spawn` costs about twice the native time;
+- a `posix_spawn` costs a little under twice the native time;
 - small compiles cost a tenth to two fifths more;
 - a compute-bound compile costs the same as natively.
 
@@ -6980,65 +6980,46 @@ per number.
 
 ### 16.4 Process start
 
-A `posix_spawn` of `/usr/bin/true` from inside an exclave costs twice
-the native time, 256 to 264 µs against 131 to 135. Each process it
-starts takes two thirds more page faults (`getrusage` of the children).
-The figures are from seven rounds of 2 000 spawns pinned to one CPU,
-November 2026. The rounds alternate native, this launcher, and one
-that maps a program where `mmap` puts it and leaves the break (7.3).
-That third launcher takes 256 to 267 µs. Placing the program as the
-kernel does costs half a percent of a spawn's instructions, and no time
-that these rounds tell. At the border the filter install adds 75 to
-100 µs (16.3).
+A `posix_spawn` of `/usr/bin/true` from inside an exclave costs 1.8
+times the native time, 322 to 337 µs against 179 to 195. The figures
+are from seven rounds of 2 000 spawns pinned to one CPU, alternating
+native, this launcher and an earlier one, one slow round of each left
+out (December 2026, the machine in use). At the border the filter
+install adds 75 to 100 µs (16.3).
 
-Stamps of the cycle counter in a scratch build show where the time
-goes. The stamps are at the call, in the parent's exec handler, around
-each syscall of the launcher's start and at the wait's return. The
-figures are medians of 400 spawns pinned to one CPU, in a round where a
-spawn took 277 µs against 134 natively:
+By count, a spawn is:
 
-- 21 µs from the call to the trapped `execve`. `clone3` is refused
-  (7.5.5), and glibc's fallback resets each signal's disposition by
-  hand: 64 `rt_sigaction` calls, two of them trapped.
-- 6 µs for the exec handler (7.4.5).
-- 36 µs for the kernel's exec of the launcher.
-- 90 µs for the launcher's start (7.2).
-- Then 114 µs for the loader `ld.so`, the program and its end. Here
-  `ld.so`'s three path calls and two `fstat`s trap.
+| | native | exclave |
+|---|---|---|
+| syscalls, of the parent and the child (`strace -f -c`) | 37 | 228 |
+| page faults of the child (`getrusage`) | 55 | 86 |
+| user instructions (`perf stat`) | 127 k | 322 k |
+| kernel instructions | 797 k | 1 384 k |
 
-The start is 77 syscalls. It spends 50 µs in them and 42 µs between
-them, its page faults included, so its syscalls are most of its time.
-One syscall costs 0.2 to 1 µs in a process that has just started, and
-a first read of a directory or a first mapping several times that. A
-warm loop measures a fraction of these costs.
+The syscalls are these:
 
-Of the start, the ownership set (8.1 rule 1) takes 11 µs. The read of
-the tree's top level takes 9 µs. The read of the one directory the
-start has a path into, the one the program lies under, takes 2 µs. The
-one above the working directory is not read, since a start inside is
-told the run's working directory and asks for none (8.1 rule 4).
+- 64 are `rt_sigaction`. `clone3` is refused (7.5.5), and glibc's
+  fallback resets each signal's disposition by hand. Two of them trap.
+- 52 are the launcher's start (7.2), of which 18 load the program and
+  its loader (7.3) and 10 walk the loader's name through the tree, in a
+  cache that is empty in a new process.
+- Each trap makes five syscalls or so: the return from the
+  signal, `getpid`, `gettid`, the read of the arguments, and the lookup
+  or the call itself. `ld.so`'s three path calls and two `fstat`s trap,
+  and so do the installs, the masks and the `execve` in the parent.
 
-The identity files' and directories' `lstat`s (8.4) and the rule's
-table take 16 µs. That is twenty syscalls:
+A start inside a run asks the host and the tree nothing about the
+visibility rule. It reads the run's world from one variable (8.1 rule
+7). The start at the border makes those calls for the whole run:
 
-- one per file and per directory;
-- one more for the target of each of the two files that are host
-  symlinks on this machine;
-- one for each directory on the way, in the tree, to the copy of Java's
-  keystore, which this machine lacks.
+- a read of each top-level directory that is not volatile, and of the
+  one above the working directory;
+- an `lstat` of each identity file and directory (8.4), one more for
+  the target of each that is a host symlink, and one for each directory
+  on the way, in the tree, to one this machine lacks.
 
-If this machine had the keystore, the start would make sixteen.
-
-The rest of the start:
-
-- the search for the manifest and its read, 8 µs;
-- the read of `/proc/self/exe`, 5 µs;
-- the start's one mapping, its opening and the advice for the lock's
-  page (16.6 item 12), 5 µs;
-- the loading of the program and its loader, 41 µs. This includes the
-  draw and the record that place the program (7.3), and the loader's
-  name walked through the tree in a cache that is empty in a new
-  process.
+A wrapper of `true` run from outside, from a host working directory,
+makes 177 syscalls, where the native `true` makes 29.
 
 The start reads what it needs of the tree once:
 
@@ -7046,8 +7027,8 @@ The start reads what it needs of the tree once:
   owns it whatever it holds (8.1 rule 3). Another is read by the run's
   first launcher alone, with the manifest and the identity files (16.6
   item 11).
-- The manifest is opened where the search finds it, and read whole when
-  it fits a page.
+- The manifest is opened where the search finds it. The run's first
+  launcher reads it, whole when it fits a page.
 - The program's original is opened once. Its header, program headers,
   notes and `PT_INTERP` come from one read of its first page, as do the
   loader's.
@@ -7059,10 +7040,7 @@ ones are parts of a reserve opened as they fill. The start maps that
 reserve in one span with the cache's lock page and its first chunk
 (16.6 item 12), and the arena's first block is the image's (13 item
 60). Its buffers are one scratch chunk's, and the paths it keeps are
-the arena's (7.2, 16.6 item 10). A wrapper of `true` run from outside,
-from a host working directory, makes 151 syscalls, where the native
-`true` makes 29 (`strace -f -c`, November 2026, the reference
-machine).
+the arena's (7.2, 16.6 item 10).
 
 In the parent, the exec handler reads the head of every environment
 variable to drop the launcher's own. It reads the heads with one
@@ -7074,10 +7052,6 @@ own when the batch cannot read it whole, at the end of a mapping.
 A spawn traps little. glibc's `posix_spawn` makes two trapping
 `rt_sigaction` installs and one trapping `rt_sigprocmask`, and its
 child's queries of the actions pass to the kernel (7.5.5, 7.5.7).
-1 000 spawns take 1.90 G instructions, kernel and user, against 0.90 G
-natively. With the program mapped where `mmap` puts it, they take
-1.89 G. These counts are `perf stat`, three runs of each, alternated,
-with the border's three variables as the environment.
 
 100 000 spawns from one process leave its RSS flat: +232 to +280 kB,
 against +200 to +236 kB natively, in two runs of `test/bench.py`. The
@@ -7085,80 +7059,8 @@ regression of 17 item 4 fails when 300 in a row grow the address space
 by more than 256 kB, and measures no growth at all.
 
 **The kernel's side** needs kernel symbols, which the reference machine
-withholds from an unprivileged user. It was profiled on the
-ubuntu-26.10 row of the matrix (12.1), kernel 7.3, the nearest of the
-rows to the reference machine's. The VM ran under QEMU 8.2 with KVM,
-the host's CPU passed through with its counters, two vCPUs and 2 GB.
-The workload was `test/bench.py`'s spawn loop: five rounds of 2 000
-spawns alternating native and the launcher, sampled every 200 003
-cycles with call chains (16.9). Natively the loop spawns the original
-of the exclave's own `true`, on the guest's loader and libc, since the
-guest's `/usr/bin/true` is another program.
-
-In the VM a spawn costs 1.6 times native, 562 to 611 µs against 356
-to 383. It makes 89 page faults against 58, 247 syscalls against 39
-and 12 signals against none. The kernel's instructions are 2.1 times
-native, 1.74 M against 0.83 M a spawn (`perf stat`). Its cycles are
-1.66 times, 2.06 M against 1.25 M. The user's cycles are 0.39 M against
-0.21 M, the difference being the launcher's start and its handler.
-
-The sampled runs cost more than the counted ones. The profile's kernel
-time is 2 349 thousand cycles a spawn against 1 286. By the inclusive
-time of the kernel's functions, the 1 063 more go as follows:
-
-| Where | thousand cycles a spawn, native | launcher | share of the difference |
-|---|---|---|---|
-| the start's file syscalls: `readlinkat`, `newfstatat`, `getdents64`, `openat`, `process_vm_readv`, `close`, `read` | 54 | 494 | 41% |
-| `mmap`, `mprotect` and `munmap`: the program and its loader mapped by the launcher | 296 | 473 | 17% |
-| page faults | 305 | 473 | 16% |
-| `execve` | 410 | 481 | 7% |
-| the filter, run on each syscall the action cache does not settle | 0 | 71 | 7% |
-| the signal of each trap, delivered and returned | 0 | 76 | 7% |
-
-The counts are exact. The cycles are one run's, on a host in use. A
-second run that day put each row within a quarter of these, in much the
-same proportions. Process creation, exit and `wait4`, which the table
-leaves out, cost the same on the two sides within that.
-
-The start's file syscalls a spawn are these:
-
-- Four `readlinkat`s. One reads `/proc/self/exe`, whose lookup builds
-  the new process's entries in `/proc` and whose answer composes a
-  path. The others read the tree's links on the way to the loader:
-  `lib64`, the loader's own link and `lib`.
-- The identity files' and the walk's `lstat`s (40 `newfstatat`).
-- The reads of the tree's top level and of the two directories a
-  spawn's paths reach (4 `getdents64`). Nearly all of their time is
-  ext4's hashed directory order, which sorts a block of names to give
-  the first.
-- The opens of those directories, the manifest, the program and its
-  loader (14 `openat`).
-- Each trap's `process_vm_readv` (12).
-
-The launcher makes 21 `mmap`s a spawn where `ld.so` natively makes 9,
-at about 14 thousand cycles each. Its page faults, 31 more than native,
-cost 169 thousand cycles more, the start's buffers being a scratch
-chunk's (16.6 item 10). The filter's install is not in a spawn's cost,
-since a process inside inherits its parent's filter.
-
-The exec has no interpreter to load and a cheaper vDSO setup. Its
-largest pieces land in different functions on the two sides, and from
-one boot of the VM to the next. Natively they land in
-`begin_new_exec`, about 150 thousand cycles against 40. Under the
-launcher they land in the new address space's allocation
-(`alloc_bprm`, most of it `mm_init` with its per-CPU counters) and the
-stack's setup (`setup_arg_pages`): 135 to 169 and 82 to 102 against
-next to none. An earlier boot had the native side's in
-`setup_arg_pages`. The profile gives the two execs' totals, not the
-reason their pieces lie as they do.
-
-The same VM does not show what the reference machine's rounds show for
-the top-level directories' reads (16.6 item 11). A launcher that read
-all ten at its start made 27 more syscalls a spawn there, and 6% more
-kernel instructions. Its kernel cycles and its time were the same
-within the spread of the runs, about 2%. On ext4 an empty directory's
-read costs little. What the reads of the others cost is the hashed
-order, which is paid as before.
+withholds from an unprivileged user. `scripts/profile-spawn` profiles
+it in a VM (16.9).
 
 ### 16.5 Speculative Store Bypass
 
@@ -7337,9 +7239,9 @@ figures of the launcher as a whole.
     those calls and tells every other in one variable (7.4.5), which a
     start reads in place of all of them.
 
-    A spawn of `true` inside makes 26 syscalls fewer than where each
+    A spawn of `true` inside makes 33 syscalls fewer than where each
     launcher gathers the world but for the directories it has no path
-    into, 182 against 208. It takes 8.6% fewer instructions, and 329 to
+    into, 228 against 261. It takes 8.6% fewer instructions, and 329 to
     333 µs against 368 to 382, in seven alternated rounds of 2 000 on
     one CPU. A start at the border reads every directory and makes 27
     syscalls more, some 20 µs. Checks: `world_gathered_once`, which
@@ -7422,24 +7324,12 @@ one-question check of the directories above the tree (16.6 item 7).
 That is one for each path spelt through the tree's real root, as gcc
 spells its own files.
 
-A profile of the spawn's kernel side with kernel symbols (16.4) finds
-the same. What an exclave adds to a spawn in the kernel is:
-
-- the start's own syscalls, two fifths of it;
-- the launcher's mapping of the program and its loader, and its page
-  faults, about a sixth each;
-- the exec, the filter and the signals of the start's traps, about a
-  fifteenth each.
-
 If overhead matters again, the next steps are these:
 
-- fewer of the start's syscalls, the items above included, and the
-  `readlinkat` of `/proc/self/exe`, whose lookup builds a new process's
-  entries in `/proc`;
-- fewer of the start's mappings, about 14 thousand cycles each;
-- the exec's allocation of its new address space, which the profile
-  charges the launcher's exec and not the native one, once the reason
-  is understood;
+- fewer of the start's syscalls (16.4): the loader's name walked
+  through the tree, and the `readlinkat` of `/proc/self/exe`, whose
+  lookup builds a new process's entries in `/proc`;
+- fewer of the start's mappings, 12 more in a spawn than natively;
 - then glibc's `realpath`, which costs *n* traps for a path *n* deep.
 
 ### 16.8 Measured results
@@ -7457,16 +7347,16 @@ arrangements let the two columns of a row see the same pace.
 |---|---|---|
 | `stat()`, three-component exclave path | 315 ns | 2.07 µs |
 | `stat()`, seven-component exclave path | 352 ns | 2.62 µs |
-| `stat()`, ten-component host path | 406 ns | 3.92 µs |
+| `stat()`, ten-component host path, December 2026 | 609 ns | 4.91 µs |
 | `stat()`, relative name, working directory nine deep on the host | 278 ns | 3.08 µs |
 | `realpath()` of that working directory | 1.69 µs | 23.3 µs |
 | `getppid()`, untrapped | 45 ns | 54 ns |
-| `posix_spawn` of `/usr/bin/true`, alternated runs pinned to one CPU (16.4) | 131 to 135 µs | 256 to 264 µs |
+| `posix_spawn` of `/usr/bin/true`, December 2026 (16.4) | 179 to 195 µs | 322 to 337 µs |
 | 100 000 `posix_spawn`s from one process, RSS | +200 to +236 kB | +232 to +280 kB |
 | thirty `gcc -O0 hello.c` | 0.74 s | 0.80 s |
 | a 61-file project, `-O1 -c` each then link | 0.61 s | 0.86 s |
 | `gcc -O2 -c sqlite3.c` | 14.09 s | 13.41 s, identical object |
-| syscalls for one `gcc -O0 hello.c`, all processes (`strace -f -c`) | 2 651 | 13 130 |
+| syscalls for one `gcc -O0 hello.c`, all processes (`strace -f -c`) | 2 654 | 12 853 |
 
 Thirty small compiles, each a compile and a link, cost 8% more than
 natively, and 16% in the other run. The 61-file project, a compile to
@@ -7475,10 +7365,13 @@ for each run of the compiler. The compute-bound compile runs within
 noise of native and produces an identical object, also on the kernels
 that would force the speculation mitigation (16.5).
 
-A `posix_spawn` costs twice native. That figure is from seven rounds of
-2 000 spawns pinned to one CPU, alternating native, the launcher and
-one that places nothing (16.4). The row is not `test/bench.py`'s, and
-the syscall counts come from the command the row names, run by hand.
+The two rows of December 2026 were taken with the machine in use, at
+about two thirds of the other rows' pace, so each compares with its own
+native column alone. Both are from alternated runs pinned to one CPU, and
+not `test/bench.py`'s. In the same runs the host `stat` took
+5.76 µs before the one-step check took in the last component (16.6
+item 4). A `posix_spawn` costs 1.8 times native (16.4).
+
 The syscall count moves with the depth of the compiler's temporary
 directory, not with the working directory's, since its temporary files
 are walked on the host.

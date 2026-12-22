@@ -98,8 +98,8 @@ documents, gate, one commit per item. Status is in brackets.
    (10.1, 13 items 48, 56 and 57).
 7. **Investigations, after the items above** [done].
    - The spawn's kernel side is profiled with kernel symbols in a matrix
-     VM (`scripts/profile-spawn`, DESIGN 16.4 and 16.7). The profile
-     names the candidate cuts and decides none.
+     VM (`scripts/profile-spawn`, DESIGN 16.9). DESIGN 16.7 names the
+     candidate cuts and decides none.
    - The defect hunt covered memory placement, descriptors and
      processes. It found the launcher's image charged against a small
      data limit, which is now mapped as it fills, and stated what
