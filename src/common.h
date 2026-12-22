@@ -158,6 +158,7 @@ char *scpy(char *d, const char *s, size_t n);
 char *scat(char *d, const char *s, size_t n);
 const char *base_name(const char *p);
 void ltoa_(long v, char *b); /* decimal, buffer >= 24 */
+void ultoa_(unsigned long u, char *b);
 /* the TracerPid field of a /proc/<pid>/status head of n bytes, 0 for none (7.6) */
 long status_tracer(const char *buf, long n);
 int starts_dir(const char *s, const char *pfx); /* s == pfx or s starts with pfx + "/", and "/" matches all */

@@ -379,9 +379,9 @@ char *world_tell(struct scratch *S)
     _Static_assert(sizeof S->extra >= WORLD_MAX, "the scratch holds the longest");
     size_t at = 0;
     scpy(out, VAR_WORLD "=", WORLD_MAX);
-    ltoa_((long)C.root_dev, out + xstrlen(out));
+    ultoa_(C.root_dev, out + xstrlen(out));
     scat(out, ".", WORLD_MAX);
-    ltoa_((long)C.root_ino, out + xstrlen(out));
+    ultoa_(C.root_ino, out + xstrlen(out));
     at = xstrlen(out);
     if (w->cwd) tell(out, &at, W_CWD, w->cwd);
     const size_t alone = at;

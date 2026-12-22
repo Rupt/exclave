@@ -194,7 +194,7 @@ static void fill_stat(struct kstat *st, const struct node *n)
 {
     memset(st, 0, sizeof *st);
     st->st_dev = under(n->path, tree) ? 0x801 : 0x802;
-    st->st_ino = n->wrapper ? 1 : (unsigned long)(n - nodes) + 2;
+    st->st_ino = n->wrapper ? 1 : 1UL << 63 | ((unsigned long)(n - nodes) + 2); /* some filesystems use every bit */
     st->st_mode = n->kind == DIR ? S_IFDIR | 0755 : n->kind == LINK ? S_IFLNK | 0777 : S_IFREG | 0755;
     st->st_size = n->wrapper ? 77777 : 1;
 }

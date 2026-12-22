@@ -40,19 +40,19 @@ const char *base_name(const char *p)
     return b ? b + 1 : p;
 }
 
-void ltoa_(long v, char *b)
+void ultoa_(unsigned long u, char *b)
 {
     char t[24];
     int i = 0;
-    unsigned long u = v < 0 ? (unsigned long)(-v) : (unsigned long)v;
-    if (u == 0) t[i++] = '0';
-    while (u) {
-        t[i++] = (char)('0' + u % 10);
-        u /= 10;
-    }
-    if (v < 0) *b++ = '-';
+    do t[i++] = (char)('0' + u % 10);
+    while (u /= 10);
     while (i) *b++ = t[--i];
     *b = 0;
+}
+void ltoa_(long v, char *b)
+{
+    if (v < 0) *b++ = '-';
+    ultoa_(v < 0 ? -(unsigned long)v : (unsigned long)v, b);
 }
 int starts_dir(const char *s, const char *pfx)
 {

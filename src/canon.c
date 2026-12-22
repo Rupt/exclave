@@ -298,8 +298,7 @@ static long open_plain(struct scratch *S, const char *p, size_t n, int flags)
 {
     unsigned long how[3] = {(unsigned long)(O_PATH | O_CLOEXEC | flags), 0, RESOLVE_NO_SYMLINKS};
     long fd = SC4(NR_openat2, AT_FDCWD, p, how, sizeof how);
-    /* a kernel before 5.6 */
-    if (fd == -ENOSYS || fd == -E2BIG || fd == -EINVAL) no_openat2 = 1;
+    if (fd == -ENOSYS) no_openat2 = 1; /* a kernel before 5.6 */
     if (fd < 0) return fd;
     long k = fd_real_path((int)fd, S->tmp);
     if (k == (long)n && xmemcmp(S->tmp, p, n) == 0) return fd;
