@@ -2474,16 +2474,17 @@ handler.
 launcher's handler first checks the signal as the kernel does, so that
 an install answered `EINVAL` takes nothing. It then finds or takes a
 *slot* for the program's handler and its `sa_mask`, as the kernel
-stores it, without `SIGKILL` and `SIGSTOP`. In the handler's place it
+stores it, without `SIGKILL` and `SIGSTOP`, with its restorer and
+whether it has `SA_SIGINFO` and `SA_RESETHAND`. In the handler's place it
 installs that slot's *stub*, with the program's flags, restorer and
 mask, less `SIGSYS` (7.5.1), as given.
 
 The launcher's data holds 256 slots. Each is filled once and never
 rewritten:
 
-- an install whose handler, mask and restorer a slot already holds,
-  with the restorer the program's or the launcher's alike, reuses that
-  slot;
+- an install whose handler, mask, restorer and two flags a slot
+  already holds, with the restorer the program's or the launcher's
+  alike, reuses that slot;
 - any other install claims the next slot by a compare-and-swap on the
   count, bounded at 256, writes the mask, and publishes the handler
   last, with release order;
@@ -2553,17 +2554,64 @@ counter from the frame:
   instruction and its code in the page: the trampoline acts as
   outside, and the counter is the trampoline's (13 item 58).
 - *Anywhere else in the launcher's text or the page*: the signal
-  landed during a trapped call, and the trampoline presents the trap
-  site.
+  landed during a trapped call. The trampoline puts it back in the
+  thread's queue until the trap ends, or presents the trap site.
 
-**The trap's record.** Every trap has a record of four words on the
+**A signal that waits.** Natively, a signal that arrives during a call
+that does not wait is delivered after it. Here the handler would run in
+the middle of the launcher's work on the call, and one that leaves by
+`siglongjmp` would leave the launcher's descriptors open: a timeout
+that rains on `stat`s of deep host paths would use up the process's
+descriptors. The trampoline therefore puts such a signal back. It
+blocks the signal, sends it again to the thread itself, with the
+`siginfo` the kernel wrote (`rt_tgsigqueueinfo`), or without one for a
+handler that has no `SA_SIGINFO` (`tgkill`), adds it to the mask in the
+kernel's frame for the delivery, and returns. The launcher goes on with
+the signal blocked. The return through the trap's frame, whose mask is
+the program's, delivers it, at the program's next instruction, with the
+call's answer in place.
+
+The launcher makes no syscall for this in a trap where no signal lands.
+A `sa_mask` on the launcher's own `SIGSYS` action would block the
+signals without the trampoline, but a signal sent to the process would
+then go to another thread that has it open, where natively the kernel
+gives it to this one.
+
+These do not wait:
+
+- a signal the program has no handler for, which never reaches the
+  trampoline. A Ctrl-C ends a program stuck in a dead network mount as
+  its default action does;
+- a signal that lands in a call whose wait or mask is its own business:
+  `rt_sigaction`, `rt_sigprocmask`, `rt_sigsuspend`, the waits that
+  carry a mask, `ptrace`, `prctl`, `seccomp` and `ioctl`;
+- `SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE` and `SIGTRAP`, which a fault
+  raises again at once;
+- one whose handler was installed with `SA_RESETHAND`, since the kernel
+  has already reset the action a second delivery would meet;
+- a real-time signal behind which another of its number is queued, since
+  it would then come second;
+- one the kernel has no room to queue.
+
+Before a call that can wait, which is an `open`, a `truncate`, a
+`connect` or an `execve`, the launcher lets in the signals it put back,
+by one `rt_sigprocmask` where there are any, and puts back no more in
+that trap. Their handlers run there, the call about to be made, and one
+that lands in the wait itself interrupts it as natively.
+
+The record's fifth word says whether signals wait in this trap and
+which do. A handler that runs meanwhile, for one of the signals above,
+finds the program's mask in its frame without them.
+
+**The trap's record.** Every trap has a record of five words on the
 launcher's stack, which the handler's entry stub makes before anything
 else:
 
 - a magic word;
 - the address of the trap's frame;
 - the call's answer, a sentinel until there is one;
-- a flag that a program's handler redirected the program.
+- a flag that a program's handler redirected the program;
+- the signals that wait for the trap's end.
 
 A register holds the record's address throughout the launcher's code:
 `r15` on x86-64 and `x27` on aarch64, reserved by `-ffixed-`. No C
@@ -2819,11 +2867,13 @@ the thread is gone.
 
 What the launcher held at that point stays held:
 
-- The descriptor of a directory through which a long path is
-  re-issued (`connect`, `bind`) leaks, one per such leave. No check
-  can prove that a number is still the launcher's once a program may
-  have closed and reopened it.
-- The cache's lock, taken during an insert, stays taken, so the
+- The descriptor of a directory through which a long path's `connect`
+  is re-issued leaks, one per such leave, and so does the one a walk
+  has open where the signal was one that does not wait. No check can
+  prove that a number is still the launcher's once a program may have
+  closed and reopened it.
+- The cache's lock, where such a signal lands in an insert, stays
+  taken, so the
   process makes no insert again, though a `fork` child starts with it
   free (7.4.4). A release could not tell a lock left so from one that
   a live insert holds.
@@ -2892,7 +2942,7 @@ only where a caller passes a context it copied or edited. On aarch64
 instructions, and no stack but, on aarch64, one 16-byte slot for a
 register the trampoline saves. Inside one, it costs the presented
 frame and the block above it, the copies and the comparison. Every
-trap costs the record's four words, the re-issue slot's check, the
+trap costs the record's five words, the re-issue slot's check, the
 entry stub's write, and the filter's second stage for the
 `rt_sigreturn` of the trap's own return, which the action cache no
 longer proves allowed (16.2).
@@ -5907,15 +5957,15 @@ found. By what they concern:
     and destructors run, as natively (`test/progs/clones.c`).
 
     What is not the kernel's:
-    - A signal that lands while the launcher walks the call's path,
-      before the re-issue, finds the call about to be made. The counter
+    - A signal that lands while the launcher walks the path of a call
+      that can wait, or that does not wait for the trap's end for
+      another of the reasons in 7.5.7, finds the call about to be made.
+      The counter
       is at the program's syscall instruction, and the result register
       holds the number (x86-64) or the first argument (aarch64). That
       is the kernel's frame for a signal that arrives just before a
-      syscall instruction. Natively, a signal that arrives while a call
-      that does not wait is under way is delivered after it, with its
-      answer. Here the handler runs first, and the call is made when it
-      returns. On x86-64, `rcx` and `r11` in that frame hold what the
+      syscall instruction. The handler runs first, and the call is made
+      when it returns. On x86-64, `rcx` and `r11` in that frame hold what the
       syscall instruction left in them at the trap, not what they held
       before it, which nothing recovers.
     - A signal that lands after the re-issue, while the launcher
@@ -5955,9 +6005,14 @@ found. By what they concern:
       over it without executing it, and `next` runs on to the next
       stop.
     - What the launcher held when a handler leaves by `siglongjmp` or
-      an unwind stays held. The descriptor of a long path's `connect`
-      or `bind` leaks. The cache's lock, if an insert held it, stays
-      taken, so the process caches nothing more (7.5.7).
+      an unwind stays held, where the signal did not wait for the
+      trap's end (7.5.7). The descriptor of a long path's `connect`
+      leaks. A handler for `SIGSEGV`, or one with `SA_RESETHAND`, can
+      leave a walk's descriptor open, or the cache's lock taken, after
+      which the process caches nothing more.
+    - Two real-time signals of one number sent to the thread itself
+      arrive in the other order where the second is sent while the
+      trampoline puts the first back.
     - On aarch64, a delivery's `esr_context`, a fault's syndrome, is
       presented only where the trap's frame carries one too, since the
       trampoline writes it into the trap's frame's record. ASan reads it
@@ -6365,7 +6420,8 @@ every file at its base, originals included.
 | Editing the kernel's frame for the delivery in place | Needs the launcher's registers kept elsewhere while the handler runs, on every trap's stack. A frame of the trampoline's own, of the kernel's layout, leaves the kernel's frame holding the launcher's state (7.5.7). |
 | Running a handler that did not ask for the alternate stack on the trap site's stack | As natively, but the launcher's frames stay live on the alternate stack meanwhile. A signal for an `SA_ONSTACK` handler, as Go installs every one, would be delivered at its top, over them. Narrowing the alternate stack instead has faults of its own, listed below the table (13 item 51). |
 | One table of actions, an entry per signal | A `vfork` child's install would rewrite its parent's entry in the memory they share. Two threads installing at once could leave the kernel's action and the entry disagreeing. A slot per distinct handler and mask, never rewritten and named by the kernel's action through its stub, keeps each delivery's handler the one the kernel delivered for (7.5.7). |
-| Deferring a signal that lands in the walk to the trap's end, blocked and queued again | The handler would see the call made, as natively for a call that does not wait. But the signal would stay blocked through a call that waits: a Ctrl-C in a FIFO open's walk would not interrupt the open. `SA_RESETHAND` has also already reset the action the queued signal would meet. The call is presented about to be made (13 item 58). |
+| Keeping every signal that lands in a trap until its end | The signal would stay blocked through a call that waits: a Ctrl-C would not interrupt the open of a FIFO. `SA_RESETHAND` has also already reset the action the queued signal would meet. A signal waits only through the launcher's own work, and is let in before a call that can wait (7.5.7). |
+| Blocking the program's handled signals by the `sa_mask` of the launcher's `SIGSYS` action | The kernel would do the blocking for nothing. But it gives a signal sent to the process to a thread that has it open, so a program's handler would run on a thread it does not natively run on, and a `siglongjmp` out of it would land on another thread's stack (7.5.7). |
 | Copying the trap's floating-point state by a layout of the launcher's own | Ties the launcher to the save area's layout, as honouring `clone3` would. On x86-64 the presented frame's pointer names the trap's frame's save area. On aarch64 the trap's records are copied as they lie, by the length their own headers give, and copied back (7.5.7). |
 | Reclaiming scratch by comparing stack pointers across threads | Meaningless across alternate stacks and coroutines. Liveness sweeps reclaim scratch instead (7.5.4). |
 | Synthesising host entries into `getdents64` | Invents results. A listing would name what no directory holds, merged in an order no choice gets right for every program. Empty placeholders in the tree give `ls /` the same answer for free (8.3). |
@@ -6881,7 +6937,7 @@ second stage for its `rt_sigreturn`, 15 to 20 ns. A `tgkill` to itself
 with a handler costs 0.70 to 0.71 µs, against 0.68 to 0.70 before and
 0.67 natively.
 
-Every trap pays 50 ns for four things: the record's four words, the
+Every trap pays 50 ns for four things: the record's words, the
 re-issue slot's check, the entry stub's write, and the second stage of
 the filter for the `rt_sigreturn` of its own return. The action cache
 no longer proves that `rt_sigreturn` allowed (7.4.2). A warm
@@ -7566,6 +7622,10 @@ each opening with its name in bold:
      - a handler that redirects a blocked call, and one that redirects
        at a listing's call, which is then not made (7.5.7, 13 item 58);
      - a second signal landing as a handler returns;
+     - signals raining on `stat`s of a deep host path, whose handlers
+       `siglongjmp` out, look for the lowest free descriptor, read their
+       `siginfo` or are installed for one delivery, and the order of
+       real-time signals (7.5.7);
      - a handler that changes its mask in the frame, one that
        `siglongjmp`s out, and one that unwinds;
      - installs from a `vfork` child and from two threads at once, an

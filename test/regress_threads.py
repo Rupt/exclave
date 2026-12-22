@@ -62,6 +62,21 @@ def signals_during_traps(ctx: Ctx) -> None:
 
 
 @test
+def signals_wait_for_the_call(ctx: Ctx) -> None:
+    """7.5.7: a signal the program handles waits while the launcher works on a call.
+
+    A timer of 500 ns to 10 us rains on stats of a deep host path, which the launcher answers from
+    a descriptor it opens and closes.
+    - A handler that siglongjmps out leaves no descriptor behind.
+    - The lowest free descriptor a handler finds is the program's.
+    - The signal keeps its siginfo, one with SA_RESETHAND runs its handler once, and real-time
+      signals keep their order.
+    """
+    wrong = exerciser_wrong(ctx, "sighold")
+    expect(not wrong, "\n".join(wrong))
+
+
+@test
 def alternate_stacks(ctx: Ctx) -> str:
     """7.5.3, 13 items 30 and 51: the alternate signal stack under the launcher.
 

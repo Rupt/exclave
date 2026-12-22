@@ -5,9 +5,12 @@
  * A delivery whose interrupted counter lies outside the launcher jumps straight to the program's handler, the kernel's
  * frame untouched.
  *
- * A delivery that lands during a trapped call gets a frame of the trampoline's own, of the kernel's layout, describing
- * the trap site with the call as it stands. The handler is called from the page's handler-call slot, so that its
- * return address is the restorer's own instructions and unwinders walk into the program's frames. Its return comes
+ * A delivery that lands while the launcher works on a call that does not wait is put back in the thread's queue,
+ * blocked until the trap returns, so the program's handler runs after the call, as natively.
+ *
+ * Any other delivery that lands during a trapped call gets a frame of the trampoline's own, of the kernel's layout,
+ * describing the trap site with the call as it stands. The handler is called from the page's handler-call slot, so that
+ * its return address is the restorer's own instructions and unwinders walk into the program's frames. Its return comes
  * back through the filter's refusal of that rt_sigreturn, and what the handler left decides what the program does.
  *
  * The code that runs during a delivery lies in the section exclave_tramp and calls nothing outside it. A signal that
@@ -20,23 +23,23 @@
 struct tramp_slot exclave_slots[TRAMP_SLOTS];
 static unsigned nslots;
 
-/* The stub for the program's handler h with its mask, its installed restorer and forced. A slot that holds the same
+/* The stub for the program's handler h with its mask, its installed restorer and how. A slot that holds the same
  * four is reused. Otherwise another is claimed by a compare-and-swap bounded at TRAMP_SLOTS. Its fields are written
  * first and the handler published last, with release order, so that a reader acquiring a handler finds the rest. With
  * no slot left, answers h itself. */
-unsigned long tramp_stub_for(unsigned long h, unsigned long mask, unsigned long restorer, unsigned long forced)
+unsigned long tramp_stub_for(unsigned long h, unsigned long mask, unsigned long restorer, unsigned long how)
 {
     unsigned n = __atomic_load_n(&nslots, __ATOMIC_ACQUIRE);
     for (unsigned i = 0; i < n; i++)
         if ((unsigned long)__atomic_load_n(&exclave_slots[i].h, __ATOMIC_ACQUIRE) == h &&
-            exclave_slots[i].mask == mask && exclave_slots[i].restorer == restorer && exclave_slots[i].forced == forced)
+            exclave_slots[i].mask == mask && exclave_slots[i].restorer == restorer && exclave_slots[i].how == how)
             return (unsigned long)exclave_stubs + i * TRAMP_STUB;
     do
         if (n >= TRAMP_SLOTS) return h;
     while (!__atomic_compare_exchange_n(&nslots, &n, n + 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));
     exclave_slots[n].mask = mask;
     exclave_slots[n].restorer = restorer;
-    exclave_slots[n].forced = forced;
+    exclave_slots[n].how = how;
     __atomic_store_n(&exclave_slots[n].h, (void *)h, __ATOMIC_RELEASE);
     return (unsigned long)exclave_stubs + n * TRAMP_STUB;
 }
@@ -142,32 +145,102 @@ INL __attribute__((noreturn)) void broken(void)
     for (;;) __sc6(NR_exit_group, 127, 0, 0, 0, 0, 0);
 }
 
+/* a counter in the launcher but not in the trampoline or its handler-call slot, as the assembly's tests tell it */
+extern char __start_exclave_tramp[] __attribute__((visibility("hidden")));
+extern char __stop_exclave_tramp[] __attribute__((visibility("hidden")));
+extern char __ehdr_start[] __attribute__((visibility("hidden"))), _etext[] __attribute__((visibility("hidden")));
+INL int in_launcher(unsigned long pc)
+{
+    if (pc >= (unsigned long)__start_exclave_tramp && pc < (unsigned long)__stop_exclave_tramp) return 0;
+    if (pc >= (unsigned long)__ehdr_start && pc < (unsigned long)_etext) return 1;
+    return pc - SC_PAGE < 4096 && pc - SC_HCALL >= 32;
+}
+INL int at_stub(unsigned long pc)
+{
+    unsigned long d = pc - (unsigned long)exclave_stubs;
+    return d < TRAMP_SLOTS * TRAMP_STUB && d % TRAMP_STUB == 0;
+}
+/* the counter lies in the entry stub, or on the way out, where the record is not to be read */
+INL int in_entry(unsigned long pc)
+{ return pc >= (unsigned long)exclave_sigsys_entry && pc < (unsigned long)exclave_sigsys_set; }
+INL int on_way_out(unsigned long pc, const unsigned long *g)
+{
+    /* The page's return about to return into the restorer: the way out of a trap that a handler landing in the entry
+     * stub ended, with the reserved register still the program's. A call of the launcher's own returns into its
+     * text. */
+#if defined(__x86_64__)
+    int ended = pc == SC_PAGE + INSN && *(const unsigned long *)g[REG_SP] == SC_RESTORER;
+#else
+    int ended = pc == SC_PAGE + INSN && g[30] == SC_RESTORER;
+#endif
+    return pc == (unsigned long)exclave_sigsys_ret || ended || pc - SC_RESTORER < 16;
+}
+
+/* Whether a signal may wait for the trap's end. One that a fault raises may not, since the instruction would only fault
+ * again, and nor may one whose action the kernel has reset, since a second delivery would find the default. */
+#define FAULTS                                                                                                         \
+    (1UL << (SIGILL - 1) | 1UL << (SIGTRAP - 1) | 1UL << (SIGBUS - 1) | 1UL << (SIGFPE - 1) | 1UL << (SIGSEGV - 1) |   \
+     SIGSYS_BIT)
+INL int may_wait(unsigned long sig, unsigned long slot)
+{ return !(1UL << (sig - 1) & FAULTS) && !(exclave_slots[slot].how & SLOT_ONCE); }
+
+/* Puts this delivery back in the thread's queue, blocked until the trap returns, where the launcher is at work on a
+ * call that does not wait (7.5.7). 1 where it did: the launcher goes on, and the return through the trap's frame, whose
+ * mask is the program's, delivers the signal again.
+ * - A delivery onto stubs not yet entered is judged by where the first of them landed. Each of theirs must be one
+ *   that waits too, since its handler would otherwise run with this one blocked.
+ * - The signal is blocked first, since an action with SA_NODEFER leaves it open here.
+ * - A handler without SA_SIGINFO sees no siginfo, so its signal is sent plainly.
+ * - The queue may be full, and then the handler runs now. */
+TRAMP static int put_back(struct tramp_block *b)
+{
+    char *f2 = UC_OF(b->kframe);
+    const unsigned long *g = regs(f2);
+    unsigned long pc = b->f2pc;
+    if (!may_wait(b->sig, b->slot)) return 0;
+    while (at_stub(pc)) {
+        if (!may_wait(g[REG_ARG0], (pc - (unsigned long)exclave_stubs) / TRAMP_STUB)) return 0;
+        g = regs(UC_OF((char *)g[REG_SP]));
+        pc = g[REG_PC];
+    }
+    if (!in_launcher(pc) || in_entry(pc) || on_way_out(pc, g)) return 0;
+    struct trap *rec = (struct trap *)b->saved;
+    if (!rec || rec->magic != TRAP_MAGIC) broken();
+    if (!rec->held) return 0;
+    unsigned long bit = 1UL << (b->sig - 1), was;
+    __sc6(NR_rt_sigprocmask, SIG_BLOCK, (long)&bit, (long)&was, KSIGSET_SIZE, 0, 0);
+    /* another real-time signal of the number is queued: this one, put back, would come after it */
+    unsigned long queued = 0;
+    if (b->sig >= SIGRTMIN) __sc6(NR_rt_sigpending, (long)&queued, KSIGSET_SIZE, 0, 0, 0, 0);
+    long pid = __sc6(NR_getpid, 0, 0, 0, 0, 0, 0), tid = __sc6(NR_gettid, 0, 0, 0, 0, 0, 0);
+    int info = (exclave_slots[b->slot].how & SLOT_INFO) != 0;
+    if (queued & bit || __sc6(info ? NR_rt_tgsigqueueinfo : NR_tgkill, pid, tid, (long)b->sig,
+                              info ? (long)INFO_OF(f2) : 0, 0, 0) < 0) {
+        __sc6(NR_rt_sigprocmask, SIG_SETMASK, (long)&was, 0, KSIGSET_SIZE, 0, 0);
+        return 0;
+    }
+    rec->held |= bit;
+    *(unsigned long *)(f2 + UC_SIGMASK_OFF) |= bit;
+    return 1;
+}
+
 /* Where the delivery landed, what the program resumes from, and how its call stands (7.5.7): the redirect flag, then
  * the re-issue slot's counter, then the record's answer. Called twice per delivery on the same inputs. */
 TRAMP static int resolve(struct tramp_block *b, long *answer)
 {
     char *f2 = UC_OF(b->kframe);
     unsigned long *g2 = regs(f2), pc = b->f2pc;
-    unsigned long d = pc - (unsigned long)exclave_stubs;
-    if (d < TRAMP_SLOTS * TRAMP_STUB && d % TRAMP_STUB == 0) {
+    if (at_stub(pc)) {
         b->kind = KIND_STUB;
         b->resume = f2;
         return AS_IS;
     }
-    if (pc >= (unsigned long)exclave_sigsys_entry && pc < (unsigned long)exclave_sigsys_set) {
+    if (in_entry(pc)) {
         b->kind = KIND_ENTRY;
         b->resume = (char *)g2[REG_ARG2];
         return seccomp_frame(b->resume) ? NOT_MADE : AS_IS;
     }
-    /* The page's return about to return into the restorer: the way out of a trap that a handler landing in the entry
-     * stub ended, with the reserved register still the program's. A call of the launcher's own returns into its
-     * text. */
-#if defined(__x86_64__)
-    int ended = pc == SC_PAGE + INSN && *(const unsigned long *)g2[REG_SP] == SC_RESTORER;
-#else
-    int ended = pc == SC_PAGE + INSN && g2[30] == SC_RESTORER;
-#endif
-    if (pc == (unsigned long)exclave_sigsys_ret || ended || pc - SC_RESTORER < 16) {
+    if (on_way_out(pc, g2)) {
         b->kind = KIND_DONE;
 #if defined(__x86_64__)
         b->resume = (char *)g2[REG_SP] + (pc - SC_RESTORER < 16 ? 0 : 8);
@@ -224,18 +297,28 @@ TRAMP static unsigned long records(const char *res, long *esr)
 }
 #endif
 
-TRAMP static void exclave_tramp_present(struct tramp_block *b)
+/* the signals put back during the trap the delivery interrupted, blocked now and not by the program */
+INL unsigned long put_back_now(const struct tramp_block *b)
+{
+    if (b->kind != KIND_TRAP) return 0;
+    return ((struct trap *)b->saved)->held & ~SIGSYS_BIT & ~*(const unsigned long *)(b->resume + UC_SIGMASK_OFF);
+}
+
+/* 1 where the signal was put back and no handler is to run */
+TRAMP static long exclave_tramp_present(struct tramp_block *b)
 {
     char *f2 = UC_OF(b->kframe), *P = (char *)b - TRAMP_PRESENTED, *puc = UC_OF(P);
     unsigned long *g2 = regs(f2);
     b->f2pc = g2[REG_PC];
     b->saved = g2[REG_RECORD];
     b->handler = exclave_slots[b->slot].h;
+    if (put_back(b)) return 1;
     long answer = 0;
     int state = resolve(b, &answer);
     /* this delivery's own: its siginfo, its frame's fields, its mask */
     copy_words(INFO_OF(puc), INFO_OF(f2), 128);
     copy_words(puc, f2, UC_HEAD);
+    *(unsigned long *)(puc + UC_SIGMASK_OFF) &= ~put_back_now(b);
     unsigned long *pr = regs(puc);
     presented(b, state, answer, pr);
     copy_words(puc + UC_STACK, b->resume + UC_STACK, 24);
@@ -256,6 +339,7 @@ TRAMP static void exclave_tramp_present(struct tramp_block *b)
     b->fr[0] = regs(b->resume)[29];
     b->fr[1] = regs(b->resume)[30];
 #endif
+    return 0;
 }
 
 TRAMP static void exclave_tramp_after(struct tramp_block *b)
@@ -272,7 +356,7 @@ TRAMP static void exclave_tramp_after(struct tramp_block *b)
     /* The mask the handler left, SIGSYS never blocked (7.5.1). The rest of the launcher's handler runs with it, and the
      * program has it after the trap. */
     unsigned long mask = *(unsigned long *)(puc + UC_SIGMASK_OFF) & ~SIGSYS_BIT;
-    *(unsigned long *)(f2 + UC_SIGMASK_OFF) = mask;
+    *(unsigned long *)(f2 + UC_SIGMASK_OFF) = mask | put_back_now(b);
     *(unsigned long *)(b->resume + UC_SIGMASK_OFF) = mask;
     copy_words(b->resume + UC_STACK, puc + UC_STACK, 24);
 #if defined(__aarch64__)
@@ -392,6 +476,8 @@ __asm__(".section exclave_tramp,\"ax\",@progbits\n"
         "  sub $8, %rsp\n"
         "  call exclave_tramp_present\n"
         "  add $8, %rsp\n"
+        "  test %eax, %eax\n"
+        "  jnz 6f\n" /* put back: the launcher goes on */
         "  lea 8(%rsp), %rdx\n"     /* the presented ucontext */
         "  mov 1080(%rsp), %r11\n" /* handler */
         "  mov 128(%rdx), %rbx\n"
@@ -412,6 +498,7 @@ __asm__(".section exclave_tramp,\"ax\",@progbits\n"
         "  sub $8, %rsp\n"
         "  call exclave_tramp_after\n"
         "  add $8, %rsp\n"
+        "6:\n"
         "  mov 1056(%rsp), %rsp\n"
         "  ret\n" /* through the kernel's frame, into the program's restorer */
         ".balign 8\n"
@@ -519,6 +606,7 @@ __asm__(".section exclave_tramp,\"ax\",%progbits\n"
         "  bl exclave_tramp_present\n"
         "  mov x15, #4688\n"
         "  add x15, sp, x15\n"
+        "  cbnz x0, 6f\n" /* put back: the launcher goes on */
         "  add x2, sp, #128\n" /* the presented ucontext */
         "  ldr x18, [x2, #328]\n"
         "  ldp x19, x20, [x2, #336]\n"
@@ -540,6 +628,7 @@ __asm__(".section exclave_tramp,\"ax\",%progbits\n"
         "  bl exclave_tramp_after\n"
         "  mov x15, #4688\n"
         "  add x15, sp, x15\n"
+        "6:\n"
         "  ldr x30, [x15, #48]\n"
         "  ldr x17, [x15, #16]\n"
         "  mov sp, x17\n"

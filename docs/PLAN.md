@@ -244,11 +244,12 @@ commit each. Status is in brackets.
     an attempt that failed would show a program's signal handler an
     error the program's call never had, and a FIFO's open would block
     outside the re-issue slot (DESIGN 7.4.4, 7.5.7, 16.6 item 4).
-30. **Signals held during a walk** [open]: a signal the program handles
-    waits until the launcher's work on a path is done. One it does not
-    handle acts at once, so that Ctrl-C still ends a program stuck on a
-    dead network mount. It is dropped if the tests show no gain, or if
-    an ordinary trap slows by more than about 5%.
+30. **Signals held during a walk** [done]: a signal the program handles
+    waits until the launcher's work on a call is done (DESIGN 7.5.7).
+    One it does not handle acts at once, so that Ctrl-C still ends a
+    program stuck on a dead network mount. The gain is a defect gone: a
+    handler that jumped out of a deep host `stat` left a descriptor open
+    each time. No call is measurably slower.
 
 ## After the first release
 

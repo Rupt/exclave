@@ -246,6 +246,7 @@ struct target {
     int follow_end; /* the walk ended on a link the kernel is to follow (struct scratch) */
 };
 struct scratch {
+    struct trap *trap; /* the trap's record */
     /* canon's working buffers: the walk's remaining path (a directory and a relative path, or a link's text and the
      * rest, each under PATH_MAX), the directory so far, its real path and a link's text. real and v are what canon
      * leaves for the re-issue. rest, cur and tmp are dead once canon returns, so a caller may use them until it calls
@@ -450,6 +451,8 @@ struct trap {
     void *uc; /* the trap's frame */
     long answer; /* the call's answer, ANSWER_NONE until there is one */
     long redirected; /* a program's handler redirected the program */
+    /* SIGSYS's bit while a signal the program handles waits for the trap's end, and the bit of each that does */
+    unsigned long held;
 };
 /* spelt once and without a suffix: the entry stub's assembly takes the same token through ASM_STR (handler.c) */
 #define TRAP_MAGIC 0x7472617065786331
@@ -479,13 +482,16 @@ struct tramp_slot {
     void *h; /* the program's handler; 0 until published */
     unsigned long mask; /* its sa_mask as the kernel stores it, without SIGKILL and SIGSTOP */
     unsigned long restorer; /* the restorer installed with the stub, by which a delivery is told from a call */
-    unsigned long forced; /* the launcher set SA_RESTORER and the restorer, the program having given none */
+    unsigned long how; /* SLOT_FORCED, SLOT_ONCE, SLOT_INFO */
 };
+#define SLOT_FORCED 1UL /* the launcher set SA_RESTORER and the restorer, the program having given none */
+#define SLOT_ONCE 2UL /* installed with SA_RESETHAND: the kernel has reset the action by the time the handler runs */
+#define SLOT_INFO 4UL /* installed with SA_SIGINFO, without which the kernel leaves the frame's siginfo unwritten */
 extern struct tramp_slot exclave_slots[TRAMP_SLOTS];
 extern char exclave_stubs[];
 /* the stub for the program's handler h, its mask and the restorer installed with it: an address to install, or h itself
  * when no slot is left */
-unsigned long tramp_stub_for(unsigned long h, unsigned long mask, unsigned long restorer, unsigned long forced);
+unsigned long tramp_stub_for(unsigned long h, unsigned long mask, unsigned long restorer, unsigned long how);
 /* the slot a handler address names, or -1 when it is no stub's */
 long tramp_slot_of(unsigned long h);
 

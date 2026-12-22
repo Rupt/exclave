@@ -2126,6 +2126,21 @@ def host_once_wrong(out: str) -> list[str]:
     return lines_wrong(out, HOST_ONCE, {}, by_the_kernel=False)
 
 
+# sighold HOSTDIR (test/progs/sighold.c), measured under bwrap on 7.0. A signal that arrives during
+# a call that does not wait is delivered after it.
+SIGHOLD = (
+    "siglongjmp out of a stat: 0 descriptors left, 0 wrong answers",
+    "lowest descriptor in a handler: 0 of the launcher's, 0 wrong answers",
+    "SA_SIGINFO: 0 wrong, 0 wrong answers",
+    "SA_RESETHAND: 2000 of 2000 ran, 0 wrong answers",
+    "real-time signals: 0 out of order, 0 wrong answers",
+)
+
+
+def sighold_wrong(out: str) -> list[str]:
+    return same_lines_wrong(out, SIGHOLD)
+
+
 # seccomp_filter HOSTDIR (test/progs/seccomp_filter.c), measured under bwrap on 7.0. A program's
 # own filter as the kernel applies it, every install in a child of its own. An older kernel lacks
 # some of what the cases use, and those answer as it decides (SECCOMP_FILTER_SINCE).
@@ -2365,6 +2380,7 @@ EXERCISERS: dict[str, Exerciser] = {
     "fd_procs": Exerciser(("HOSTDIR",), _by_world(fd_procs_wrong)),
     "sigcalls": Exerciser((), _plain(sigcalls_wrong)),
     "sigrain": Exerciser(("HOSTDIR",), _plain(sigrain_wrong)),
+    "sighold": Exerciser(("HOSTDIR",), _plain(sighold_wrong)),
     "sigstack": Exerciser((), _by_world(sigstack_wrong)),
     "clones": Exerciser(("HOSTDIR",), _by_world(clones_wrong)),
     "sigframe": Exerciser(("HOSTDIR",), _by_world(sigframe_wrong)),

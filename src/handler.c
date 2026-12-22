@@ -329,6 +329,13 @@ static void place(const struct target *t, long *a, int di, int pi)
     if (di >= 0) a[di] = t->as_given ? t->dfd : AT_FDCWD;
     a[pi] = (long)(t->as_given ? t->given : t->real);
 }
+/* Lets the signals the trampoline put back be delivered, ahead of a call that can wait, and holds no more during this
+ * trap (7.5.7). One that waited runs its handler here, as if it had arrived just before the call. */
+static void let_signals_in(struct scratch *S)
+{
+    unsigned long held = __atomic_exchange_n(&S->trap->held, 0UL, __ATOMIC_SEQ_CST);
+    if (held & ~SIGSYS_BIT) sys_rt_sigprocmask(SIG_SETMASK, frame_mask(S->trap->uc), 0, KSIGSET_SIZE);
+}
 /* The program's call on S->t, a its arguments: the one place a call on one path is re-issued. A real path names what
  * the walk found, so the call is told not to follow a link there. It follows where the walk ended on a link the kernel
  * is to follow (canon, 8.4). a then holds the call as it was made. */
@@ -345,6 +352,8 @@ static long reissue(struct scratch *S, int nr, long *a)
     if (s.change == CHANGES ||
         (s.change == OPENS && t->kind != CK_SPECIAL && open_changes(nr == NR_openat ? a[2] : *(long *)a[2])))
         hosts_alone(t, nr);
+    /* an open waits for a FIFO's other end, and an open and a truncate for a lease to be broken */
+    if (s.change == OPENS || nr == NR_truncate) let_signals_in(S);
     return RE6(nr, a[0], a[1], a[2], a[3], a[4], a[5]);
 }
 /* the same for a call on two paths, S->old at arguments 0 and 1 and S->t at 2 and 3, which changes both directories */
@@ -639,8 +648,10 @@ static long vec_read(struct scratch *S, void *region, size_t region_size, char *
  * - An exec the kernel still refuses leaves the child traced, as the request made at its own time would have.
  * - A parent that died meanwhile would have detached its tracee, so no request is made for it. The child's new parent,
  *   a reaper, never asked. */
-static long exec_reissue(const char *path, char **argv, char **envp, int asked)
+static long exec_reissue(struct scratch *S, const char *path, char **argv, char **envp, int asked)
 {
+    /* a signal still waiting would find the new program, and the action it takes there */
+    let_signals_in(S);
     if (asked) SC5(NR_ptrace, PTRACE_TRACEME, 0, 0, 0, 0);
     return RE5(NR_execve, path, argv, envp, 0, 0);
 }
@@ -721,7 +732,7 @@ static long exec_env(struct scratch *S, const char *path, char **argv, char **en
     if (n > envc + EXEC_ENV_EXTRA) die_invariant("exec_env added more variables than EXEC_ENV_EXTRA", n - envc);
     env[n] = 0;
     log_line("exec", 0, v);
-    long r = exec_reissue(path, argv, env, asked);
+    long r = exec_reissue(S, path, argv, env, asked);
     vector_free(big, envc + EXEC_ENV_EXTRA + 1); /* only reached when execve failed */
     return r;
 }
@@ -1038,14 +1049,15 @@ static long do_sigaction(struct scratch *S, long *a)
              * where the kernel would use the vDSO's. */
             unsigned long forced = 0;
 #if defined(__aarch64__)
-            forced = !(k.flags & SA_RESTORER);
+            forced = k.flags & SA_RESTORER ? 0 : SLOT_FORCED;
             if (forced) {
                 k.flags |= SA_RESTORER;
                 k.restorer = SC_RESTORER;
             }
 #endif
-            unsigned long s =
-                tramp_stub_for(k.handler, k.mask & ~(1UL << (SIGKILL - 1) | 1UL << (SIGSTOP - 1)), k.restorer, forced);
+            unsigned long s = tramp_stub_for(
+                k.handler, k.mask & ~(1UL << (SIGKILL - 1) | 1UL << (SIGSTOP - 1)), k.restorer,
+                forced | (k.flags & SA_RESETHAND ? SLOT_ONCE : 0) | (k.flags & SA_SIGINFO ? SLOT_INFO : 0));
             if (s == k.handler && forced) { /* no slot left, so installed directly, as given */
                 k.flags &= ~(unsigned long)SA_RESTORER;
                 k.restorer = 0;
@@ -1061,7 +1073,7 @@ static long do_sigaction(struct scratch *S, long *a)
     if (i >= 0) {
         o.handler = (unsigned long)exclave_slots[i].h;
         o.mask = exclave_slots[i].mask;
-        if (exclave_slots[i].forced) {
+        if (exclave_slots[i].how & SLOT_FORCED) {
             o.flags &= ~(unsigned long)SA_RESTORER;
             o.restorer = 0;
         }
@@ -1191,6 +1203,12 @@ static long fd_exclave(struct scratch *S, int fd)
 }
 
 /* ---------- bind and connect (7.4.3, 13 item 31) ---------- */
+/* a bind or a connect, with the address the handler read */
+static long reissue_address(struct scratch *S, int nr, long fd, long addr, long len)
+{
+    if (nr == NR_connect) let_signals_in(S); /* a listener's queue may be full */
+    return RE5(nr, fd, addr, len, 0, 0);
+}
 /* A sockaddr_un's path is a path like any other, under the visibility rule. The kernel reads the family and the path
  * out of the structure. The handler does the same, and answers for an exclave path what the kernel answers on a
  * read-only bind mount (oracle 17 item 7).
@@ -1205,13 +1223,13 @@ static long do_sockaddr(struct scratch *S, int nr, long *a)
      * re-issued as written. */
     long len = (int)a[2];
     scpy(S->v, "-", PATH_MAX);
-    if (len < 2 || len > (long)(2 + SUN_PATH_MAX) || !a[1]) return RE5(nr, a[0], a[1], a[2], 0, 0);
+    if (len < 2 || len > (long)(2 + SUN_PATH_MAX) || !a[1]) return reissue_address(S, nr, a[0], a[1], a[2]);
     long r = copy_exact(S->pid, S->extra, (const void *)a[1], (size_t)len);
     if (r) return r;
     unsigned short fam;
     xmemcpy(&fam, S->extra, 2);
     /* re-issued from the handler's copy, as every address the handler reads is */
-    if (fam != AF_UNIX || len == 2 || S->extra[2] == 0) return RE5(nr, a[0], S->extra, len, 0, 0);
+    if (fam != AF_UNIX || len == 2 || S->extra[2] == 0) return reissue_address(S, nr, a[0], (long)S->extra, len);
     /* unix_mkname_bsd: the path ends at the length or at a NUL */
     size_t n = (size_t)len - 2;
     if (n > SUN_PATH_MAX) n = SUN_PATH_MAX;
@@ -1223,7 +1241,7 @@ static long do_sockaddr(struct scratch *S, int nr, long *a)
         if (nr == NR_bind) hosts_alone(&S->t, nr);
         /* a relative walk that stayed in the host's domain is the kernel's own, as given. It then works from a working
          * directory of any depth, and getsockname answers the program's own name. */
-        if (!S->touched_exclave) return RE5(nr, a[0], S->extra, len, 0, 0);
+        if (!S->touched_exclave) return reissue_address(S, nr, a[0], (long)S->extra, len);
         /* otherwise the kernel gets the resolved real path, as for every other syscall. An exclave symlink or a
          * rewritten magic link may have led here (oracle 17 item 7). */
         size_t rl = xstrlen(S->real), gl = xstrlen(S->given);
@@ -1233,7 +1251,7 @@ static long do_sockaddr(struct scratch *S, int nr, long *a)
             xmemcpy(S->extra + 2, S->real, rl);
             if (slash) S->extra[2 + rl] = '/';
             S->extra[2 + rl + slash] = 0;
-            return RE5(nr, a[0], S->extra, 2 + rl + slash + 1, 0, 0);
+            return reissue_address(S, nr, a[0], (long)S->extra, (long)(2 + rl + slash + 1));
         }
         /* sun_path holds SUN_PATH_MAX bytes with the terminator, and a real path can be longer than the program's
          * own. The name is then re-issued through a descriptor of its directory, /proc/self/fd/N/NAME, which the
@@ -1262,7 +1280,7 @@ static long do_sockaddr(struct scratch *S, int nr, long *a)
         pl += 1 + nl;
         if (slash || *e) p[pl++] = '/';
         p[pl] = 0;
-        r = RE5(nr, a[0], S->extra, 2 + pl + 1, 0, 0);
+        r = reissue_address(S, nr, a[0], (long)S->extra, (long)(2 + pl + 1));
         sys_close((int)fd);
         return r;
     }
@@ -2146,6 +2164,7 @@ __asm__(".text\n"
         "  movabs $0x8000000000000000, %rax\n"
         "  mov %rax, 16(%rsp)\n"
         "  movq $0, 24(%rsp)\n"
+        "  movq $0, 32(%rsp)\n"
         "  mov %rsp, %r15\n"
         "exclave_sigsys_set:\n"
         "  mov %rsp, %rcx\n"
@@ -2171,7 +2190,7 @@ __asm__(".text\n"
         ".type exclave_sigsys_entry, %function\n"
         "exclave_sigsys_entry:\n"
         "  sub sp, sp, #48\n"
-        "  str x30, [sp, #32]\n"
+        "  str x30, [sp, #40]\n"
         "  movz x9, #(exclave_trap_magic & 0xffff)\n"
         "  movk x9, #((exclave_trap_magic >> 16) & 0xffff), lsl #16\n"
         "  movk x9, #((exclave_trap_magic >> 32) & 0xffff), lsl #32\n"
@@ -2180,7 +2199,7 @@ __asm__(".text\n"
         "  str x2, [sp, #8]\n"
         "  movz x9, #0x8000, lsl #48\n"
         "  str x9, [sp, #16]\n"
-        "  str xzr, [sp, #24]\n"
+        "  stp xzr, xzr, [sp, #24]\n"
         "  mov x27, sp\n"
         "exclave_sigsys_set:\n"
         "  mov x3, sp\n"
@@ -2192,7 +2211,7 @@ __asm__(".text\n"
         "  ldr x10, [x27, #8]\n"
         "  str x9, [x10, #184]\n" /* regs[0] */
         "exclave_sigsys_done:\n"
-        "  ldr x30, [sp, #32]\n"
+        "  ldr x30, [sp, #40]\n"
         "  add sp, sp, #48\n"
         "exclave_sigsys_ret:\n"
         "  ret\n"
@@ -2201,7 +2220,28 @@ _Static_assert(UC_GREGS_OFF + 8 * REG_RESULT == 184, "the stub's offset of the r
 #endif
 /* what the stubs write of the record before the handler runs, and the room they take for it */
 _Static_assert((unsigned long)ANSWER_NONE == 0x8000000000000000UL, "the stubs' ANSWER_NONE");
-_Static_assert(sizeof(struct trap) == 32, "the stubs' record: four words on the stack");
+_Static_assert(sizeof(struct trap) == 40, "the stubs' record: five words on the stack");
+
+/* The calls whose own wait or mask is their business, and the installs of a tracer or a filter. A signal that lands
+ * during one runs its handler at once, where one that lands during any other waits (7.5.7). */
+static int waits_or_masks(int nr)
+{
+    switch (nr) {
+    case NR_rt_sigaction:
+    case NR_rt_sigprocmask:
+    case NR_rt_sigsuspend:
+    case NR_ppoll:
+    case NR_pselect6:
+    case NR_epoll_pwait:
+    case NR_epoll_pwait2:
+    case NR_io_pgetevents:
+    case NR_ptrace:
+    case NR_seccomp:
+    case NR_prctl:
+    case NR_ioctl: return 1;
+    default: return 0;
+    }
+}
 
 void exclave_on_sigsys(int sig, void *info, void *uc, struct trap *rec)
 {
@@ -2233,6 +2273,8 @@ void exclave_on_sigsys(int sig, void *info, void *uc, struct trap *rec)
         S->hold = 0;
         S->held = -1;
         S->v[0] = 0;
+        S->trap = rec;
+        if (!waits_or_masks(nr)) rec->held = SIGSYS_BIT;
     }
     long r = judge(nr, a);
     if (r == -MARK_NONE) r = S ? dispatch(S, nr, a, uc) : -ENOMEM;
