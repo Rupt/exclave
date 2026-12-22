@@ -223,7 +223,7 @@ commit each. Status is in brackets.
 25. **One re-issue point** [done]: every path call leaves through one
     function, which ends the process where a call that changes a file
     would carry a tree path.
-26. **One lookup for a miss** [open]: a tree path the walk found
+26. **One lookup for a miss** [done]: a tree path the walk found
     missing is answered without the kernel asked again.
 27. **The read-only answers as a function** [open] of the call and the
     target, its cases enumerated in the unit step.

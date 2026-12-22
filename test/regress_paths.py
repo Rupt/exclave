@@ -168,6 +168,41 @@ def coreutils_ro(ctx: Ctx) -> None:
 
 
 @test
+def missing_looked_up_once(ctx: Ctx) -> None:
+    """16.6 item 13: a missing name of the exclave's is looked up once in a process.
+
+    cat opens the same missing name twice under strace. Both opens are ENOENT, and the kernel is
+    asked for the name's real path once, by the walk.
+    """
+    if shutil.which("strace") is None:
+        skip("no strace")
+    name = "/usr/share/exclave-test-none"
+    trace = os.path.join(ctx.work, f"missing-{os.getpid()}.trace")
+    rc, out, err = run(
+        [
+            "strace",
+            "-f",
+            "-s",
+            "4096",
+            "-e",
+            "trace=%file",
+            "-o",
+            trace,
+            wrapper(ctx, "cat"),
+            name,
+            name,
+        ],
+        cwd=ctx.work,
+        env=ctx.env,
+    )
+    expect(rc != 0 and not out, f"cat of a missing file: rc={rc} {out!r}")
+    expect(err.count("No such file") == 2, f"both are ENOENT: {err!r}")
+    real = os.path.realpath(ctx.root) + name
+    asked = [line for line in read_text(trace).splitlines() if f'"{real}"' in line]
+    expect(len(asked) == 1, f"the kernel was asked for the name {len(asked)} times: {asked!r}")
+
+
+@test
 def host_walk_one_step(ctx: Ctx) -> None:
     """DESIGN.md 16.6 item 4: one openat2 stands in for a host walk's lstats.
 

@@ -6150,6 +6150,13 @@ found. By what they concern:
     It takes a tree with such a link at one of those few names, `/usr
     -> /other` with the exclave kept below `/usr`, for instance.
 
+68. **An open of a missing exclave file is `ENOENT` with no descriptor
+    left.** The kernel takes the descriptor before it looks the name
+    up, and answers `EMFILE`. The handler has looked the name up and
+    answers for it (16.6 item 13), as it answers a refused write
+    `EROFS` (8.2). An open of a file that exists is the kernel's, and
+    `EMFILE` there.
+
 ### 13.1 Debugging and profiling recipe
 
 Yama's `ptrace_scope` forbids attaching to a non-descendant on most
@@ -7193,8 +7200,7 @@ figures of the launcher as a whole.
 8. **`readlink` of an exclave path answered from the cache.** The walk
    has classified the path's last component (item 3). A directory, a
    file or a wrapper then answers `EINVAL`, and a symlink its
-   remembered text, without the re-issue. A path the cache does not
-   hold, an absent one above all, goes to the kernel. glibc's
+   remembered text, without the re-issue. glibc's
    `realpath` reads every component of a path with `readlink`: 335 of
    a small compile's about 900 traps (16.2). Each is now one trap and
    no syscall. Check: the probe's `readlink` groups, and `realpath` in
@@ -7286,6 +7292,18 @@ figures of the launcher as a whole.
     then maps its own when it is needed, as a later chunk does, so the
     limits a start runs under are as they were (13 item 60). The three
     calls are 5 µs of a start (16.4). Check: `start_maps_once`.
+
+13. **A missing exclave name is looked up once.** The walk finds the
+    name missing and remembers it (7.4.4). A `stat`, an `access`, a
+    read-only `open` and the other calls that only read then answer the
+    walk's error without a re-issue. That holds for a call whose handler
+    has made every check the kernel makes before its lookup. The
+    `*xattrat` calls, `file_getattr`, an `inotify` or `fanotify` watch
+    and `AT_EXECVE_CHECK` have checks that are the kernel's by its
+    version, and are re-issued. The `stat` of a missing header costs
+    about a quarter less: 1.5 µs rather than 2.0, the least of seven
+    alternated rounds of 40 000. Such an `open` with no descriptor left
+    is 13 item 68. Check: `missing_looked_up_once`.
 
 Items 4 and 7 are shortcuts past the walk. A shortcut drops every
 question the walk asked, the ones nobody wrote down included. Each

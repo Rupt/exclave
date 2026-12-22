@@ -249,10 +249,13 @@ static void target_as_is(struct scratch *S, int dfd)
 { S->t = (struct target){.v = S->v, .real = S->real, .given = S->given, .dfd = dfd, .as_given = 1}; }
 
 /* Where a call keeps a path: its argument, the descriptor's and the no-follow flag's, each -1 for none, with the flag.
- * change says it changes what the path names, or its directory. An open's flags say whether it does. */
+ * - change says it changes what the path names, or its directory. An open's flags say whether it does.
+ * - checked says its handler has given every answer the kernel gives before the lookup. The lookup's own error is then
+ *   the call's. The calls without it have flags or a structure that the kernel checks first, by its version. */
 struct shape {
     signed char di, pi, fi;
     signed char change;
+    signed char checked;
     int nofollow;
 };
 enum { READS = 0, CHANGES, OPENS };
@@ -260,42 +263,42 @@ static struct shape shape(int nr)
 {
     switch (nr) {
     case NR_openat:
-    case NR_openat2: return (struct shape){0, 1, -1, OPENS, 0};
-    case NR_newfstatat: return (struct shape){0, 1, 3, READS, AT_SYMLINK_NOFOLLOW};
-    case NR_statx: return (struct shape){0, 1, 2, READS, AT_SYMLINK_NOFOLLOW};
+    case NR_openat2: return (struct shape){0, 1, -1, OPENS, 1, 0};
+    case NR_newfstatat: return (struct shape){0, 1, 3, READS, 1, AT_SYMLINK_NOFOLLOW};
+    case NR_statx: return (struct shape){0, 1, 2, READS, 1, AT_SYMLINK_NOFOLLOW};
     case NR_faccessat:
-    case NR_readlinkat: return (struct shape){0, 1, -1, READS, 0};
-    case NR_faccessat2: return (struct shape){0, 1, 3, READS, AT_SYMLINK_NOFOLLOW};
-    case NR_execveat: return (struct shape){0, 1, 4, READS, AT_SYMLINK_NOFOLLOW};
+    case NR_readlinkat: return (struct shape){0, 1, -1, READS, 1, 0};
+    case NR_faccessat2: return (struct shape){0, 1, 3, READS, 1, AT_SYMLINK_NOFOLLOW};
+    case NR_execveat: return (struct shape){0, 1, 4, READS, 0, AT_SYMLINK_NOFOLLOW};
     case NR_chdir:
     case NR_statfs:
     case NR_getxattr:
     case NR_lgetxattr:
     case NR_listxattr:
-    case NR_llistxattr: return (struct shape){-1, 0, -1, READS, 0};
+    case NR_llistxattr: return (struct shape){-1, 0, -1, READS, 1, 0};
     case NR_getxattrat:
-    case NR_listxattrat: return (struct shape){0, 1, 2, READS, AT_SYMLINK_NOFOLLOW};
-    case NR_file_getattr: return (struct shape){0, 1, 4, READS, AT_SYMLINK_NOFOLLOW};
-    case NR_inotify_add_watch: return (struct shape){-1, 1, 2, READS, IN_DONT_FOLLOW};
-    case NR_fanotify_mark: return (struct shape){3, 4, 1, READS, FAN_MARK_DONT_FOLLOW};
+    case NR_listxattrat: return (struct shape){0, 1, 2, READS, 0, AT_SYMLINK_NOFOLLOW};
+    case NR_file_getattr: return (struct shape){0, 1, 4, READS, 0, AT_SYMLINK_NOFOLLOW};
+    case NR_inotify_add_watch: return (struct shape){-1, 1, 2, READS, 0, IN_DONT_FOLLOW};
+    case NR_fanotify_mark: return (struct shape){3, 4, 1, READS, 0, FAN_MARK_DONT_FOLLOW};
     case NR_truncate:
     case NR_utime:
     case NR_setxattr:
     case NR_lsetxattr:
     case NR_removexattr:
-    case NR_lremovexattr: return (struct shape){-1, 0, -1, CHANGES, 0};
+    case NR_lremovexattr: return (struct shape){-1, 0, -1, CHANGES, 0, 0};
     case NR_mkdirat:
     case NR_mknodat:
     case NR_unlinkat:
     case NR_fchmodat:
-    case NR_futimesat: return (struct shape){0, 1, -1, CHANGES, 0};
-    case NR_symlinkat: return (struct shape){1, 2, -1, CHANGES, 0};
+    case NR_futimesat: return (struct shape){0, 1, -1, CHANGES, 0, 0};
+    case NR_symlinkat: return (struct shape){1, 2, -1, CHANGES, 0, 0};
     case NR_fchmodat2:
-    case NR_utimensat: return (struct shape){0, 1, 3, CHANGES, AT_SYMLINK_NOFOLLOW};
-    case NR_fchownat: return (struct shape){0, 1, 4, CHANGES, AT_SYMLINK_NOFOLLOW};
+    case NR_utimensat: return (struct shape){0, 1, 3, CHANGES, 0, AT_SYMLINK_NOFOLLOW};
+    case NR_fchownat: return (struct shape){0, 1, 4, CHANGES, 0, AT_SYMLINK_NOFOLLOW};
     case NR_setxattrat:
-    case NR_removexattrat: return (struct shape){0, 1, 2, CHANGES, AT_SYMLINK_NOFOLLOW};
-    case NR_file_setattr: return (struct shape){0, 1, 4, CHANGES, AT_SYMLINK_NOFOLLOW};
+    case NR_removexattrat: return (struct shape){0, 1, 2, CHANGES, 0, AT_SYMLINK_NOFOLLOW};
+    case NR_file_setattr: return (struct shape){0, 1, 4, CHANGES, 0, AT_SYMLINK_NOFOLLOW};
     default: die_invariant("no path is re-issued for syscall", nr);
     }
 }
@@ -337,6 +340,8 @@ static long reissue(struct scratch *S, int nr, long *a)
 {
     const struct target *t = &S->t;
     struct shape s = shape(nr);
+    /* 16.6 item 13: a missing exclave name, which the walk has looked up, is not looked up again */
+    if (s.checked && t->kind == CK_NONE) return t->err;
     place(t, a, s.di, s.pi);
     if (s.fi >= 0 && !t->as_given && !t->follow_end) a[s.fi] |= s.nofollow;
     /* a special file opened for writing changes nothing of the tree's (do_open) */
@@ -990,7 +995,7 @@ static long do_readlink(struct scratch *S, long *a)
     }
     if (!ans) {
         /* 16.6 item 8: an exclave path's kind is known (7.4.4). Anything but a link answers EINVAL, and a link its
-         * text, which resolve left in S->tmp, without asking the kernel again. */
+         * text, which resolve left in S->tmp, without asking the kernel again. A missing one is reissue's to answer. */
         int k = S->t.ours ? S->t.kind : 0;
         if (k && k != CK_NONE && k != CK_LINK) return -EINVAL;
         if (k != CK_LINK) {
