@@ -7411,6 +7411,19 @@ about two thirds of the other rows' pace, so each compares with its own
 native column alone. Both are from alternated runs pinned to one CPU, and
 not `test/bench.py`'s. A `posix_spawn` costs 1.8 times native (16.4).
 
+The launcher has changed since the other rows were taken. Its ratios to
+native were measured again on 22 December 2026, with the machine in use
+and at about two thirds of the table's pace. The `stat` rows of
+exclave paths and of the relative name came to 6.9 to 10.5 times
+native, by `test/bench.py`. The compiles were alternated, native and
+exclave, pinned to one CPU:
+
+- thirty small compiles took 1.31 times native, the median of nine
+  pairs, which ranged from 0.93 to 1.59;
+- a project of 61 small files took 1.21 times native, the median of
+  seven pairs, from 1.13 to 1.36;
+- `sqlite3.c` took 0.96 and 1.02 times native, in two pairs.
+
 The syscall count moves with the depth of the compiler's temporary
 directory, not with the working directory's, since its temporary files
 are walked on the host.

@@ -248,6 +248,13 @@ commit each. Status is in brackets.
     a deep host `stat` leaves nothing open, whatever its signal and
     whatever other threads there are. No signal waits for the launcher
     (DESIGN 7.4.4, 7.5.7).
+31. **The walk's errors in the kernel's order** [done]. The walk asks
+    for the search permission before a `.` or a `..`. A create, a delete
+    and a rename walk to a host's last name before they judge its dot or
+    slash (DESIGN 7.4.3, 13 items 14 and 22).
+32. **A run's world told to its own exclave alone** [done]. The mark
+    names the launcher's file beside the tree's root, so two exclaves
+    that share a `tree/` keep a rule each (DESIGN 7.4.5).
 
 ## Later
 
