@@ -68,7 +68,7 @@ start=$(date +%s)
 
 # shellcheck disable=SC2329  # run through step, by name
 # The launcher's unit tests (lib.sh's unit_tests: the parser, the filter, the scratch pool, the cache's lock, the
-# CPU check and the #! rules), built for the host under the sanitisers, then run. They build one after the other,
+# CPU check, the #! rules, the path walk and the visibility rule), built for the host under the sanitisers, then run. They build one after the other,
 # since a build never loads the machine with more than one compiler. Then the command's grammar and readers on
 # hostile files, through build/exclave, and the checks of the tables the parts share and of the gate's own choice
 # of steps.

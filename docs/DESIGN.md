@@ -3058,6 +3058,39 @@ scripts in a scratch copy of a tree. That needs a writable root, which
 is a second world (8.2). The tool synthesises what maintainer scripts
 would have done instead (10.1).
 
+### 7.9 Invariants
+
+The launcher is correct when these hold. Each is stated where its
+mechanism is described. The list says what holds each one, and what
+finds a breach.
+
+- **No call changes the tree.** Each handler of a call that could
+  change a file answers for an exclave path itself, by the rules of
+  8.2, and re-issues the call for a host path alone. The syscall probe
+  compares the answers with a read-only bind mount's (17 item 7).
+- **A name has one owner, and a walk decides it in virtual space.**
+  `src/vis.c` alone holds the rule (8.1), and `src/canon.c` alone
+  follows links (7.4.4). `test/walk_test.c` compares both with a plain
+  statement of the rule and of the walk, on filesystems it makes. The
+  resolution oracle compares them with the kernel (17 item 2).
+- **`SIGSYS` is never blocked** (7.5.1). The handler takes it out of
+  every mask a program sets. A trap taken with it blocked ends the
+  process.
+- **The launcher's own calls never trap.** They go through the syscall
+  page, which the filter allows (7.4.2). A trap from the launcher's own
+  text ends the process with a message (7.5.3).
+- **One handler holds a scratch chunk** (7.5.4). The sequence rule
+  keeps a sweep from releasing another's. `test/scratch_test.c` forces
+  the interleaving.
+- **A handler takes at most 3 KB of the program's stack** (7.5.4).
+  `test/stackcheck.py` computes the deepest chain from the call graph.
+- **A program's signal handler sees the program's registers**, never
+  the launcher's (7.5.7). The named regressions of 17 item 4 land
+  signals in each part of a trap.
+- **Every syscall is classified.** `test/syscalls.py` holds the
+  filter's lists to the kernel's table, and a number the table lacks is
+  answered `ENOSYS` (7.4.2).
+
 ## 8. Visibility rule
 
 Every path a program names is one of two kinds. An **exclave path** is
@@ -3467,8 +3500,9 @@ and `..` at its root climbs in the exclave. At startup the launcher
   directory the kernel names for it. It records that directory as an
   identity directory at its own name.
 - Anything else is the exclave's for the process's life (13 item 18):
-  no entry, a file, or a link that leads to no directory or to a
-  directory the kernel names outside the process's root. Its links
+  no entry, a file, or a link that leads to no directory, to `/`
+  itself, or to a directory the kernel names outside the process's
+  root. Its links
   resolve in virtual space like any of
   the tree's.
 
@@ -6090,6 +6124,21 @@ found. By what they concern:
     therefore not fully supported, and a release carries x86-64's
     commands alone (10.5).
 
+67. **A tree's link where the walk was given a directory.** Three rules
+    make a name a directory to the walk whatever the tree holds there:
+    the way to an identity file or directory (8.4), to the working
+    directory given to the host, and to the exclave's own directory
+    (8.1). The other names below it stay the exclave's. Where the tree
+    has a link at that name, the kernel follows it as it reaches them.
+    A relative link that stays in the tree leads where it leads
+    natively: with `/lib -> usr/lib` in the tree and the working
+    directory below a host's own `/lib`, `/lib/ld-musl-x86_64.so.1` is
+    the tree's. An absolute link, or one that climbs out of the tree,
+    is followed on the host, and the name then reads what the host has
+    there. Nothing is written, since the name is an exclave path (8.2).
+    It takes a tree with such a link at one of those few names, `/usr
+    -> /other` with the exclave kept below `/usr`, for instance.
+
 ### 13.1 Debugging and profiling recipe
 
 Yama's `ptrace_scope` forbids attaching to a non-descendant on most
@@ -7496,6 +7545,13 @@ each opening with its name in bold:
        filesystem, failed on the matrix's btrfs row until the failed
        walk was re-issued as given;
      - the scratch pool under contention (`test/scratch_test.c`);
+     - the path walk and the visibility rule on a few hundred small
+       filesystems made in memory, each a host and a tree full of
+       links, with identity files and directories present, absent or
+       linked. Every path is resolved by the launcher's own sources and
+       by a plain statement of 7.4.4 and 8.1 that has no cache, no
+       table and no shortcut. A difference is printed in the smallest
+       filesystem that still shows it (`test/walk_test.c`);
      - the cache's growth from its first table, and its lock across
        `fork` (`test/cache_test.c`).
 
@@ -7856,8 +7912,9 @@ line with its time and ok, SKIP or FAIL:
     `test/syscalls.py`, the scratch-pool test, the cache's growth and
     its lock across `fork` (`test/cache_test.c`), the test of the `#!`
     line, of the launcher's own variables told from a string's head
-    and of a status file's `TracerPid` (`test/str_test.c`), and the CPU
-    level test. Each is built from the current sources for the host
+    and of a status file's `TracerPid` (`test/str_test.c`), the CPU
+    level test, and the path walk with the visibility rule
+    (`test/walk_test.c`). Each is built from the current sources for the host
     under AddressSanitizer and UndefinedBehaviorSanitizer, where a
     finding exits 99, which no test answers;
   - the command's ELF, `ld.so.cache` and log readers on hostile files,
@@ -8026,7 +8083,7 @@ and runs when the maintainer asks. On every exclave given, it runs:
 
 On the first exclave, it runs the suite under the plain terminal's
 AppArmor label (`aa-exec -p unconfined`), where user namespaces are
-denied (12), and three more steps:
+denied (12), and four more steps:
 
 - the fuzz step (`test/fuzz.py`). It runs the launcher's parsers, the
   manifest parser and the `#!` line, under mutation of the exclave's
@@ -8041,6 +8098,8 @@ denied (12), and three more steps:
   answer, and a sanitiser's finding, a signal or an exit is not. An
   input that draws one of those is kept with the number that remakes
   it;
+- the walk step: `test/walk_test.c` for ten seconds, from a seed of
+  the moment;
 - the Go fuzz step (`gofuzz`): the command's parsers under Go's own
   fuzzer, ten seconds a target, from the seeds their tests hold
   (`tool/*_test.go`, `unpack/*/fuzz_test.go`, `fetch/fuzz_test.go`).

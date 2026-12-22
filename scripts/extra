@@ -9,6 +9,8 @@
 # On the first exclave:
 # - the suite under the plain terminal's AppArmor label (aa-exec -p unconfined, where there is one);
 # - the parsers fuzzed from its files under the sanitisers for ten seconds (test/fuzz.py, the launcher's parsers);
+# - the path walk and the visibility rule on worlds of links for ten seconds, from a seed of the moment
+#   (test/walk_test.c);
 # - the command's parsers under Go's fuzzer for ten seconds a target (gofuzz);
 # - a release of it made and taken as a consumer takes it (test/release_test.py).
 #
@@ -51,6 +53,9 @@ fuzz() { # fuzz EXCLAVE
         py "$here/fuzz.py" --exclave "$1" --work "$out/fuzz" --launcher "$out/launcher_fuzz"
 }
 
+# shellcheck disable=SC2329  # run through step, by name
+walk() { sanitized "$out/walk_test" -DHOST_TEST "$here/walk_test.c" "$ROOT/src/str.c" && "$out/walk_test" "$seed" 10; }
+
 # The command's parsers under Go's own fuzzer, ten seconds a target, from the seeds their tests hold
 # (tool/*_test.go, unpack/*/fuzz_test.go, fetch/fuzz_test.go). An input that panics is written under the
 # package's testdata/fuzz, which the gate's go step then runs as a case.
@@ -65,6 +70,7 @@ gofuzz() {
 }
 
 step fuzz fuzz "$1"
+step walk walk
 step gofuzz gofuzz
 step release py "$here/release_test.py" --exclave "$1" --work "$out/release"
 n=$(basename "$1" .exclave)

@@ -204,6 +204,44 @@ documents, gate, one commit per item. Status is in brackets.
     - no signature and no sums file: a release is its files (DESIGN
       10.5).
 
+## The correctness round
+
+Decided with the user in December 2026. The high-level design stays.
+What several places must each get right moves into one place, and two of
+the changes also save time. The items are taken in this order, one gated
+commit each. Status is in brackets.
+
+22. **The invariants on record** [done]: DESIGN 7.9.
+23. **The walk and the rule tested on the host** [done]: `canon.c` and
+    `vis.c` against filesystems made in memory and a plain reference,
+    in the gate's unit step, and for longer in `scripts/extra`
+    (`test/walk_test.c`). It found an error that changed once the cache
+    held it, and the limitation now DESIGN 13 item 67.
+24. **A typed target** [open]: the walk answers whose the path is, what
+    it is, its error, its real path and how to re-issue it, in place of
+    a string and flags each handler reads again.
+25. **One re-issue point** [open]: every path call leaves through one
+    function, which ends the process where a call that changes a file
+    would carry a tree path.
+26. **One lookup for a miss** [open]: a tree path the walk found
+    missing is answered without the kernel asked again.
+27. **The read-only answers as a function** [open] of the call and the
+    target, its cases enumerated in the unit step.
+28. **One world for a run** [open]: the manifest, the tree's top level
+    and the host's identity files are read once, where the run starts,
+    and told to every launcher of the run beside the working directory.
+    A program started from a shell already open inside does not see an
+    exclave edited since, nor an identity file that has come or gone.
+    The user prefers one consistent world, and the cheaper start.
+29. **Host paths in one open** [open]: `stat` and a read-only `open` of
+    a host path from one `openat2` that refuses links. It is dropped if
+    a deep `stat` does not gain clearly in the launcher itself.
+30. **Signals held during a walk** [open]: a signal the program handles
+    waits until the launcher's work on a path is done. One it does not
+    handle acts at once, so that Ctrl-C still ends a program stuck on a
+    dead network mount. It is dropped if the tests show no gain, or if
+    an ordinary trap slows by more than about 5%.
+
 ## After the first release
 
 - An aarch64 release, built on an aarch64 machine.

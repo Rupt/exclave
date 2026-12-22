@@ -625,17 +625,13 @@ static int walk_classify(struct scratch *S, struct walk *w, int last, int *err)
         /* 7.4.4: the exclave's components are remembered for the process's life. The real path is made only for a
          * component not yet remembered. */
         int kind = cache_get(cur, tmp);
-        if (kind) return kind;
+        if (kind && kind != CK_NONE) return kind;
         /* to_real_exec's answer for an exclave path. cur is never "/" here. */
         vis_exclave_real(cur, real);
-        kind = cache_classify(cur, real, tmp);
-        /* a name mapped outside the tree that has no place answers its lstat's own error, ENOTDIR. A chroot answers
-         * the same for a name under a file (vis.c tree_real_of). */
-        if ((!kind || kind == CK_NONE) && !starts_dir(real, C.root)) {
-            struct kstat st;
-            long e = sys_lstat(real, &st);
-            if (e < 0) *err = (int)e;
-        }
+        if (!kind) kind = cache_classify(cur, real, tmp);
+        /* A name mapped outside the tree has no place there and lies under the launcher, a file (vis.c tree_real_of). A
+         * chroot answers the same for a name under a file. */
+        if ((!kind || kind == CK_NONE) && !starts_dir(real, C.root)) *err = -ENOTDIR;
         return kind ? kind : CK_NONE;
     }
     /* the one-step host check, standing in for the directories before the final component */

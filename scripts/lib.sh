@@ -281,7 +281,7 @@ host_cc() {
 
 # unit_tests: the launcher's unit tests, one per line, each the test's name and then the launcher's sources it is
 # built with. test/NAME.c and those sources are compiled for the host with -DHOST_TEST, which turns on a source's
-# test hooks. scripts/gate's unit step builds and runs each under the sanitisers. scripts/check compiles the same
+# test hooks. walk_test includes the sources it tests, to empty their tables. scripts/gate's unit step builds and runs each under the sanitisers. scripts/check compiles the same
 # files the same way and holds them to the warnings and the analyser.
 unit_tests() {
     cat <<'EOF'
@@ -291,6 +291,7 @@ scratch_test src/scratch.c
 cache_test src/cache.c src/str.c
 isa_test src/isa.c src/str.c
 str_test src/str.c
+walk_test src/str.c
 EOF
 }
 

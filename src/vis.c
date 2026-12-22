@@ -236,13 +236,13 @@ void vis_init(struct scratch *S, const char *cwd)
         /* An identity directory that is a host link. The name stays an identity directory, passed by name and
          * followed by the kernel at each call. The directory the host resolves it to, as the kernel names it, is one
          * too at its own name, where a working directory or a descriptor there is named (8.4). One that leads to no
-         * directory, or that the kernel names outside this root, is the exclave's. */
+         * directory, to the root itself, or that the kernel names outside this root, is the exclave's. */
         if (idir) {
             char *dir = S->tmp;
             long fd = (st.st_mode & S_IFMT) == S_IFLNK ? sys_open(v, O_PATH | O_CLOEXEC | O_DIRECTORY, 0) : -ENOTDIR;
             long len = fd >= 0 ? fd_real_path((int)fd, dir) : -1;
             if (fd >= 0) sys_close((int)fd);
-            if (len <= 0 || dir[0] != '/') {
+            if (len <= 0 || dir[0] != '/' || !dir[1]) {
                 log_msg("host path unresolvable, using the exclave's", v);
                 continue;
             }

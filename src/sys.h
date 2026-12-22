@@ -295,8 +295,9 @@ enum {   /* asm-generic/unistd.h: the *at forms only, the legacy forms absent */
 /* MAGIC marks the filter probe (uname with MAGIC as its argument, 7.4.2); nothing else. */
 #define MAGIC 0xC0DEC0DE5CA1AB1EUL
 /* The static analyser cannot see what a syscall's assembly writes through its arguments, and would report every
- * buffer a syscall fills as uninitialised. To it, a syscall is a call to a function it cannot see. */
-#ifdef __clang_analyzer__
+ * buffer a syscall fills as uninitialised. To it, a syscall is a call to a function it cannot see. A unit test that
+ * stands in for the kernel defines SYS_FAKE and that function (test/walk_test.c). */
+#if defined(__clang_analyzer__) || defined(SYS_FAKE)
 long __sc6_opaque(long n, long a, long b, long c, long d, long e, long f);
 #define __sc6 __sc6_opaque
 long __sc6_judge_opaque(long n, long a, long b, long c, long d, long e, long f);
