@@ -3,8 +3,8 @@
     fuzz.py --exclave EXCLAVE --work DIR --launcher BIN [--seconds N]
 
 The seeds are the exclave's manifest and hashes file, and an EXCLAVE_LOG file, #! lines, a run's
-world and a seccomp filter written here. The harness, test/fuzz.c built with test/launcher_fuzz.c under ASan
-and UBSan, runs for N seconds (10 by default) on every seed. A finding's input is at
+world and a seccomp filter written here. The harness, test/fuzz.c built with test/launcher_fuzz.c
+under ASan and UBSan, runs for N seconds (10 by default) on every seed. A finding's input is at
 DIR/launcher/crash, and the exit status is the number of harnesses with one. The command's parsers
 are Go's, fuzzed by Go's own fuzzer (scripts/extra's gofuzz step).
 """

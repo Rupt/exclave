@@ -79,8 +79,9 @@ def tree_real_dir(root: str, d: str) -> str | None:
 
     It is a chroot's view, as tool/paths.go's treeRealDir and src/world.c's tree_real_of take it:
     the tree's links are followed in the tree, and a component the tree lacks is taken as a
-    directory to be made. Returns None where the launcher gives the copy no place: a file on the way, a loop,
-    a link that cannot be read, or a directory under a volatile one, which is the host's.
+    directory to be made. Returns None where the launcher gives the copy no place: a file on the
+    way, a loop, a link that cannot be read, or a directory under a volatile one, which is the
+    host's.
     """
     parts: list[str] = []  # the components resolved so far
     rest, hops = [p for p in d.split("/") if p], 0

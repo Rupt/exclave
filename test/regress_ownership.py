@@ -587,9 +587,9 @@ def world_gathered_once(ctx: Ctx) -> str | None:
     only entry has a name longer than the read's buffer. Each path into them gets the tree's
     answer, in the run's first process and in a program a program of it starts.
 
-    Under strace, a shell that starts programs through another shell reads the manifest in one launcher
-    alone, opens each top-level directory of the tree at most once and no volatile one, and asks
-    the host for each identity file by one launcher alone.
+    Under strace, a shell starts programs through another shell. One launcher alone reads the
+    manifest and asks the host for the identity files. Each top-level directory of the tree is
+    opened at most once, and no volatile one is.
     """
     ex2, own, empty = reach_exclave(ctx, "reach.exclave", 40, 40)
     root2 = os.path.join(ex2, "tree")

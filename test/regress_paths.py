@@ -444,8 +444,9 @@ def cwd_given_for_the_run(ctx: Ctx) -> str | None:
     and runs a program without a wrapper that lies in it. So do a shell started from that shell, a
     program run through the launcher's positional entry, and a wrapper the entry execs.
 
-    Each launcher is told the directory by the one that exec'd it, in EXCLAVE_WORLD, which no program
-    finds in its environment. A view of each process's own start answered ENOENT and exit 127 here.
+    Each launcher is told the directory by the one that exec'd it, in EXCLAVE_WORLD, which no
+    program finds in its environment. A view of each process's own start answered ENOENT and exit
+    127 here.
 
     The directory is the one the run starts in and no other. A start from / is given nothing,
     whatever variable its caller sets. It stays so when its shell moves into the work directory and
