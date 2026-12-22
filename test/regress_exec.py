@@ -74,23 +74,28 @@ def exec_modes(ctx: Ctx) -> None:
     def linux32() -> None:
         ctypes.CDLL(None).personality(PER_LINUX32)
 
-    _rc, native, err = run(
-        [sys.executable, "-c", "import os; print(os.uname().machine)"], preexec=linux32
-    )
-    expect(native.strip(), f"no machine natively under PER_LINUX32: {err!r}")
-    rc, out, err = inside(ctx, p, ["personality", str(PER_LINUX32), "/proc/self/exe", "persona"])
-    expect(
-        out.startswith(f"personality {PER_LINUX32:#x} machine {native.strip()} main "),
-        f"PER_LINUX32 across an exec: {out!r} {err!r}, natively {native.strip()}",
-    )
-    rc, out, err = inside(
-        ctx,
-        p,
-        ["personality", str(PER_LINUX32), ctx.vbin("sh"), "-c", "cat /proc/self/personality"],
-    )
-    expect(
-        out == f"{PER_LINUX32:08x}\n", f"PER_LINUX32 across an exec of a wrapper: {out!r} {err!r}"
-    )
+    # an aarch64 kernel refuses it, EINVAL, on a CPU without 32-bit EL0, and no exec keeps it then
+    ask = "import ctypes, os; print(os.uname().machine, ctypes.CDLL(None).personality(0xFFFFFFFF))"
+    _rc, native, err = run([sys.executable, "-c", ask], preexec=linux32)
+    expect(len(native.split()) == 2, f"no machine natively under PER_LINUX32: {err!r}")
+    machine, persona = native.split()
+    if int(persona) == PER_LINUX32:
+        rc, out, err = inside(
+            ctx, p, ["personality", str(PER_LINUX32), "/proc/self/exe", "persona"]
+        )
+        expect(
+            out.startswith(f"personality {PER_LINUX32:#x} machine {machine} main "),
+            f"PER_LINUX32 across an exec: {out!r} {err!r}, natively {machine}",
+        )
+        rc, out, err = inside(
+            ctx,
+            p,
+            ["personality", str(PER_LINUX32), ctx.vbin("sh"), "-c", "cat /proc/self/personality"],
+        )
+        expect(
+            out == f"{PER_LINUX32:08x}\n",
+            f"PER_LINUX32 across an exec of a wrapper: {out!r} {err!r}",
+        )
     rc, out, err = inside(ctx, p, ["nofollow"])
     expect(rc == 0, f"execveat AT_SYMLINK_NOFOLLOW on a symlink: {out!r} {err!r}")
     log = os.path.join(ctx.work, "closefds.log")
