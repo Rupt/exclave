@@ -270,6 +270,53 @@ def host_walk_one_step(ctx: Ctx) -> None:
         )
 
 
+@test
+def host_name_looked_up_once(ctx: Ctx) -> None:
+    """DESIGN.md 16.6 items 4 and 13: the kernel walks a deep host path no more than it must.
+
+    test/progs/host_once.c calls stat and open on host paths deep below the work directory: a file,
+    a missing name, a link to the file and a missing name in a missing directory, and again with no
+    descriptor left. The answers are the kernel's. Under strace:
+    - a stat of the file walks the path once, in the openat2 whose descriptor is then asked;
+    - a stat of the missing name walks it once, and its directory once, and is not asked again;
+    - an open of the file walks it twice, once to see that it holds no link.
+    """
+    bad = exerciser_wrong(ctx, "host_once")
+    expect(not bad, "; ".join(bad))
+    if shutil.which("strace") is None or not kernel.has("openat2") or not mounted_once(ctx.root):
+        return
+    base = os.path.join(ctx.work, f"once-{os.getpid()}")
+    deep = os.path.join(base, "h1", "h2", "h3", "h4")
+    os.makedirs(base, exist_ok=True)
+    prog = [ctx.launcher, os.path.join(ctx.progs, "host_once"), base]
+    trace = os.path.join(ctx.work, f"once-{os.getpid()}.trace")
+    traced = ["strace", "-f", "-s", "4096", "-e", "trace=%file", "-o", trace]
+    run([*traced, *prog], cwd=ctx.work, env=ctx.env)
+    lines = read_text(trace).splitlines()
+    # the program asks access of a name that says which call is next
+    steps: dict[str, list[str]] = {}
+    step = ""
+    for i, line in enumerate(lines[:-1]):
+        # the program's own call, which trapped, and not one the launcher made
+        trapped = "--- SIGSYS" in lines[i + 1]
+        m = re.search(r'access\w*\(.*"/once-(\w+)"', line)
+        if m and trapped:
+            step = m.group(1)
+        elif not trapped:
+            steps.setdefault(step, []).append(line)
+    for step, name, most in (("stat", "f", 1), ("missing", "none", 1), ("open", "f", 2)):
+        # a walk of the path, not a link that reads back as it
+        asked = [
+            line
+            for line in steps.get(step, [])
+            if f'"{deep}/{name}"' in line and "readlink" not in line
+        ]
+        expect(
+            0 < len(asked) <= most,
+            f"{step}: the kernel walked the path {len(asked)} times, not {most}: {asked!r}",
+        )
+
+
 def mounted_once(path: str) -> bool:
     """Return the one-step check's condition (canon.c tree_mounted_once).
 

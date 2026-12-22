@@ -232,10 +232,18 @@ static long fake_open(int dfd, const char *path, long flags, int no_links)
     struct node *n;
     if (strcmp(path, "/proc/self/mountinfo") == 0) return new_fd(path);
     snprintf(at, sizeof at, "%s%s%s", dfd == AT_FDCWD ? "" : fds[dfd - 3], dfd == AT_FDCWD ? "" : "/", path);
+    /* RESOLVE_NO_SYMLINKS: ELOOP at the first link, wherever it leads. The launcher asks it of plain names alone. */
+    for (size_t i = 1; no_links && i <= strlen(path); i++) {
+        char p[LEN];
+        if (path[i] && path[i] != '/') continue;
+        cut(p, path, i);
+        const struct node *c = node_at(p);
+        if (!c || (path[i] && c->kind != DIR && c->kind != LINK)) break;
+        if (c->kind == LINK) return -ELOOP;
+    }
     int r = host_walk(at, 1, name, &n);
     if (r < 0) return r;
     if ((flags & O_DIRECTORY) && n->kind != DIR) return -ENOTDIR;
-    if (no_links && strcmp(name, path) != 0) return -ELOOP; /* the launcher asks it of plain names alone */
     return new_fd(name);
 }
 static unsigned long asked_of_host; /* the launcher's calls, counted */
@@ -860,6 +868,7 @@ static void start(void)
 }
 
 static char why[4 * LEN + 128];
+static unsigned long helds; /* the walks that left a descriptor */
 #define DIFFERS(...) return snprintf(why, sizeof why, __VA_ARGS__) > 0
 /* The target the handlers read (target_from_walk), against the world itself: whose the name is, what it is and where.
  * v is the walk's answer, with its trailing slash. */
@@ -881,7 +890,11 @@ static int target_differs(const char *v, int mode)
     if (t->slash != slash) DIFFERS("%.500s: the target's slash is %d", v, t->slash);
     if (t->as_given) DIFFERS("%.500s: a path from the working directory is re-issued as given", v);
     if (host) {
-        if (t->kind || t->err) DIFFERS("%.500s: a host path's target has kind %d", v, t->kind);
+        /* what the walk says is missing, where it is the walk that looks the name up, is so by the host's answer */
+        if (!t->kind && !t->err) return 0;
+        int looked = !(mode & WALK_PARENT) && ((mode & WALK_FOLLOW) || slash), e = host_walk(bare, 0, name, &at);
+        if (t->kind != CK_NONE || !looked || t->err != e || e >= 0)
+            DIFFERS("%.500s: a host path's target has kind %d and error %ld, not %d", v, t->kind, t->err, e);
         return 0;
     }
     /* a slash is a part of the lookup, unless the name is looked up in its parent */
@@ -901,7 +914,18 @@ static int differs(const char *path, int mode)
     static char out[PATH_MAX], real[PATH_MAX], tmp[PATH_MAX];
     struct answer w;
     want_walk(path, mode, &w);
+    S.hold = (int)below(2);
     int r = canon(&S, path, AT_FDCWD, mode, out);
+    /* a descriptor the walk leaves is asked for, and is on the very file the walk names, a host's and no link */
+    if (S.held >= 0) {
+        struct node *n;
+        char name[LEN];
+        fd_open[S.held - 3] = 0;
+        helds++;
+        if (!S.hold || r || strcmp(out, fds[S.held - 3]) != 0 || !want_host(out) || host_walk(out, 0, name, &n) < 0 ||
+            n->kind == LINK)
+            DIFFERS("canon answers %d %.500s, and holds %s", r, r ? "" : out, fds[S.held - 3]);
+    }
     if (r != w.err) DIFFERS("canon answers %d, and the walk stated plainly %d %s", r, w.err, w.path);
     for (int i = 0; i < FDS; i++)
         if (fd_open[i]) DIFFERS("canon left %s open", fds[i]);
@@ -996,6 +1020,7 @@ int main(int argc, char **argv)
             asked++;
         }
     }
+    if (!helds && asked > 10000) fail("no walk of %lu left a descriptor on a host file", asked);
     printf("PASS walk: %lu paths in %lu worlds of links agree with the walk and the rule stated plainly\n", asked,
            worlds);
     return 0;

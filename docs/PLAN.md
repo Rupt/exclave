@@ -236,9 +236,14 @@ commit each. Status is in brackets.
     or gone. This takes the place of item 13's reads on reach, and a
     spawn is a tenth cheaper (DESIGN 8.1 rule 7, 16.6 item 11, 13 items
     18 and 64).
-29. **Host paths in one open** [open]: `stat` and a read-only `open` of
-    a host path from one `openat2` that refuses links. It is dropped if
-    a deep `stat` does not gain clearly in the launcher itself.
+29. **Host paths in one open** [done, for `stat`]. The one-step host
+    check takes in the last component, and a `stat` is asked of the
+    descriptor it holds: a deep `stat` is 18% cheaper. An `open` is
+    still re-issued on the path, 10% cheaper for one lookup fewer. A
+    prototype that answered it from the `openat2` itself gained 27%. But
+    an attempt that failed would show a program's signal handler an
+    error the program's call never had, and a FIFO's open would block
+    outside the re-issue slot (DESIGN 7.4.4, 7.5.7, 16.6 item 4).
 30. **Signals held during a walk** [open]: a signal the program handles
     waits until the launcher's work on a path is done. One it does not
     handle acts at once, so that Ctrl-C still ends a program stuck on a

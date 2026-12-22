@@ -182,8 +182,11 @@ int other_exe(const struct scratch *S, const char *v, char *text)
  * question where the tree's filesystem is mounted once and its device is the tree's own. Within one mount a directory
  * has one path, and the rule has already refused the tree's own name.
  *
- * Anything else is the walk's: a link, a missing directory, a refusal, a second mount, a kernel without openat2. The
- * last component is always the walk's, so the walk finds its kind, its link and its error. */
+ * The openat2 is first of the whole path, where the walk is to look the last component up too, and then of the
+ * directories alone. The first finds the last component there and no link. The second, after an ENOENT of the first,
+ * says that the last component alone is missing.
+ *
+ * Anything else is the walk's: a link, a missing directory, a refusal, a second mount, a kernel without openat2. */
 /* whether the tree's filesystem is mounted once with its device: 0 not yet known, 1 yes, -1 no or unknowable */
 static int tree_once;
 static int no_openat2;                                       /* the kernel predates openat2 (5.6) */
@@ -281,13 +284,37 @@ static int tree_mounted_once(char *buf)
     /* a btrfs subvolume's device is not its mount's, so it is the walk's */
     return count == 1 && dev == (ma << 32 | mi) ? 1 : -1;
 }
+/* whether the last component q, l bytes long, is a name with nothing after it */
+static int last_plain(const char *q, size_t l)
+{
+    if (q[0] == '.' && (l == 1 || (l == 2 && q[1] == '.'))) return 0;
+    return l > 0 && l <= NAME_MAX && !xstrchr(q, '/');
+}
+/* Opens p, n bytes long, with flags and O_PATH, where no component of it is a link and the kernel's name for what it
+ * reaches is p itself. On a case-insensitive filesystem x.exclave/TREE is the tree's root under another spelling on the
+ * same mount. The tree's root, pinned by the program's own mappings, keeps its own name. Any other difference, an alias
+ * nobody foresaw, is the walk's too. Answers the descriptor or -errno, ELOOP for another name. */
+static long open_plain(struct scratch *S, const char *p, size_t n, int flags)
+{
+    unsigned long how[3] = {(unsigned long)(O_PATH | O_CLOEXEC | flags), 0, RESOLVE_NO_SYMLINKS};
+    long fd = SC4(NR_openat2, AT_FDCWD, p, how, sizeof how);
+    /* a kernel before 5.6 */
+    if (fd == -ENOSYS || fd == -E2BIG || fd == -EINVAL) no_openat2 = 1;
+    if (fd < 0) return fd;
+    long k = fd_real_path((int)fd, S->tmp);
+    if (k == (long)n && xmemcmp(S->tmp, p, n) == 0) return fd;
+    sys_close((int)fd);
+    return -ELOOP;
+}
 /* At the plain host directory cur, not the last component, with the rest of the path at *rpp, tries to stand in for
- * the walk through every directory before the final component.
- * - 1: it did. cur is then the last of them and *rpp the final component.
+ * the walk. whole says that the walk is to look the last component up as well.
+ * - 1: it did, through every directory before the final component. cur is then the last of them and *rpp the final
+ *   component, with *absent set where that is known to be missing. Or it did through the whole path, and *rpp is its
+ *   end.
  * - 0: the chain does not qualify.
  * - -1: the openat2 was made and could not vouch for it. The walk remembers this until it restarts at a link, so a
  *   failing chain is not tried again at every component. */
-static int host_chain(struct scratch *S, char *cur, char **rpp)
+static int host_chain(struct scratch *S, char *cur, char **rpp, int whole, int *absent)
 {
     if (no_openat2 || tree_once < 0) return 0;
     /* magic links and the process's own exe are the walk's */
@@ -315,23 +342,29 @@ static int host_chain(struct scratch *S, char *cur, char **rpp)
     }
     p[n] = 0;
     if (dirs < 3) return 0;                                   /* fewer lstats are not worth an openat2 and a close */
-    if (!vis_plain_host_chain(p, (unsigned)xstrlen(cur))) return 0;
+    const unsigned from = (unsigned)xstrlen(cur);
+    if (!vis_plain_host_chain(p, from)) return 0;
     if (!tree_once) tree_once = tree_mounted_once(S->tmp);
     if (tree_once <= 0) return 0;
-    unsigned long how[3] = {O_PATH | O_DIRECTORY | O_CLOEXEC, 0, RESOLVE_NO_SYMLINKS};
-    long fd = SC4(NR_openat2, AT_FDCWD, p, how, sizeof how);
-    /* a kernel before 5.6 */
-    if (fd == -ENOSYS || fd == -E2BIG || fd == -EINVAL) {
-        no_openat2 = 1;
-        return 0;
+    long fd = 0;
+    size_t ql = xstrlen(q);
+    if (whole && last_plain(q, ql) && n + 1 + ql + 1 < PATH_MAX) {
+        p[n] = '/';
+        xmemcpy(p + n + 1, q, ql + 1);
+        if (vis_plain_host_chain(p, from) && (fd = open_plain(S, p, n + 1 + ql, 0)) >= 0) {
+            if (S->hold) S->held = (int)fd;
+            else sys_close((int)fd);
+            scpy(cur, p, PATH_MAX);
+            *rpp = q + ql;
+            return 1;
+        }
+        p[n] = 0;
+        if (no_openat2) return 0;
     }
-    if (fd < 0) return -1;
-    /* The kernel's name for what it reached must be the path itself. On a case-insensitive filesystem x.exclave/TREE
-     * is the tree's root under another spelling on the same mount. The tree's root, pinned by the program's own
-     * mappings, keeps its own name. Any other difference, an alias nobody foresaw, is the walk's too. */
-    long k = fd_real_path((int)fd, S->tmp);
+    *absent = fd == -ENOENT;
+    fd = open_plain(S, p, n, O_DIRECTORY);
+    if (fd < 0) return no_openat2 ? 0 : -1;
     sys_close((int)fd);
-    if (k != (long)n || xmemcmp(S->tmp, p, n) != 0) return -1;
     scpy(cur, p, PATH_MAX);
     *rpp = q;
     return 1;
@@ -377,6 +410,8 @@ struct walk {
     int dom;            /* RESOLVE_NO_XDEV: the domain the walk is in, the exclave's (1) or the host's (0) */
     int hops;           /* links followed, at most MAXSYMLINKS */
     int chain_failed;   /* a one-step host check that could not vouch, not tried again until a link */
+    int whole;          /* the walk looks the last component up, and the path has no slash after it */
+    int absent;         /* the one-step host check found the last component, now the next, missing */
     /* the length of the starting directory a relative walk walks again from the root. Its own components cross no
      * mount for RESOLVE_NO_XDEV, since the kernel starts in that directory. */
     size_t start_len;
@@ -510,9 +545,10 @@ static int host_component(struct scratch *S, struct walk *w, int last, int *err)
 {
     char *cur = S->cur, *real = S->real, *tmp = S->tmp;
     struct kstat st;
-    long r = sys_lstat(real, &st);
+    long r = last && w->absent ? -ENOENT : sys_lstat(real, &st);
     if (r < 0) {
         *err = (int)r;
+        if (last) S->missing = (int)r;
         return CK_NONE;
     }
     if ((st.st_mode & S_IFMT) == S_IFDIR) {
@@ -641,7 +677,8 @@ static int walk_classify(struct scratch *S, struct walk *w, int last, int *err)
         return CK_NONE;
     }
     /* the one-step host check, standing in for the directories before the final component */
-    if (!last && !w->rf && !w->chain_failed && (chain = host_chain(S, cur, &w->rp)) > 0) return CK_ONWARD;
+    if (!last && !w->rf && !w->chain_failed && (chain = host_chain(S, cur, &w->rp, w->whole, &w->absent)) > 0)
+        return CK_ONWARD;
     if (chain < 0) w->chain_failed = 1; /* the walk's, from here to the next link */
     scpy(real, hreal, PATH_MAX); /* to_real_exec's answer for a host path */
     return host_component(S, w, last, err);
@@ -667,6 +704,9 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
     /* a walk that stays in the host's domain is the kernel's own to make (7.4.3) */
     S->touched_exclave = 0;
     S->follow_end = 0;
+    S->missing = 0;
+    S->held = -1;
+    w.whole = (follow_last & (WALK_FOLLOW | WALK_PARENT)) == WALK_FOLLOW && !trailing;
     int r = walk_start(S, &w, path, dfd, out);
     if (r) return r < 0 ? r : 0;
     w.rp = S->rest;
@@ -793,8 +833,10 @@ void target_from_walk(struct scratch *S, int parent)
     t->ours = is_exclave_path(t->v);
     if (!t->ours) {
         to_real_exec(t->v, t->real);
-        t->kind = 0;
-        t->err = 0;
+        /* missing, as the walk's own lookup found. A path the kernel is to walk from a descriptor is the kernel's to
+         * look up, and so is a name the call looks up in its parent. */
+        t->err = t->as_given || parent ? 0 : S->missing;
+        t->kind = t->err ? CK_NONE : 0;
         return;
     }
     /* 7.4.4: what an exclave path is, remembered. The lookup is of the name. A slash then asks for a directory, but

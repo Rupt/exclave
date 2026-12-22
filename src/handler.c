@@ -212,6 +212,8 @@ static void target_descriptor(struct scratch *S, int dfd)
 static long resolve(struct scratch *S, const long *a, int pi, int di, int follow, int allow_empty)
 {
     S->follow_end = 0;
+    S->missing = 0;
+    S->held = -1;
     S->touched_exclave = 0;
     int dfd = di < 0 ? AT_FDCWD : (int)a[di];
     /* A call on the descriptor's own file is re-issued through it as given (7.4.3), and the kernel applies its own
@@ -334,8 +336,9 @@ static long reissue(struct scratch *S, int nr, long *a)
 {
     const struct target *t = &S->t;
     struct shape s = shape(nr);
-    /* 16.6 item 13: a missing exclave name, which the walk has looked up, is not looked up again */
-    if (s.checked && t->kind == CK_NONE) return t->err;
+    /* 16.6 item 13: a missing name, which the walk has looked up, is not looked up again. An open of a host's is, since
+     * the kernel takes the descriptor first, and answers EMFILE where there is none (13 item 68). */
+    if (s.checked && t->kind == CK_NONE && (t->ours || s.change != OPENS)) return t->err;
     place(t, a, s.di, s.pi);
     if (s.fi >= 0 && !t->as_given && !t->follow_end) a[s.fi] |= s.nofollow;
     /* a special file opened for writing changes nothing of the tree's (do_open) */
@@ -1342,6 +1345,21 @@ static void dir_upstream(struct scratch *S, int statx, long at, int dfd, const c
     copy_out(S->pid, buf, s, n);
 }
 
+/* The stat of a host file the walk holds a descriptor on (S->held), its flags at a[fi]. A path relative to a descriptor
+ * is the kernel's to walk from there (place), and is asked for as given. */
+static long stat_held(struct scratch *S, int nr, long *a, int fi)
+{
+    int fd = S->held;
+    if (!S->t.as_given) {
+        target_descriptor(S, fd);
+        a[0] = fd;
+        a[fi] |= AT_EMPTY_PATH;
+    }
+    long r = reissue(S, nr, a);
+    sys_close(fd);
+    S->held = -1;
+    return r;
+}
 /* stat, lstat, newfstatat and statx: the flags the kernel checks first, then the re-issue of the resolved path */
 static long do_stat(struct scratch *S, int nr, long *a)
 {
@@ -1351,7 +1369,11 @@ static long do_stat(struct scratch *S, int nr, long *a)
         /* vfs_fstatat: the flags before the name */
         if ((unsigned)a[3] & ~(unsigned)(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_EMPTY_PATH | AT_STATX_SYNC_TYPE))
             return -EINVAL;
-        if ((r = resolve(S, a, 1, 0, !(a[3] & AT_SYMLINK_NOFOLLOW), (a[3] & AT_EMPTY_PATH) ? 2 : 0)) < 0) return r;
+        S->hold = 1;
+        r = resolve(S, a, 1, 0, !(a[3] & AT_SYMLINK_NOFOLLOW), (a[3] & AT_EMPTY_PATH) ? 2 : 0);
+        S->hold = 0;
+        if (r < 0) return r;
+        if (S->held >= 0) return stat_held(S, nr, a, 3);
         if ((r = reissue(S, nr, a)) == 0) dir_upstream(S, 0, a[2], (int)a[0], (const char *)a[1]);
         return r;
     case NR_statx: {
@@ -1360,7 +1382,11 @@ static long do_stat(struct scratch *S, int nr, long *a)
         if (((unsigned)a[3] & STATX__RESERVED) || (fl & AT_STATX_SYNC_TYPE) == AT_STATX_SYNC_TYPE ||
             (fl & ~(unsigned)(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_EMPTY_PATH | AT_STATX_SYNC_TYPE)))
             return -EINVAL;
-        if ((r = resolve(S, a, 1, 0, !(fl & AT_SYMLINK_NOFOLLOW), (fl & AT_EMPTY_PATH) ? 2 : 0)) < 0) return r;
+        S->hold = (fl & AT_NO_AUTOMOUNT) != 0; /* without it the call mounts what the descriptor would not */
+        r = resolve(S, a, 1, 0, !(fl & AT_SYMLINK_NOFOLLOW), (fl & AT_EMPTY_PATH) ? 2 : 0);
+        S->hold = 0;
+        if (r < 0) return r;
+        if (S->held >= 0) return stat_held(S, nr, a, 2);
         if ((r = reissue(S, nr, a)) == 0) dir_upstream(S, 1, a[4], (int)a[0], (const char *)a[1]);
         return r;
     }
@@ -2204,6 +2230,8 @@ void exclave_on_sigsys(int sig, void *info, void *uc, struct trap *rec)
     struct scratch *S = scratch_get(pid, tid, frame);
     if (S) {
         S->resolve = 0;
+        S->hold = 0;
+        S->held = -1;
         S->v[0] = 0;
     }
     long r = judge(nr, a);

@@ -238,7 +238,7 @@ struct target {
     int empty; /* no path: the descriptor's own file (AT_EMPTY_PATH) */
     int ours; /* 1 the exclave's, 0 the host's, -1 for an empty path no one has asked about */
     /* What the exclave's name is (CK_*). CK_NONE is a name that is absent, with the lookup's own error in err. 0 is a
-     * host's name, which the call itself looks up. */
+     * host's name, which the call itself looks up. The host's is CK_NONE only where the walk looked it up. */
     int kind;
     long err;
     int slash; /* the path ends in a slash, which kind leaves out for a call on the name's parent (WALK_PARENT) */
@@ -273,6 +273,10 @@ struct scratch {
     /* the walk ended on a link the re-issue must follow: 1 for a magic link to an object with no path, 2 for an
      * identity file's host link or a link at or below an identity directory, followed on the host (8.4) */
     int follow_end;
+    /* What the walk learnt of a host name at its end (canon). missing is its lookup's error, or 0. held is a descriptor
+     * on it (O_PATH), or -1, which the walk leaves only where hold asks for one, and the caller closes. */
+    int missing;
+    int hold, held;
     struct target t, old; /* what the call's path names, and the first path of a call with two (handler.c) */
     /* openat2's struct open_how as given, for a walk that never touched the exclave (7.4.3) */
     unsigned long how0[3];

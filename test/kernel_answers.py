@@ -2108,6 +2108,24 @@ def top_reach_limit_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]
     return lines_wrong(out, TOP_REACH_LIMIT, {}, by_the_kernel=by_the_kernel)
 
 
+# host_once HOSTDIR (test/progs/host_once.c), measured under bwrap on 7.0. A stat needs no
+# descriptor, and an open takes one before it looks the name up.
+HOST_ONCE: tuple[tuple[str, str | tuple[str, ...] | None], ...] = (
+    ("stat f", "ok 5"),
+    ("stat none", "ENOENT"),
+    ("stat lnk", "ok 5"),
+    ("stat no/f", "ENOENT"),
+    ("open f", "the lowest descriptor"),
+    ("open none", "ENOENT"),
+    ("stat f with no descriptor left", "ok 5"),
+    ("open none with no descriptor left", "EMFILE"),
+)
+
+
+def host_once_wrong(out: str) -> list[str]:
+    return lines_wrong(out, HOST_ONCE, {}, by_the_kernel=False)
+
+
 # seccomp_filter HOSTDIR (test/progs/seccomp_filter.c), measured under bwrap on 7.0. A program's
 # own filter as the kernel applies it, every install in a child of its own. An older kernel lacks
 # some of what the cases use, and those answer as it decides (SECCOMP_FILTER_SINCE).
@@ -2355,5 +2373,6 @@ EXERCISERS: dict[str, Exerciser] = {
         lambda out, world: unwind_frame_wrong(out, musl=tree.musl(world.root, platform.machine())),
         cflags=("-fexceptions",),
     ),
+    "host_once": Exerciser(("HOSTDIR",), _plain(host_once_wrong)),
     "seccomp_filter": Exerciser(("HOSTDIR",), _by_world(seccomp_filter_wrong)),
 }

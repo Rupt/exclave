@@ -1899,16 +1899,29 @@ tree while an exclave process runs.
 **The one-step host check.** Host directories are not cached, so a
 walk through them `lstat`s each one. It does so to follow a host
 symlink in virtual space, and to see the tree's root under another
-name. One `openat2` with `O_PATH`, `O_DIRECTORY` and
-`RESOLVE_NO_SYMLINKS` stands in for those `lstat`s where both hold:
+name. One `openat2` with `O_PATH` and `RESOLVE_NO_SYMLINKS` stands in
+for those `lstat`s where both hold:
 
 - at least three directories lie ahead of the final component;
 - every one is plainly the host's by the rule: not an identity file or
   directory, not on the way to one, not the tree's root by name, not
   under `/proc`, and no `.` or `..`.
 
-The `openat2` succeeds only if each is a directory reached without a
-link.
+Where the walk is to look the final component up as well, and the rule
+gives that plainly to the host too, the `openat2` is of the whole path.
+It succeeds only if no component is a link, and the walk is then done:
+
+- a `stat`, by `newfstatat` or by a `statx` with `AT_NO_AUTOMOUNT`, is
+  asked of the descriptor the `openat2` gave, which the handler then
+  closes;
+- any other call is re-issued on the path. An `open` is, since its
+  descriptor must be the lowest free one, and since it may block, on a
+  FIFO say, where a signal must find it the program's call (7.5.7).
+
+Otherwise a second `openat2`, with `O_DIRECTORY`, is of the directories
+alone, and the final component is the walk's. Where the first answered
+`ENOENT` and the second succeeds, the final component is what is
+missing, and the walk does not look it up again.
 
 Another spelling of the tree's root needs a bind mount, a second mount
 of its filesystem, or a filesystem that folds case, where
@@ -1924,7 +1937,7 @@ read back from `/proc/self/fd`, must be the path itself. A case-folded
 spelling of the tree's root fails this, since the tree's root, pinned
 by the program's mappings, keeps its own name. Any failure, a kernel
 before 5.6 included, leaves the directories to the walk until it
-restarts at a link. The final component is always the walk's.
+restarts at a link.
 
 The assumption is the cache's: no second mount of the tree's
 filesystem appears while an exclave process runs, by the host's hand or
@@ -7163,10 +7176,18 @@ figures of the launcher as a whole.
 4. **Host directories checked in one step** (specified in 7.4.4).
    Where the directories ahead of a walk are all plainly the host's,
    one `openat2` with `RESOLVE_NO_SYMLINKS` stands in for their
-   `lstat`s. The walk handles anything the `openat2` cannot vouch for.
-   Kernels before 5.6 keep the walk. Checks: `host_walk_one_step`,
-   which fails where the launcher could use the check and does not,
-   and `casefold_alias`.
+   `lstat`s, and where the last component is the walk's to look up, for
+   its `lstat` too. A `stat` is asked of the descriptor. The walk
+   handles anything the `openat2` cannot vouch for. Kernels before 5.6
+   keep the walk.
+
+   Taking in the last component makes a `stat` of a file eleven
+   directories deep 3.2 µs rather than 3.9, and an `open` of it 3.7
+   rather than 4.2, the least of nine alternated rounds of 40 000. A
+   missing name there costs the same as before within 3%. Checks:
+   `host_walk_one_step`, which fails where the launcher could use the
+   check and does not, `host_name_looked_up_once`, and
+   `casefold_alias`.
 5. **Relative paths start from the working directory as the kernel
    names it.** `getcwd` and `/proc/self/fd/N` return a path without
    symlinks, so the walk starts with that directory resolved, unless
@@ -7283,7 +7304,7 @@ figures of the launcher as a whole.
     limits a start runs under are as they were (13 item 60). The three
     calls are 5 µs of a start (16.4). Check: `start_maps_once`.
 
-13. **A missing exclave name is looked up once.** The walk finds the
+13. **A missing name is looked up once.** The walk finds the
     name missing and remembers it (7.4.4). A `stat`, an `access`, a
     read-only `open` and the other calls that only read then answer the
     walk's error without a re-issue. That holds for a call whose handler
@@ -7294,6 +7315,11 @@ figures of the launcher as a whole.
     about a quarter less: 1.5 µs rather than 2.0, the least of seven
     alternated rounds of 40 000. Such an `open` with no descriptor left
     is 13 item 68. Check: `missing_looked_up_once`.
+
+    A host name the walk looked up and found missing is not looked up
+    again either, but for an `open`, whose `EMFILE` stays the kernel's,
+    and a path the kernel is to walk from a descriptor. Check:
+    `host_name_looked_up_once`.
 
 Items 4 and 7 are shortcuts past the walk. A shortcut drops every
 question the walk asked, the ones nobody wrote down included. Each
