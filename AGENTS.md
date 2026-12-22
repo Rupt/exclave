@@ -5,7 +5,7 @@ Everything below is a preference with its reason beside it; weigh the
 cost and the benefit and use your judgement.
 
 Start with `README.md`, then `docs/DESIGN.md` in full; `docs/PLAN.md` is
-the working plan towards the first release, edited as items land, and
+the working plan, edited as items land, and
 `docs/RELEASE.md` the steps of a release, the README holding none:
 `scripts/release-prepare N` then `scripts/release-publish N`, which the
 user runs, since when to release is the user's call. The design

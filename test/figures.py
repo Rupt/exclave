@@ -3,7 +3,7 @@
     test/figures.py            print each figure
     test/figures.py --check    compare them with the documents; exit non-zero when one differs
 
-A figure in a document is measured, never guessed (CLAUDE.md). The ones here come from the tree
+A figure in a document is measured, never guessed (AGENTS.md). The ones here come from the tree
 without running anything: the sizes of the launcher's tables, which are the design's own constants,
 and the resolution oracle's default number of paths. Counts and sizes that move as the tree grows
 are not quoted at all. A spelling that no document uses any more fails too, since a pattern that

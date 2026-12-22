@@ -1,13 +1,12 @@
-# Pre-release plan
+# The working plan
 
-This is the working plan for exclave's first public release. It lists
-the items to finish before the release, in the order they are taken,
-and the decisions behind them. It is edited as items land.
+This is the working plan for exclave. It lists the items of work, in
+the order they are taken, and the decisions behind them. It is edited
+as items land.
 
 `docs/DESIGN.md` is the specification and states what is true. This
-document states what is to be done. It does not decide the release
-point. That is decided once every item below is done and the
-investigations at the end have run.
+document states what is to be done. It does not decide when a release
+is made: the user does, and `docs/RELEASE.md` has the steps.
 
 ## Decisions
 
@@ -15,14 +14,14 @@ Taken in November 2026 with the user, each with its reason:
 
 - **The audience** is as general as reasonable. Compilers and build
   tools come first. Python, a Java JDK and TeX Live are the applications
-  the release should serve. Sandboxes that use seccomp's `TRAP` action
-  (browsers, Electron, tor; DESIGN 13 items 5 and 23) are not part of
-  the first release.
-- **Versions are ordinals.** `VERSION` holds a whole number, 0 until
-  the first release, and a release is tagged `vN`. The version names a
+  a release should serve. Sandboxes that use seccomp's `TRAP` action
+  (browsers, Electron, tor; DESIGN 13 items 5 and 23) are left for
+  later.
+- **Versions are ordinals.** `VERSION` holds the last release's whole
+  number, and a release is tagged `vN`. The version names a
   build, with its commit. The formats carry versions of their own
   (DESIGN 6.7).
-- **The first release is x86-64, and aarch64 is experimental.** The
+- **Releases are for x86-64, and aarch64 is experimental.** The
   aarch64 launcher stays built and gated on GitHub's aarch64 runner. It
   is labelled experimental and not fully supported (DESIGN 13
   item 66). An aarch64 release follows later, made on an aarch64
@@ -63,7 +62,7 @@ Taken in November 2026 with the user, each with its reason:
 
 ## Items
 
-Each item follows the method of `CLAUDE.md`: measure, fix, regression,
+Each item follows the method of `AGENTS.md`: measure, fix, regression,
 documents, gate, one commit per item. Status is in brackets.
 
 1. **The documents brought in line with the code** [done]. First came
@@ -71,8 +70,7 @@ documents, gate, one commit per item. Status is in brackets.
    table of 12.1, and the README's page-size and release-contents
    statements. Then the figures rule was applied throughout
    `docs/DESIGN.md`, `README.md` and the exclave README.
-2. **Versioning** [done]: ordinals. `VERSION` is `0` until the first
-   release.
+2. **Versioning** [done]: ordinals (DESIGN 6.7).
 3. **The compatibility baseline** [withdrawn]. Two things are removed
    until a compatibility point is declared: the record of a baseline
    release in `scripts/inputs`, and the compatibility test, a step of
@@ -104,11 +102,11 @@ documents, gate, one commit per item. Status is in brackets.
      processes. It found the launcher's image charged against a small
      data limit, which is now mapped as it fills, and stated what
      remains (DESIGN 13 items 59 to 63).
-8. **The release point** [not decided]. The release point needs the
-   gate, the hosted workflow with the matrix and the release test all
-   passing on one commit, with `docs/DESIGN.md` and `README.md`
-   consistent with it. Then the steps of `docs/RELEASE.md` run on that
-   commit.
+8. **What a release needs** [done]: the gate, and the hosted workflow
+   with the matrix, whose machines take a release as a user does. Both
+   pass on the release's commit, with `docs/DESIGN.md` and `README.md`
+   consistent with it. `scripts/release-prepare` and
+   `scripts/release-publish` run them.
 9. **The suite on the Alpine exclave** [done]. The suite had not run on
    musl since an exerciser took glibc's stack-end symbol. That is
    fixed, as are four tests that asserted glibc's wording, stack minimum
@@ -251,7 +249,7 @@ commit each. Status is in brackets.
     whatever other threads there are. No signal waits for the launcher
     (DESIGN 7.4.4, 7.5.7).
 
-## After the first release
+## Later
 
 - An aarch64 release, built on an aarch64 machine.
 - Sandboxes that use the `TRAP` action (13 items 5 and 23), a design

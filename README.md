@@ -552,7 +552,7 @@ install packages.
 - 17 what each test establishes;
 - 19 the decisions a change is expected to respect.
 
-`docs/RELEASE.md` says how a release is made. `CLAUDE.md` holds working
+`docs/RELEASE.md` says how a release is made. `AGENTS.md` holds working
 notes for contributors and coding agents.
 
 ```
@@ -579,8 +579,8 @@ unpack/     exclave unpack, the step before: a reader for each package format, t
 fetch/      exclave-fetch, the step before that: a fetcher for each kind of repository, and the signature checks
 test/       the suite, the oracles and the other drivers, the unit tests, and progs/, the programs they compile
 scripts/    every command: install-go, install-uv, build, check, gate, extra, matrix, inputs, test, exercise,
-            example, examples, sysroot, figures, profile-spawn, release, reproduce, exclave, exclave-fetch,
-            clean-tmp; lib.sh and steps.sh are sourced
+            example, examples, sysroot, figures, profile-spawn, release, release-prepare, release-publish,
+            reproduce, exclave, exclave-fetch, clean-tmp; lib.sh and steps.sh are sourced
 docs/       DESIGN.md, the design and specification; RELEASE.md, how a release is made; PLAN.md, the working plan
 .github/    the workflow that runs the gate and the matrix on GitHub's runners, when dispatched by hand
 build/      everything a script makes, with .uv/, .go/ and .venv/, the pinned tools; none of it is tracked
