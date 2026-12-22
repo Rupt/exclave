@@ -2606,14 +2606,17 @@ The record's fifth word says whether signals wait in this trap and
 which do. Before a handler that runs meanwhile, for one of the signals
 above, the trampoline lets them in: natively they would have been
 delivered by then, and this handler would otherwise run with them
-blocked, and leave them so by a `longjmp`. Those that its own `sa_mask`
-blocks wait for its return. It does the same for a handler that lands
-on the way out of the trap. Whenever it puts a signal back or lets one
-in, every signal but `SIGSYS` is blocked while the record changes, so
-that no handler runs between with a signal blocked that the record does
-not name. Where the re-issue is made and its answer not yet in the
-record, the trampoline writes it there first, so that a handler let in
-finds the call made.
+blocked, and leave them so by a `longjmp`. Their handlers run first,
+with the program's mask, and what they leave in their frames is the
+program's. The trampoline then sets the mask the kernel had set for
+this handler, on what they left. Meanwhile it keeps this signal's own
+number blocked, since the kernel may have reset its action. It does
+the same for a handler that lands on the way out of the trap. Whenever
+it puts a signal back or lets one in, every signal but `SIGSYS` is
+blocked while the record changes, so that no handler runs between with
+a signal blocked that the record does not name. Where the re-issue is
+made and its answer not yet in the record, the trampoline writes it
+there first, so that a handler let in finds the call made.
 
 **The trap's record.** Every trap has a record of five words on the
 launcher's stack, which the handler's entry stub makes before anything
@@ -2758,9 +2761,10 @@ The presented frame holds:
   the trap site;
 - the mask of this delivery's frame. That is the program's, once the
   signals put back are let in. For a wait that carries a mask it is the
-  mask from before the wait, as natively. For a handler that lands
-  before another the kernel has begun to deliver is entered, it also
-  holds what that other's action blocks, as natively.
+  mask from before the wait, as natively. A handler that lands on
+  another the kernel has begun to deliver, before that is entered, also
+  finds what the other's action blocks, as natively. One that waited
+  and is let in ahead of the other does not.
 
 The trampoline then loads registers for the handler:
 
@@ -2819,13 +2823,13 @@ again from headers the handler may have edited, so a handler's edit
 reaches the program, as on x86-64 it does through the pointer.
 
 The same mask, with `SIGSYS` cleared, goes into the kernel's frame for
-this delivery. The rest of the launcher's handler then runs with it, as
-the program would after the handler's return. What another handler not
-yet entered blocks stays out of the trap's frame, since it is blocked
-until that handler returns and no longer. musl needs this: its
+this delivery. The rest of the launcher's handler then runs with it,
+as the program would after the handler's return. musl needs this: its
 handler, finding a call that is not its cancellable one, blocks its
 cancel signal in the frame and sends the signal again, and that signal
-must stay blocked until the call is done.
+must stay blocked until the call is done. Where the handler landed on
+another not yet entered, what the other blocks stays out of the trap's
+frame, since it is blocked until that handler returns and no longer.
 
 If the registers are unchanged, the launcher's call goes on. The
 kernel restarts the re-issue, or has ended it, as it decided before
@@ -7019,7 +7023,7 @@ By count, a spawn is:
 
 | | native | exclave |
 |---|---|---|
-| syscalls, of the parent and the child (`strace -f -c`) | 37 | 222 |
+| syscalls, of the parent and the child (`strace -f -c`) | 37 | 225 |
 | page faults of the child (`getrusage`) | 55 | 86 |
 | user instructions (`perf stat`) | 126 k | 321 k |
 | kernel instructions | 797 k | 1 384 k |
@@ -7565,6 +7569,8 @@ each opening with its name in bold:
      - a signal to the process that one thread blocks and another opens,
        and a call already made as a handler that waited finds it (7.5.2,
        7.5.7);
+     - the mask a handler that waited leaves in its frame, and the
+       `sa_mask` of one that runs at once after it (7.5.7);
      - a handler that changes its mask in the frame, one that
        `siglongjmp`s out, and one that unwinds;
      - installs from a `vfork` child and from two threads at once, an

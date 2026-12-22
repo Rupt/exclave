@@ -2,7 +2,9 @@
  * - a signal sent to the process while one thread blocks it reaches the thread that opens it;
  * - a handler that runs at once, while another signal rains, runs with the mask its frame shows, and leaves no other
  *   blocked by _longjmp;
- * - a handler that waited is not told that a call already made is still to be made.
+ * - a handler that waited is not told that a call already made is still to be made;
+ * - the mask a handler that waited leaves in its frame is the program's after the call, whatever the sa_mask of one
+ *   that ran at once after it, and that one runs with its own sa_mask blocked all the same.
  * Each case runs for two seconds. Prints one line per case. The kernel is the oracle. */
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -199,6 +201,48 @@ static void *sends_two(void *arg)
         atomic_store(&sent, k);
     }
 }
+/* SIGUSR1 leaves SIGUSR2 blocked in its frame, or nothing. SIGALRM, sent after it, blocks SIGUSR2 while it runs. */
+static volatile sig_atomic_t adds;
+static void h_edits(int s, siginfo_t *si, void *uc)
+{
+    sigset_t *m = &((ucontext_t *)uc)->uc_sigmask;
+    (void)s, (void)si;
+    if (adds) sigaddset(m, SIGUSR2);
+    else sigemptyset(m);
+}
+static void h_own_mask(int s)
+{
+    sigset_t m;
+    (void)s;
+    sigprocmask(SIG_BLOCK, NULL, &m);
+    wrong += !sigismember(&m, SIGUSR2) || !sigismember(&m, SIGALRM);
+}
+static void edits(void)
+{
+    struct sigaction a = {.sa_sigaction = h_edits, .sa_flags = SA_SIGINFO};
+    struct sigaction b = {.sa_handler = h_own_mask, .sa_flags = (int)SA_RESETHAND};
+    struct stat st;
+    pthread_t t;
+    int lost = 0;
+    wrong = 0;
+    sigaddset(&b.sa_mask, SIGUSR2);
+    sigaction(SIGUSR1, &a, NULL);
+    begin(&t, sends_two);
+    double until = now() + 2;
+    for (int k = 1; now() < until; k++) {
+        sigset_t m;
+        adds = k & 1;
+        sigaction(SIGALRM, &b, NULL);
+        atomic_store(&go, k);
+        while (atomic_load(&sent) != k) stat(path, &st);
+        getppid();
+        sigprocmask(SIG_BLOCK, NULL, &m);
+        lost += sigismember(&m, SIGUSR2) != adds;
+        sigprocmask(SIG_SETMASK, &none, NULL);
+    }
+    end(t);
+    printf("a handler that edits its mask before another: %d edits lost, %d without its sa_mask\n", lost, wrong);
+}
 static void already_made(void)
 {
     struct sigaction a = {.sa_sigaction = h_made, .sa_flags = SA_SIGINFO};
@@ -241,6 +285,7 @@ int main(int argc, char **argv)
     }
     to_the_process();
     at_once();
+    edits();
     already_made();
     return 0;
 }

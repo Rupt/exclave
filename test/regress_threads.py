@@ -85,7 +85,8 @@ def signals_in_pairs(ctx: Ctx) -> None:
 
     - A signal sent to the process while one thread blocks it stays with the process.
     - A handler that runs at once runs with the mask its frame shows, whatever else waits.
-    - A handler that waited finds a call already made as made.
+    - A handler that waited finds a call already made as made, and the mask it leaves in its frame
+      is the program's, whatever another that ran at once blocks.
     """
     wrong = exerciser_wrong(ctx, "sigpairs")
     expect(not wrong, "\n".join(wrong))

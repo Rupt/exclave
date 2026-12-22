@@ -2149,6 +2149,7 @@ def sighold_wrong(out: str) -> list[str]:
 SIGPAIRS = (
     "a signal to the process that a thread blocks: 0 lost",
     "a handler that runs at once in a rain: 0 wrong masks, 0 left blocked",
+    "a handler that edits its mask before another: 0 edits lost, 0 without its sa_mask",
     "a mkdir already made: 0 shown as still to be made, 0 failed",
 )
 
