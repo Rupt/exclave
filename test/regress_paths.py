@@ -1343,10 +1343,10 @@ def last_name_judged_after_the_walk(ctx: Ctx) -> None:
 
     The last name is a dot or ends in a slash, and a directory before it is missing, a file or
     without search permission. That is the error, not the call's own for the dot or the slash. A
-    create of a directory's own dots with a slash is EEXIST under O_EXCL. A rename whose names are
-    both wrong answers for the old one. The paths are absolute, relative and by descriptor. An
-    absolute path under RESOLVE_IN_ROOT starts at the descriptor's host directory, and needs no
-    permission above it.
+    create of a directory's own dots with a slash is EEXIST under O_EXCL, from 5.7. A rename whose
+    names are both wrong answers for the old one. The paths are absolute, relative and by
+    descriptor. An absolute path under RESOLVE_IN_ROOT starts at the descriptor's host directory,
+    and needs no permission above it.
     """
     bad = exerciser_wrong(ctx, "last_dots")
     expect(not bad, "; ".join(bad))

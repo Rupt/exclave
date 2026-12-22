@@ -2291,8 +2291,10 @@ LAST_DOTS_CALLS = (
     *("creat", "creat excl", "creat nofollow", "unlink", "rmdir"),
     *("rename from", "rename onto"),
 )
-_A_DOT = ("EISDIR", "EEXIST", "EISDIR", "EISDIR", "EINVAL", "ENOENT", "EBUSY")
-_TWO_DOTS = ("EISDIR", "EEXIST", "EISDIR", "EISDIR", "ENOTEMPTY", "ENOENT", "EBUSY")
+# O_CREAT asks whether a dot is a directory before O_EXCL whether it is there, until 5.7 (do_last)
+_EXCL = "EISDIR" if kernel.version() < (5, 7) else "EEXIST"
+_A_DOT = ("EISDIR", _EXCL, "EISDIR", "EISDIR", "EINVAL", "ENOENT", "EBUSY")
+_TWO_DOTS = ("EISDIR", _EXCL, "EISDIR", "EISDIR", "ENOTEMPTY", "ENOENT", "EBUSY")
 _NO_DIRECTORY = ("EISDIR", "EISDIR", "EISDIR", "ENOTDIR", "ENOTDIR", "ENOENT", "ENOTDIR")
 LAST_DOTS: dict[str, tuple[str, ...]] = {
     **{f"shut/{last}": ("EACCES",) * 7 for last in (".", "..", "./", "../", "x/", "none/")},

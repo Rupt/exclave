@@ -497,13 +497,13 @@ static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
     /* lookup_fast_for_open: O_CREAT with a trailing slash is EISDIR before any lookup. A last name that is "." or ".."
      * is the directory itself (handle_dots), where do_open answers O_EXCL's EEXIST before EISDIR, as for any
      * directory. */
-    if (creat && t->slash) {
-        int special = last_special(S->given);
-        if (t->ours && !special) return -EISDIR;
-        /* The kernel judges a host's name, once it has walked there. The re-issue names what the dots reached, whose
-         * slash would be the EISDIR of a name. */
+    if (creat && t->ours && t->slash && !last_special(S->given)) return -EISDIR;
+    /* The kernel judges a host's name, once it has walked there. The re-issue names the directory that dots reached. It
+     * ends in a dot too, since a name there has another answer under O_EXCL before 5.7, and with a slash on all. */
+    if (creat && !t->ours && !t->as_given && last_special(S->given)) {
         size_t l = xstrlen(t->real);
-        if (!t->ours && !t->as_given && special && l > 1 && t->real[l - 1] == '/') t->real[l - 1] = 0;
+        while (l > 1 && t->real[l - 1] == '/') t->real[--l] = 0;
+        if (l + sizeof "/." <= PATH_MAX) scat(t->real, l > 1 ? "/." : ".", PATH_MAX);
     }
     /* The kernel protects a running program, and the launcher protects the one it loaded (13 items 29 and 40). That
      * is a regular file. A directory wanted of it (O_DIRECTORY, O_TMPFILE) refuses with the lookup's ENOTDIR first,
