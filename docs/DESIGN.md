@@ -6048,7 +6048,11 @@ found. By what they concern:
     - A handler that does not wait runs after those that did, and is
       lost where one of them leaves by `siglongjmp`. The kernel has
       taken its signal by then. Natively that takes both signals to
-      arrive before either handler is entered.
+      arrive before either handler is entered. A handler that waited
+      runs meanwhile with the other's signal blocked, though its frame
+      shows it open, since a second of a one-shot signal would find the
+      default action and could end the process. One that leaves by
+      `_longjmp`, which sets no mask, leaves that signal blocked.
     - A tracer stops twice for a signal that waited, at its arrival and
       at its delivery. For a handler without `SA_SIGINFO` the second
       stop shows the process itself as the sender.

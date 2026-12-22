@@ -84,7 +84,8 @@ def signals_in_pairs(ctx: Ctx) -> None:
     """7.5.2, 7.5.7: two signals, or two threads, about one trapped call.
 
     - A signal sent to the process while one thread blocks it stays with the process.
-    - A handler that runs at once runs with the mask its frame shows, whatever else waits.
+    - A handler that runs at once runs with the mask its frame shows, whatever else waits. One of
+      a real-time signal with another of its number queued does too.
     - A handler that waited finds a call already made as made, and the mask it leaves in its frame
       is the program's, whatever another that ran at once blocks.
     """

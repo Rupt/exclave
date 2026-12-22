@@ -2,10 +2,11 @@
  * - a signal sent to the process while one thread blocks it reaches the thread that opens it;
  * - a handler that runs at once, while another signal rains, runs with the mask its frame shows, and leaves no other
  *   blocked by _longjmp;
+ * - so does a real-time signal's with another of its number queued, and a third signal after them;
  * - a handler that waited is not told that a call already made is still to be made;
  * - the mask a handler that waited leaves in its frame is the program's after the call, whatever the sa_mask of one
  *   that ran at once after it, and that one runs with its own sa_mask blocked all the same.
- * Each case runs for two seconds. Prints one line per case. The kernel is the oracle. */
+ * Each case runs for two seconds or three. Prints one line per case. The kernel is the oracle. */
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include <pthread.h>
@@ -158,6 +159,49 @@ static void at_once(void)
     printf("a handler that runs at once in a rain: %d wrong masks, %d left blocked\n", wrong, left);
 }
 
+/* two of a real-time signal, then SIGUSR1 */
+static void *sends_three(void *arg)
+{
+    unsigned r = 1;
+    (void)arg;
+    for (int k = 0;;) {
+        while (atomic_load(&go) == k)
+            if (atomic_load(&stop)) return NULL;
+        k++;
+        spin((next(&r) >> 18) % 3000);
+        syscall(SYS_tgkill, me, me, SIGRTMIN);
+        syscall(SYS_tgkill, me, me, SIGRTMIN);
+        spin((r >> 16) % 600);
+        syscall(SYS_tgkill, me, me, SIGUSR1);
+        atomic_store(&sent, k);
+    }
+}
+static void h_shown(int s, siginfo_t *si, void *uc)
+{
+    sigset_t m;
+    (void)s, (void)si;
+    sigprocmask(SIG_BLOCK, NULL, &m);
+    wrong += sigismember(&m, SIGUSR1) != sigismember(&((ucontext_t *)uc)->uc_sigmask, SIGUSR1);
+}
+static void queued(void)
+{
+    struct sigaction a = {.sa_handler = h_none}, b = {.sa_sigaction = h_shown, .sa_flags = SA_SIGINFO};
+    struct stat st;
+    pthread_t t;
+    wrong = 0;
+    sigaction(SIGUSR1, &a, NULL);
+    sigaction(SIGRTMIN, &b, NULL);
+    begin(&t, sends_three);
+    double until = now() + 3;
+    for (int k = 1; now() < until; k++) {
+        atomic_store(&go, k);
+        while (atomic_load(&sent) != k) stat(path, &st);
+        getppid();
+    }
+    end(t);
+    printf("a real-time signal with another queued: %d wrong masks\n", wrong);
+}
+
 /* mkdir of path, the syscall instruction in this program's own text */
 static long make(void)
 {
@@ -286,6 +330,7 @@ int main(int argc, char **argv)
     to_the_process();
     at_once();
     edits();
+    queued();
     already_made();
     return 0;
 }

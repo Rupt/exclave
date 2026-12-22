@@ -280,8 +280,9 @@ TRAMP static void let_waiting_in(struct tramp_block *b, const struct under *u)
 {
     char *top = UC_OF(b->kframe);
     unsigned long all = ~SIGSYS_BIT, now, program = *mask_of(u->uc), bit = 1UL << (b->sig - 1);
-    /* what the record says was put back, and on the way out whatever the trap's frame does not block */
-    unsigned long own = *mask_of(top) & ~program & ~u->keep & all & (u->rec ? u->rec->held : all);
+    /* What the record says was put back, this delivery's frame aside: one may have been since, as put_back failed for
+     * this one. On the way out it is whatever the trap's frame does not block. */
+    unsigned long own = (u->rec ? u->rec->held : *mask_of(top)) & ~program & ~u->keep & all;
     if (!own) return;
     __sc6(NR_rt_sigprocmask, SIG_SETMASK, (long)&all, (long)&now, KSIGSET_SIZE, 0, 0);
     struct trap over = {.magic = TRAP_MAGIC, .uc = u->uc, .answer = ANSWER_NONE, .redirected = 1, .held = 0};
