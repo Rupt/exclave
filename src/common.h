@@ -228,6 +228,23 @@ int manifest_parse(const char *buf, size_t len, struct exclave *c, char *err, si
  * - real is the working directory;
  * - given is the loader's name as the program spells it, across the walk that resolves it;
  * - extra is the program headers. */
+/* What a path names (handler.c, 7.4.3): everything a handler needs to know of it. The strings are the scratch's, of
+ * PATH_MAX each. */
+struct target {
+    char *v; /* the virtual path */
+    char *real; /* the path the kernel is asked for, a wrapper's original in its place (7.4.4) */
+    char *given; /* the path as the program gave it */
+    int dfd; /* the descriptor given is relative to, or AT_FDCWD */
+    int empty; /* no path: the descriptor's own file (AT_EMPTY_PATH) */
+    int ours; /* 1 the exclave's, 0 the host's, -1 for an empty path no one has asked about */
+    /* What the exclave's name is (CK_*). CK_NONE is a name that is absent, with the lookup's own error in err. 0 is a
+     * host's name, which the call itself looks up. */
+    int kind;
+    long err;
+    int slash; /* the path ends in a slash, which kind leaves out for a call on the name's parent (WALK_PARENT) */
+    int as_given; /* re-issued as given, relative to dfd: a walk that stayed the host's (7.4.3) */
+    int follow_end; /* the walk ended on a link the kernel is to follow (struct scratch) */
+};
 struct scratch {
     /* canon's working buffers: the walk's remaining path (a directory and a relative path, or a link's text and the
      * rest, each under PATH_MAX), the directory so far, its real path and a link's text. real and v are what canon
@@ -238,7 +255,6 @@ struct scratch {
     char comp[PATH_MAX]; /* canon's own: the component in hand, or a descriptor's number for a magic link */
     char given[PATH_MAX]; /* the path as the program gave it (resolve), read by the checks the kernel makes on it */
     char given2[PATH_MAX]; /* the first path of a two-path syscall as given, for its re-issue as given */
-    int dfd; /* the descriptor the path was given relative to, AT_FDCWD for the working directory (resolve) */
     /* the first path of a two-path syscall, the directory a scoped openat2 walk may not leave, or the
      * name an exec'd program is exec'd by as the kernel spells it (7.4.5); canon never writes it */
     char v2[PATH_MAX];
@@ -257,6 +273,7 @@ struct scratch {
     /* the walk ended on a link the re-issue must follow: 1 for a magic link to an object with no path, 2 for an
      * identity file's host link or a link at or below an identity directory, followed on the host (8.4) */
     int follow_end;
+    struct target t, old; /* what the call's path names, and the first path of a call with two (handler.c) */
     /* openat2's struct open_how as given, for a walk that never touched the exclave (7.4.3) */
     unsigned long how0[3];
 };
@@ -306,11 +323,14 @@ int vis_in_data(const char *v); /* 1 if v lies under a data directory (6.2) */
 void cache_init(pid_t pid, void *page); /* pid is the process's own, page the lock's, mapped already, or 0 */
 /* 1 when the caller, pid, shares the memory of its parent, ppid: a vfork child (7.5.4), by the cache's own page */
 int vfork_child(pid_t pid, pid_t ppid);
-enum { CK_NONE = 1, CK_DIR, CK_LINK, CK_FILE, CK_WRAPPER };
+/* What a name is. CK_NONE is a name the kernel answered ENOENT for. CK_FILE is a regular file, CK_WRAPPER one with an
+ * original, and CK_SPECIAL a device, a FIFO or a socket. */
+enum { CK_NONE = 1, CK_DIR, CK_LINK, CK_FILE, CK_WRAPPER, CK_SPECIAL };
 int cache_get(const char *v, char *link_out); /* 0 on a miss. link_out, PATH_MAX, gets a symlink's text */
 void cache_put(const char *v, int kind, const char *link);
-/* one lstat on a miss, and one more, of the original, for a file with the launcher's inode or size. Answers 0 only if
- * a readlink raced. */
+/* One lstat on a miss, and one more, of the original, for a file with the launcher's inode or size. Answers the kind,
+ * with a link's text in tmp, or the negative errno of a lookup that answered anything but ENOENT, which is not
+ * remembered. */
 int cache_classify(const char *v, const char *real, char *tmp);
 
 /* ---------- canonicalisation (canon.c) ---------- */
@@ -327,6 +347,7 @@ int cache_classify(const char *v, const char *real, char *tmp);
 _Static_assert(WALK_FOLLOW == 1, "a caller passes a truth value for it: follow, or do not");
 int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *out); /* 0 or -errno */
 int through_magic(struct scratch *S, const char *path, int dfd, char *out);
+void target_from_walk(struct scratch *S, int parent);
 int fd_virtual(int fd, char *out);
 long fd_real_path(int fd, char *out); /* the kernel's own name for the descriptor, its length or -errno */
 int cwd_virtual(char *out);

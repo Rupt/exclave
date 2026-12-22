@@ -885,7 +885,7 @@ char *to_real(const char *v, char *out, char *tmp)
     to_real_exec(v, out);
     if (!C.rootlen || !starts_dir(out, C.root)) return out;
     int k = cache_classify(v, out, tmp);                       /* the wrapper check, remembered (7.4.4) */
-    if ((k == CK_WRAPPER || (!k && is_wrapper_real(out, tmp))) && payload_of(out, tmp)) scpy(out, tmp, PATH_MAX);
+    if (k == CK_WRAPPER && payload_of(out, tmp)) scpy(out, tmp, PATH_MAX);
     return out;
 }
 /* the longest prefix of v at a '/' boundary that the rule maps (R_EXREAL), with *at its length, or 0. As rule_facts. */

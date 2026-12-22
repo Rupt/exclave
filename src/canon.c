@@ -504,7 +504,7 @@ static int walk_splice(struct scratch *S, struct walk *w, const char *text)
 
 /* The walk goes on from S->cur as it stands. Either the one-step host check stood in for the directories before the
  * final component, or the component was the tree's root by another name and the walk is at /. */
-enum { CK_ONWARD = CK_WRAPPER + 1 };
+enum { CK_ONWARD = CK_SPECIAL + 1 };
 
 /* A host component, its real path in S->real, by its lstat. Answers one of:
  * - its kind, with its error in *err for CK_NONE and the link's text in S->tmp for CK_LINK;
@@ -528,7 +528,7 @@ static int host_component(struct scratch *S, struct walk *w, int last, int *err)
         }
         return CK_DIR;
     }
-    if ((st.st_mode & S_IFMT) != S_IFLNK) return CK_FILE;
+    if ((st.st_mode & S_IFMT) != S_IFLNK) return (st.st_mode & S_IFMT) == S_IFREG ? CK_FILE : CK_SPECIAL;
     /* a link the walk must follow and cannot read answers its own error, EACCES for another process's magic link
      * (get_link). The last component is followed here too. */
     long n = sys_readlink(real, tmp, PATH_MAX - 1);
@@ -565,7 +565,7 @@ static int identity_component(struct scratch *S, struct walk *w, int last, int *
         return CK_NONE;
     }
     if ((st.st_mode & S_IFMT) == S_IFDIR) return CK_DIR;
-    if ((st.st_mode & S_IFMT) != S_IFLNK) return CK_FILE;
+    if ((st.st_mode & S_IFMT) != S_IFLNK) return (st.st_mode & S_IFMT) == S_IFREG ? CK_FILE : CK_SPECIAL;
     if (last) {
         S->follow_end = 2;
         return CK_FILE;
@@ -587,6 +587,16 @@ static int identity_component(struct scratch *S, struct walk *w, int last, int *
         return CK_ONWARD;
     }
     return CK_DIR;
+}
+/* cache_classify for an exclave path without a trailing slash. The walk has passed the directory above v. A tree that
+ * holds a file or a looping link there, on the way to an identity file (8.4), therefore lacks v like any other name:
+ * ENOENT. */
+static int exclave_kind(const char *v, const char *real, char *tmp)
+{
+    int k = cache_classify(v, real, tmp);
+    if ((k != -ENOTDIR && k != -ELOOP) || !starts_dir(real, C.root)) return k;
+    cache_put(v, CK_NONE, 0);
+    return CK_NONE;
 }
 
 /* the component at the end of S->cur, by the rule and then by the cache or an lstat. Answers its kind as
@@ -625,14 +635,15 @@ static int walk_classify(struct scratch *S, struct walk *w, int last, int *err)
         /* 7.4.4: the exclave's components are remembered for the process's life. The real path is made only for a
          * component not yet remembered. */
         int kind = cache_get(cur, tmp);
-        if (kind && kind != CK_NONE) return kind;
-        /* to_real_exec's answer for an exclave path. cur is never "/" here. */
+        if (kind) return kind;
+        /* to_real_exec's answer for an exclave path. cur is never "/" here. A name mapped outside the tree has no place
+         * there and lies under the launcher, a file (vis.c tree_real_of). Its ENOTDIR is what a chroot answers for a
+         * name under a file. */
         vis_exclave_real(cur, real);
-        if (!kind) kind = cache_classify(cur, real, tmp);
-        /* A name mapped outside the tree has no place there and lies under the launcher, a file (vis.c tree_real_of). A
-         * chroot answers the same for a name under a file. */
-        if ((!kind || kind == CK_NONE) && !starts_dir(real, C.root)) *err = -ENOTDIR;
-        return kind ? kind : CK_NONE;
+        kind = exclave_kind(cur, real, tmp);
+        if (kind > 0) return kind;
+        *err = kind;
+        return CK_NONE;
     }
     /* the one-step host check, standing in for the directories before the final component */
     if (!last && !w->rf && !w->chain_failed && (chain = host_chain(S, cur, &w->rp)) > 0) return CK_ONWARD;
@@ -779,4 +790,33 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
     scpy(out, cur, PATH_MAX);
     if (trailing && !(out[0] == '/' && out[1] == 0)) scat(out, "/", PATH_MAX);
     return 0;
+}
+
+/* Completes S->t from a walk's end, S->v: whose it is, what it is and its real path. parent says the call looks the
+ * last name up in its parent (WALK_PARENT). */
+void target_from_walk(struct scratch *S, int parent)
+{
+    struct target *t = &S->t;
+    size_t l = xstrlen(t->v);
+    t->slash = l > 1 && t->v[l - 1] == '/';
+    t->follow_end = S->follow_end;
+    t->as_given = !S->touched_exclave && t->dfd != AT_FDCWD;
+    t->ours = is_exclave_path(t->v);
+    if (!t->ours) {
+        to_real_exec(t->v, t->real);
+        t->kind = 0;
+        t->err = 0;
+        return;
+    }
+    /* 7.4.4: what an exclave path is, remembered. The lookup is of the name. A slash then asks for a directory, but
+     * not of a call on the parent, which judges the slash itself. */
+    vis_exclave_real(t->v, t->real);
+    size_t rl = xstrlen(t->real);
+    if (t->slash) t->v[l - 1] = 0, t->real[rl - 1] = 0;
+    int k = exclave_kind(t->v, t->real, S->tmp);
+    if (t->slash) t->v[l - 1] = '/', t->real[rl - 1] = '/';
+    if (t->slash && !parent && k > CK_NONE && k != CK_DIR) k = -ENOTDIR;
+    t->kind = k < 0 ? CK_NONE : k;
+    t->err = k < 0 ? k : k == CK_NONE ? -ENOENT : 0;
+    if (k == CK_WRAPPER && payload_of(t->real, S->tmp)) scpy(t->real, S->tmp, PATH_MAX);
 }

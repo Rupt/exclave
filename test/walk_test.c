@@ -813,13 +813,47 @@ static void start(void)
     want_start();
 }
 
-/* a path asked both ways in the world as it stands: 0 where the answers agree, 1 with why where they do not */
 static char why[4 * LEN + 128];
+#define DIFFERS(...) return snprintf(why, sizeof why, __VA_ARGS__) > 0
+/* The target the handlers read (target_from_walk), against the world itself: whose the name is, what it is and where.
+ * v is the walk's answer, with its trailing slash. */
+static int target_differs(const char *v, int mode)
+{
+    static char tv[PATH_MAX], real[PATH_MAX];
+    char bare[LEN], want[LEN], name[LEN];
+    struct node *at;
+    snprintf(tv, sizeof tv, "%s", v);
+    S.t = (struct target){.v = tv, .real = real, .given = S.given, .dfd = AT_FDCWD};
+    target_from_walk(&S, (mode & WALK_PARENT) != 0);
+    const struct target *t = &S.t;
+    size_t n = strlen(v);
+    int slash = n > 1 && v[n - 1] == '/';
+    cut(bare, v, n - (size_t)slash);
+    int host = want_host(bare);
+    if (strcmp(tv, v) != 0) DIFFERS("%.500s: the target's path is %.500s", v, tv);
+    if (t->ours == host) DIFFERS("%.500s: the target is %s", v, host ? "ours" : "the host's");
+    if (t->slash != slash) DIFFERS("%.500s: the target's slash is %d", v, t->slash);
+    if (t->as_given) DIFFERS("%.500s: a path from the working directory is re-issued as given", v);
+    if (host) {
+        if (t->kind || t->err) DIFFERS("%.500s: a host path's target has kind %d", v, t->kind);
+        return 0;
+    }
+    /* a slash is a part of the lookup, unless the name is looked up in its parent */
+    want_real(bare, want);
+    int e = host_walk(want, 0, name, &at), kind = CK_NONE;
+    /* a name is absent under a file or a looping link that the walk passed on the way to an identity file */
+    if ((e == -ENOTDIR || e == -ELOOP) && under(want, tree)) e = -ENOENT;
+    if (e == 0) kind = at->kind == DIR ? CK_DIR : at->kind == LINK ? CK_LINK : at->wrapper ? CK_WRAPPER : CK_FILE;
+    if (e == 0 && slash && !(mode & WALK_PARENT) && at->kind != DIR) kind = CK_NONE, e = -ENOTDIR;
+    if (t->kind != kind) DIFFERS("%.500s: the target's kind is %d, and the tree's is %d", v, t->kind, kind);
+    if (t->err != e) DIFFERS("%.500s: the target's error is %ld, and the kernel's %d", v, t->err, e);
+    return 0;
+}
+/* a path asked both ways in the world as it stands: 0 where the answers agree, 1 with why where they do not */
 static int differs(const char *path, int mode)
 {
     static char out[PATH_MAX], real[PATH_MAX], tmp[PATH_MAX];
     struct answer w;
-#define DIFFERS(...) return snprintf(why, sizeof why, __VA_ARGS__) > 0
     want_walk(path, mode, &w);
     int r = canon(&S, path, AT_FDCWD, mode, out);
     if (r != w.err) DIFFERS("canon answers %d, and the walk stated plainly %d %s", r, w.err, w.path);
@@ -828,6 +862,7 @@ static int differs(const char *path, int mode)
     if (r < 0) return 0;
     if (strcmp(out, w.path) != 0) DIFFERS("canon answers %.500s, and the walk stated plainly %s", out, w.path);
     if ((S.follow_end == 2) != w.host_follows) DIFFERS("%.500s: canon's follow_end is %d", out, S.follow_end);
+    if (target_differs(out, mode)) return 1;
     size_t n = strlen(out);
     if (n > 1 && out[n - 1] == '/') out[--n] = 0;
     int host = want_host(out);

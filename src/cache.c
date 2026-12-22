@@ -1,8 +1,8 @@
 /* cache.c — the canonicalisation cache (DESIGN.md 7.4.4).
  *
  * Nothing inside an exclave modifies an exclave path, so what a component
- * is (a directory, a symlink and its text, absent, a plain file, a wrapper)
- * is stable for the life of the process. The cache remembers it. Host-owned
+ * is (a directory, a symlink and its text, absent, a file, a wrapper, a
+ * special file) is stable for the life of the process. The cache remembers it. Host-owned
  * paths are never cached.
  *
  * The table is per process, copied by fork and shared by threads. Entries
@@ -211,15 +211,18 @@ int cache_classify(const char *v, const char *real, char *tmp)
     int k = cache_get(v, tmp);
     if (k) return k;
     struct kstat st;
-    if (sys_lstat(real, &st) < 0) k = CK_NONE;
+    long e = sys_lstat(real, &st);
+    /* any other error is not a name's absence: ENOTDIR for a slash after a file, EACCES, EILSEQ */
+    if (e < 0 && e != -ENOENT) return (int)e;
+    if (e < 0) k = CK_NONE;
     else if ((st.st_mode & S_IFMT) == S_IFDIR) k = CK_DIR;
     else if ((st.st_mode & S_IFMT) == S_IFLNK) {
         long n = sys_readlink(real, tmp, PATH_MAX - 1);
-        if (n < 0) return 0;                                          /* raced or unreadable: not cached */
+        if (n < 0) return (int)n;                                     /* raced or unreadable: not cached */
         tmp[n] = 0;
         k = CK_LINK;
     } else if (is_wrapper_st(real, &st, tmp)) k = CK_WRAPPER; /* by the lstat just made */
-    else k = CK_FILE;
+    else k = (st.st_mode & S_IFMT) == S_IFREG ? CK_FILE : CK_SPECIAL;
     cache_put(v, k, k == CK_LINK ? tmp : 0);
     return k;
 }

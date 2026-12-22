@@ -1576,6 +1576,15 @@ from the host.
 Which error comes first on an exclave path, as the kernel orders them
 on a read-only bind mount, is 8.2's.
 
+**The target.** A handler resolves its path into one record, `struct
+target` (`src/common.h`): whose the path is, what an exclave path is or
+the error of its lookup, its real path, and whether the call is
+re-issued on that or as given. The handler answers from the record, and
+`reissue` puts it in the call's arguments, by a table of where each call
+keeps its path and its no-follow flag. A call on two paths goes through
+`reissue_two`, and `bind` through the same check of whose the path is.
+An exec changes no file and builds its own call (7.4.5).
+
 **The legacy forms.** x86-64 keeps calls from before the `*at` calls,
 such as `open`, `stat`, `access` and `unlink`. In the kernel, each is
 its `*at` call, relative to the working directory, with the flag its
@@ -3066,8 +3075,10 @@ finds a breach.
 
 - **No call changes the tree.** Each handler of a call that could
   change a file answers for an exclave path itself, by the rules of
-  8.2, and re-issues the call for a host path alone. The syscall probe
-  compares the answers with a read-only bind mount's (17 item 7).
+  8.2. A call on a path is re-issued in one place, `reissue` in
+  `src/handler.c` (7.4.3). It ends the process where such a call would
+  carry a path of the tree. The syscall probe compares the answers with
+  a read-only bind mount's (17 item 7).
 - **A name has one owner, and a walk decides it in virtual space.**
   `src/vis.c` alone holds the rule (8.1), and `src/canon.c` alone
   follows links (7.4.4). `test/walk_test.c` compares both with a plain

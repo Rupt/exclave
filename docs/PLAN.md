@@ -217,10 +217,10 @@ commit each. Status is in brackets.
     in the gate's unit step, and for longer in `scripts/extra`
     (`test/walk_test.c`). It found an error that changed once the cache
     held it, and the limitation now DESIGN 13 item 67.
-24. **A typed target** [open]: the walk answers whose the path is, what
+24. **A typed target** [done]: the walk answers whose the path is, what
     it is, its error, its real path and how to re-issue it, in place of
     a string and flags each handler reads again.
-25. **One re-issue point** [open]: every path call leaves through one
+25. **One re-issue point** [done]: every path call leaves through one
     function, which ends the process where a call that changes a file
     would carry a tree path.
 26. **One lookup for a miss** [open]: a tree path the walk found
