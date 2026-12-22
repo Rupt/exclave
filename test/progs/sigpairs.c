@@ -141,9 +141,11 @@ static void at_once(void)
         sigaction(SIGALRM, &b, NULL);
         int was = tick, how;
         struct itimerspec in = {{0, 0}, {0, 1000 + (r >> 16) % 6000}};
-        timer_settime(timer, 0, &in, NULL);
-        if (!(how = _setjmp(out)))
+        /* the timer after the jump's target is set, since it may fire at once */
+        if (!(how = _setjmp(out))) {
+            timer_settime(timer, 0, &in, NULL);
             while (tick == was) stat(path, &st);
+        }
         sigset_t m;
         sigprocmask(SIG_BLOCK, NULL, &m);
         left += how == 1 && sigismember(&m, SIGUSR1);
