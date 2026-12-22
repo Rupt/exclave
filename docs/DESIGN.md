@@ -5255,9 +5255,10 @@ found. By what they concern:
     A directory above the working one may have no search permission for
     the caller. The kernel then still resolves a relative path. The
     handler names the working directory in full, so a path to that
-    directory or below it is `EACCES`. A path that climbs out of it with
-    `..` is answered as the kernel does, unless the walk starts at the
-    root (7.4.3), as it does on btrfs. That one is `EACCES` too
+    directory, or to any other below the one without the permission, is
+    `EACCES`. A path that climbs with `..` to that one or above it is
+    answered as the kernel does, unless the walk starts at the root
+    (7.4.3), as it does on btrfs. That one is `EACCES` too
     (`test/progs/dots_search.c`).
 
     A path relative to a descriptor has none of these problems: one whose walk
@@ -5360,7 +5361,9 @@ found. By what they concern:
 
     A walk that touches the exclave does so by starting in it, or by
     entering it or restarting at the root, the tree's, through an
-    absolute path, a link target or `..`. Such a walk sees two mounts
+    absolute path, a link target or `..`. Under `RESOLVE_IN_ROOT` an
+    absolute path restarts at the descriptor's directory instead, which
+    may be the host's. A walk that touches the exclave sees two mounts
     under `RESOLVE_NO_XDEV`, the exclave and the host, and not the
     host's own mount boundaries (7.4.3). `RESOLVE_CACHED` is dropped
     where the kernel would look the path up.
@@ -7593,6 +7596,8 @@ each opening with its name in bold:
        walk was re-issued as given;
      - `.` and `..` in a directory the caller may not search, and above a
        working directory below one (`dots_search`, 7.4.3);
+     - a create, a delete and a rename whose last name is a dot or ends
+       in a slash, where the walk to it fails (`last_dots`);
      - the scratch pool under contention (`test/scratch_test.c`);
      - the path walk and the visibility rule on a few hundred small
        filesystems made in memory, each a host and a tree full of

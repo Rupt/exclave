@@ -2285,6 +2285,42 @@ def dots_search_wrong(
     return lines_wrong(out, want, limited, by_the_kernel=by_the_kernel)
 
 
+# last_dots HOSTDIR (test/progs/last_dots.c), measured under bwrap on 7.0. The walk to the last name
+# answers before anything the call makes of a dot or a slash there.
+LAST_DOTS_CALLS = (
+    *("creat", "creat excl", "creat nofollow", "unlink", "rmdir"),
+    *("rename from", "rename onto"),
+)
+_A_DOT = ("EISDIR", "EEXIST", "EISDIR", "EISDIR", "EINVAL", "ENOENT", "EBUSY")
+_TWO_DOTS = ("EISDIR", "EEXIST", "EISDIR", "EISDIR", "ENOTEMPTY", "ENOENT", "EBUSY")
+_NO_DIRECTORY = ("EISDIR", "EISDIR", "EISDIR", "ENOTDIR", "ENOTDIR", "ENOENT", "ENOTDIR")
+LAST_DOTS: dict[str, tuple[str, ...]] = {
+    **{f"shut/{last}": ("EACCES",) * 7 for last in (".", "..", "./", "../", "x/", "none/")},
+    **{f"none/{last}": ("ENOENT",) * 7 for last in (".", "x/..", "x/")},
+    **{f"file/{last}": ("ENOTDIR",) * 7 for last in (".", "../", "x/")},
+    "open/none/": ("EISDIR", "EISDIR", "EISDIR", "ENOENT", "ENOENT", "ENOENT", "ENOTDIR"),
+    "open/x/": ("EISDIR", "EISDIR", "EISDIR", "EISDIR", "ENOTEMPTY", "ENOENT", "ENOTDIR"),
+    **dict.fromkeys(("open/file/", "link/", "dangle/"), _NO_DIRECTORY),
+    **dict.fromkeys(("open/x/.", "./", "."), _A_DOT),
+    **dict.fromkeys(("open/x/../", "../", ".."), _TWO_DOTS),
+}
+LAST_DOTS_SCOPED = ("keep", "/keep", "/..", "/../keep", "/none", "/")
+
+
+def last_dots_wrong(out: str, lacks: Callable[[str], bool]) -> list[str]:
+    """The lines that are not the kernel's, `lacks` saying which syscalls it is without."""
+    want = [
+        f"{call} {spelt}{path}: {answer}"
+        for path, answers in LAST_DOTS.items()
+        for spelt in ("", "absolute ", "by descriptor ")
+        for call, answer in zip(LAST_DOTS_CALLS, answers, strict=True)
+    ]
+    for path in LAST_DOTS_SCOPED:
+        found = "ENOENT" if path == "/none" else "ok"
+        want.append(f"openat2 in root {path}: {'ENOSYS' if lacks('openat2') else found}")
+    return same_lines_wrong("\n".join(sorted(out.splitlines())), tuple(sorted(want)))
+
+
 # seccomp_filter HOSTDIR (test/progs/seccomp_filter.c), measured under bwrap on 7.0. A program's
 # own filter as the kernel applies it, every install in a child of its own. An older kernel lacks
 # some of what the cases use, and those answer as it decides (SECCOMP_FILTER_SINCE).
@@ -2544,5 +2580,6 @@ EXERCISERS: dict[str, Exerciser] = {
             out, by_the_kernel=world.by_the_kernel, from_root=not tree.mounted_once(world.root)
         ),
     ),
+    "last_dots": Exerciser(("HOSTDIR",), lambda out, _world: last_dots_wrong(out, _lacks)),
     "seccomp_filter": Exerciser(("HOSTDIR",), _by_world(seccomp_filter_wrong)),
 }

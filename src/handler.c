@@ -497,7 +497,14 @@ static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
     /* lookup_fast_for_open: O_CREAT with a trailing slash is EISDIR before any lookup. A last name that is "." or ".."
      * is the directory itself (handle_dots), where do_open answers O_EXCL's EEXIST before EISDIR, as for any
      * directory. */
-    if (creat && t->slash && !last_special(S->given)) return -EISDIR;
+    if (creat && t->slash) {
+        int special = last_special(S->given);
+        if (t->ours && !special) return -EISDIR;
+        /* The kernel judges a host's name, once it has walked there. The re-issue names what the dots reached, whose
+         * slash would be the EISDIR of a name. */
+        size_t l = xstrlen(t->real);
+        if (!t->ours && !t->as_given && special && l > 1 && t->real[l - 1] == '/') t->real[l - 1] = 0;
+    }
     /* The kernel protects a running program, and the launcher protects the one it loaded (13 items 29 and 40). That
      * is a regular file. A directory wanted of it (O_DIRECTORY, O_TMPFILE) refuses with the lookup's ENOTDIR first,
      * from the rules below or from the re-issue. may_open checks the permission first, EACCES, and O_TRUNC asks for
@@ -1503,7 +1510,8 @@ static long do_unlink(struct scratch *S, long *a)
     if ((unsigned)fl & ~(unsigned)AT_REMOVEDIR) return -EINVAL;
     if ((r = resolve(S, a, 1, 0, WALK_PARENT, 0)) < 0) return r == -ENAMETOOLONG ? delete_overlong(S, (int)a[0]) : r;
     /* for an identity symlink, the host's link is what is deleted */
-    r = ro_delete(&S->t, last_special(S->given), (fl & AT_REMOVEDIR) != 0);
+    /* a host path as given is the kernel's to walk before the last name is judged */
+    r = S->t.as_given ? RO_KERNEL : ro_delete(&S->t, last_special(S->given), (fl & AT_REMOVEDIR) != 0);
     return r ? r : reissue(S, NR_unlinkat, a);
 }
 
@@ -1531,6 +1539,20 @@ static long parent_kept(struct scratch *S, const char *given, int dfd, int sp, c
     return 0;
 }
 
+/* An error r of a rename that comes after the walk to the old name (do_renameat2). A host's old name is walked to by
+ * the re-issue, so that walk's own error is asked for here, by the name without its slashes. */
+static long after_old(struct scratch *S, long r)
+{
+    const struct target *old = &S->old;
+    if (old->ours) return r;
+    scpy(S->tmp, old->as_given ? old->given : old->real, PATH_MAX);
+    size_t l = xstrlen(S->tmp);
+    while (l > 1 && S->tmp[l - 1] == '/') S->tmp[--l] = 0;
+    struct kstat st;
+    long e = sys_fstatat(old->as_given ? old->dfd : AT_FDCWD, S->tmp, &st, AT_SYMLINK_NOFOLLOW);
+    return e == -EACCES || e == -ENOTDIR ? e : r;
+}
+
 /* renameat and renameat2, and rename as renameat, in do_renameat2's order */
 static long do_rename(struct scratch *S, int nr, long *a)
 {
@@ -1549,13 +1571,13 @@ static long do_rename(struct scratch *S, int nr, long *a)
         if ((r = parent_kept(S, old->given, old->dfd, osp, old->v, old->real)) < 0) return r;
         old->ours = is_exclave_path(old->v);
     }
-    if ((r = resolve(S, a, 3, 2, WALK_PARENT, 0)) < 0) return r;
+    if ((r = resolve(S, a, 3, 2, WALK_PARENT, 0)) < 0) return after_old(S, r);
     int nsp = last_special(S->given);
     if (nsp == LAST_DOT || nsp == LAST_DOTDOT) {
-        if ((r = parent_kept(S, new->given, new->dfd, nsp, new->v, new->real)) < 0) return r;
+        if ((r = parent_kept(S, new->given, new->dfd, nsp, new->v, new->real)) < 0) return after_old(S, r);
         new->ours = is_exclave_path(new->v);
     }
-    if ((r = ro_rename(old, osp, new, nsp, (fl & RENAME_NOREPLACE) != 0))) return r;
+    if ((r = ro_rename(old, osp, new, nsp, (fl & RENAME_NOREPLACE) != 0))) return after_old(S, r);
     /* neither name is followed, so an identity symlink is the host's link on either side */
     return reissue_two(S, nr, a);
 }

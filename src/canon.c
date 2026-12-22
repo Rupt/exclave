@@ -476,7 +476,7 @@ static int walk_start(struct scratch *S, struct walk *w, const char *path, int d
     char *rest = S->rest, *cur = S->cur;
     if (path[0] == '/') {
         if (w->rf & RESOLVE_BENEATH) return -EXDEV; /* nd_jump_root: an absolute path leaves the scope */
-        S->touched_exclave = 1;                      /* the root is the tree's */
+        S->touched_exclave = !w->base[0] || is_exclave_path(w->base); /* the root is the tree's, or the scope */
         scpy(rest, path, sizeof S->rest);
         scpy(cur, w->base, PATH_MAX);
         if (w->base[0]) w->dom = is_exclave_path(w->base);
@@ -895,7 +895,7 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
             if (w.rf & RESOLVE_BENEATH) return -EXDEV; /* an absolute link target leaves the scope */
             scpy(cur, w.base, PATH_MAX); /* the scope's root is / for a scoped walk in root */
             w.searched = 0;
-            S->touched_exclave = 1; /* the walk restarts at the tree's root */
+            if (!w.base[0] || is_exclave_path(w.base)) S->touched_exclave = 1; /* it restarts at the tree's root */
         } else {
             char *s = xstrrchr(cur, '/');
             if (s) *s = 0;
