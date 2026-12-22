@@ -1,4 +1,4 @@
-"""Measure the performance table of DESIGN.md 16 (and 13 item 2): native against the exclave.
+"""Time path calls, spawns and compiles, native against the exclave (DESIGN.md 16.9).
 
 Each figure is the best of three runs.
 

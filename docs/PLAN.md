@@ -54,9 +54,13 @@ Taken in November 2026 with the user, each with its reason:
   - per-row matrix counts;
   - the version numbers the code owns.
 
+  A duration or a measured ratio of durations is not quoted at all,
+  since it moves with the machine and its load. The documents say what
+  is slower and why (DESIGN 16).
+
   What stays:
-  - a measurement that supports a claim, with the conditions it was
-    measured under, re-measured when a change moves it;
+  - a count or a size that supports a claim, with the conditions it was
+    taken under, taken again when a change moves it;
   - a constant that is the design's own;
   - a figure inside a quoted transcript.
 
@@ -232,14 +236,14 @@ commit each. Status is in brackets.
     that alone. A program started from a shell already open inside does
     not see an exclave edited since, nor an identity file that has come
     or gone. This takes the place of item 13's reads on reach, and a
-    spawn is a tenth cheaper (DESIGN 8.1 rule 7, 16.6 item 11, 13 items
+    spawn is cheaper (DESIGN 8.1 rule 7, 16.6 item 11, 13 items
     18 and 64).
 29. **Host paths in one open** [not done]. A `stat` or an `open` of a
     host path is re-issued on the path, after the walk has looked at its
-    last component. A `stat` answered by a descriptor or by the walk is a
-    tenth cheaper, and leaves a program's handler a descriptor or a late
+    last component. A `stat` answered by a descriptor or by the walk is
+    somewhat cheaper, and leaves a program's handler a descriptor or a late
     write (item 30). For `open`, a prototype that answered it
-    from the `openat2` itself gained 27%. But an attempt that failed
+    from the `openat2` itself gained more. But an attempt that failed
     would show a program's signal handler an error the program's call
     never had, and a FIFO's open would block outside the re-issue slot
     (DESIGN 7.4.4, 7.5.7, 16.6 item 4).

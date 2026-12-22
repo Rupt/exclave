@@ -3,7 +3,7 @@
 # cannot afford. Each runs when its input is set, and says so when it is not:
 #   EXCLAVE_TEST_SRC=DIR         test/realsoft.py: zlib, Lua, SQLite and re2c built inside and outside (needs g++,
 #                                make and python3 in the exclave)
-#   EXCLAVE_TEST_SQLITE=FILE     test/bench.py: the performance table (16), best of three
+#   EXCLAVE_TEST_SQLITE=FILE     test/bench.py: native against the exclave (16.9), best of three
 #   EXCLAVE_TEST_RPMS=DIR        test/sysroot.py: a CentOS 7 glibc as a data directory, its output run inside and out
 #   (python3 in the exclave)     test/bytecode.py: Python bytecode by the two-phase pattern, timed before and after
 #   EXCLAVE_TEST_INPUTS=DIR      test/workloads.py: real workloads in the exclaves scripts/inputs made, against the

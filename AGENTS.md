@@ -225,8 +225,12 @@ The loop that has served well, in the order it pays:
   better left out than quoted. A figure that development moves, a
   count of tests, cases, packages or files, a duration, a version the
   code owns, is removed rather than kept current; what stays is a
-  measurement that supports a claim, with its conditions, a constant
+  count or a size that supports a claim, with its conditions, a constant
   that is the design's own, and a figure inside a quoted transcript.
+  No duration and no measured ratio of durations is quoted, since both
+  move with the machine and its load: a document says what is slower and
+  why, in broad terms. A change made for speed is still measured, by
+  alternated runs or by counts (`docs/DESIGN.md` 16.9).
 - **The gate.** `scripts/gate EXCLAVE` (`EXCLAVE_TEST_INPUTS=DIR`,
   the directory `scripts/inputs` filled, gives the steps that need
   more than the one exclave their inputs: the Docker profile, the SSSD
@@ -280,7 +284,7 @@ The loop that has served well, in the order it pays:
 
 Ubuntu 24.04, kernel 7.0, x86-64, glibc 2.39; `gcc-aarch64-linux-gnu`,
 `qemu-system-arm` and `qemu-efi-aarch64` are installed for the arm64
-row, which runs under TCG at a tenth of native speed; the Go
+row, which runs under TCG far below native speed; the Go
 regression is built by the pinned Go, and rustc from rustup builds the
 Rust one. From a plain terminal user namespaces are denied by AppArmor;
 `aa-exec -p unconfined` reproduces that label from a session that is

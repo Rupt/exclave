@@ -311,11 +311,11 @@ case.
 by its binary see every compiler in an exclave as the same file with
 the same mtime. ccache needs `compiler_check = %compiler% -v`.
 
-**Each trapped syscall costs time.** A tight `stat` loop runs 6 to 11
-times slower than natively. Small compiles, which spend most of their
-time starting processes, take a tenth to two fifths longer. A
-compute-bound compile shows no difference beyond noise. Section 16 of
-`docs/DESIGN.md` has the measurements.
+**Each trapped syscall costs time.** A tight `stat` loop runs
+several times slower than natively. Small compiles, which spend most of
+their time starting processes, take somewhat longer. A compute-bound
+compile shows no difference beyond noise. Section 16 of
+`docs/DESIGN.md` says where the time goes and how to measure it.
 
 **Another process can overwrite a running program on a host path.**
 The kernel executes the launcher, not the program's file, so it does
