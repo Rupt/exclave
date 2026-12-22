@@ -6874,7 +6874,7 @@ An exclave costs a program in four places:
 
 In summary (16.8):
 
-- a trapped `stat` costs 7 to 11 times the host's, 2 to 3 µs on an
+- a trapped `stat` costs 6 to 11 times the host's, 2 to 3 µs on an
   exclave path;
 - an untrapped syscall costs about 10 ns more than natively;
 - a `posix_spawn` costs a little under twice the native time;
@@ -7258,7 +7258,7 @@ figures of the launcher as a whole.
 
     A spawn of `true` inside makes 33 syscalls fewer than where each
     launcher gathers the world but for the directories it has no path
-    into, 228 against 261. It takes 8.6% fewer instructions, and 329 to
+    into. It takes 8.6% fewer instructions, and 329 to
     333 µs against 368 to 382, in seven alternated rounds of 2 000 on
     one CPU. A start at the border reads every directory and makes 27
     syscalls more, some 20 µs. Checks: `world_gathered_once`, which
@@ -7277,7 +7277,7 @@ figures of the launcher as a whole.
     data, the span or its opening may not be had. Each of the three
     then maps its own when it is needed, as a later chunk does, so the
     limits a start runs under are as they were (13 item 60). The three
-    calls are 5 µs of a start (16.4). Check: `start_maps_once`.
+    calls are 5 µs of a start. Check: `start_maps_once`.
 
 13. **A missing name is looked up once.** The walk finds the
     name missing and remembers it (7.4.4). A `stat`, an `access`, a
