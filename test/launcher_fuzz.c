@@ -1,6 +1,6 @@
 /* launcher_fuzz.c — the launcher's parsers as a fuzz target (test/fuzz.c): the manifest parser, the #! line, the
- * TracerPid of a status file and the wrapping of a program's seccomp filter. Built for the host with HOST_TEST, as
- * test/manifest_test.c is.
+ * TracerPid of a status file, the world a run tells its programs and the wrapping of a program's seccomp filter. Built
+ * for the host with HOST_TEST, as test/manifest_test.c is.
  *
  * The launcher's die is its refusal, one line and the end of the process, so here it ends the case. The arena the
  * manifest's strings go to is bounded, and a manifest that fills it is refused, not a finding. */
@@ -29,9 +29,25 @@ void die_invariant(const char *what, long n)
     abort();
 }
 
+/* what src/world.c takes of the rest of the launcher: none of it is reached from the parser */
+struct exclave C;
+void log_msg(const char *a, const char *b) { (void)a, (void)b; }
+/* NOLINTNEXTLINE(readability-non-const-parameter): the launcher's own signature */
+__attribute__((noreturn)) long fd_real_path(int fd, char *out)
+{
+    (void)fd, (void)out;
+    abort();
+}
+
 static void filter_case(const unsigned char *data, size_t size);
 
-void fuzz_init(const char *work) { (void)work; }
+void fuzz_init(const char *work)
+{
+    (void)work;
+    C.root = "/x/tree";
+    C.rootlen = 7;
+    C.launcher = "/x/.exclave/launcher";
+}
 
 void fuzz_one(const unsigned char *data, size_t n)
 {
@@ -49,6 +65,13 @@ void fuzz_one(const unsigned char *data, size_t n)
     if (!setjmp(refused)) shebang_argv(line, k, script, argv, 3, nargv, 8);
     /* the head of a /proc/<pid>/status file, read for its TracerPid */
     status_tracer((const char *)data, (long)n);
+    /* the world of a run, as its variable tells it: this exclave's mark, then the input (world.c) */
+    char told[WORLD_MAX];
+    int m = snprintf(told, sizeof told, "%lu.%lu", C.root_dev, C.root_ino);
+    size_t most = sizeof told - (size_t)m;
+    memcpy(told + m, data, n < most ? n : most);
+    memset(&c, 0, sizeof c);
+    if (!setjmp(refused)) world_told(&c.w, told, (size_t)m + (n < most ? n : most));
     filter_case(data, n);
 }
 

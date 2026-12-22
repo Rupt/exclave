@@ -469,6 +469,8 @@ SHIPPED = {
     9: "ad237bdd2e612cf5",
     10: "c95c98b9fe99231e",
     11: "0849b9a12ad6bf3b",
+    # the same traps: version 12 tells its programs the run's world (8.1.7), which 11 does not read
+    12: "0849b9a12ad6bf3b",
 }
 
 

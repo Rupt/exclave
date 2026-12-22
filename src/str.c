@@ -140,7 +140,8 @@ char *start_map(size_t chunk)
  * - every field of the records a manifest keeps, the exclave and cpu records with them, and of the record that fails
  *   (6.2);
  * - a name for each top-level entry of the tree;
- * - the real path of each top-level directory whose reading waits (MAX_UNREAD_TOP);
+ * - the run's world as this launcher tells it, and the working directory it was told, where it was told no more. One
+ *   told the whole keeps those strings in place of the manifest's (world.c);
  * - the real path of each identity directory that is a host link, and of each identity file's copy and own'd path the
  *   rule maps (vis.c);
  * - the border's three fixed variables and the positional entry's three buffers;
@@ -239,7 +240,7 @@ int internal_var(const char *s, long n)
 {
     static const char vars[][VAR_HEAD] = {
         [IS_EXEC - 1] = VAR_EXEC "=",     [IS_EXECFN - 1] = VAR_EXECFN "=", [IS_COMM - 1] = VAR_COMM "=",
-        [IS_TRACED - 1] = VAR_TRACED "=", [IS_CWD - 1] = VAR_CWD "=",
+        [IS_TRACED - 1] = VAR_TRACED "=", [IS_WORLD - 1] = VAR_WORLD "=",
     };
     _Static_assert(sizeof VAR_EXECFN < VAR_HEAD, "the head tells the longest name");
     for (int i = 0; i < (int)(sizeof vars / sizeof vars[0]); i++) {

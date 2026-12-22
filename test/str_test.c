@@ -98,7 +98,7 @@ int main(void)
         {"EXCLAVE_EXECFN=true", 19, IS_EXECFN},
         {"EXCLAVE_COMM=true", 17, IS_COMM},
         {"EXCLAVE_TRACED=1", 16, IS_TRACED},
-        {"EXCLAVE_CWD=64768.2", 19, IS_CWD},
+        {"EXCLAVE_WORLD=64768.2", 21, IS_WORLD},
         {"EXCLAVE_EXEC", 12, 0},          /* no = */
         {"EXCLAVE_EXECFN=true", 14, 0},   /* cut before its = */
         {"EXCLAVE_EXECX=1", 15, 0},

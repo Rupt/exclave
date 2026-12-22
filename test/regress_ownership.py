@@ -5,6 +5,7 @@ Run by test/run.py, on the fixtures test/suite.py makes.
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -579,18 +580,18 @@ def reach_exclave(ctx: Ctx, name: str, own: int, empty: int) -> tuple[str, list[
 
 
 @test
-def top_level_read_on_reach(ctx: Ctx) -> str | None:
-    """8.1 rule 1, 16.6 item 11: a top-level directory is read when a path first reaches it.
+def world_gathered_once(ctx: Ctx) -> str | None:
+    """8.1.7, 16.6 item 11: a run's first launcher gathers its world, and no later one does.
 
-    Whose it is does not depend on who asks first. A copy has four new directories that hold a
-    file and four that are empty. Two threads for each, released together in a process that has
-    reached none, and a vfork child asking before its parent, all get the tree's answer, round
-    after round. A directory whose one entry has a name longer than the read's buffer is the
-    exclave's. The 80 of a copy with more directories than the 32 whose reading waits get the
-    tree's answer too. Under strace a start of true opens none of the nine, and no top-level
-    directory twice.
+    A copy has 40 new top-level directories that hold a file and 40 that are empty, and one whose
+    only entry has a name longer than the read's buffer. Each path into them gets the tree's
+    answer, in the run's first process and in a program a program of it starts.
+
+    Under strace, a shell that starts programs through another shell reads the manifest in one launcher
+    alone, opens each top-level directory of the tree at most once and no volatile one, and asks
+    the host for each identity file by one launcher alone.
     """
-    ex2, own, empty = reach_exclave(ctx, "reach.exclave", 4, 4)
+    ex2, own, empty = reach_exclave(ctx, "reach.exclave", 40, 40)
     root2 = os.path.join(ex2, "tree")
     long_name = "n" * 200
     os.makedirs(os.path.join(root2, "reach-long"))
@@ -598,116 +599,174 @@ def top_level_read_on_reach(ctx: Ctx) -> str | None:
         pass
     own.append("/reach-long/" + long_name)
     launcher = os.path.join(ex2, ".exclave", "launcher")
+    sh, true = ctx.vbin("sh"), ctx.vbin("true")
+    ask = f"for p in {' '.join([*own, *empty])}; do [ -e $p ] && echo $p; done; :"
     rc, out, err = run(
-        [launcher, "/usr/bin/top_reach", "race", "300", *own, *empty], cwd=ctx.work, env=ctx.env
+        [launcher, sh, "-c", f"{ask}; {sh} -c {shlex.quote(ask)}"], cwd=ctx.work, env=ctx.env
     )
-    want = [
-        f"{who} {p}: {'ok' if p in own else 'ENOENT'}"
-        for who in ("threads", "vfork")
-        for p in (*own, *empty)
-    ]
-    wrong = [x for x in out.splitlines() if x not in want]
     expect(
-        rc == 0 and out.splitlines() == want,
-        f"the first paths into top-level directories, by the tree: rc={rc} {wrong!r} {err!r}",
+        rc == 0 and out.split() == own * 2,
+        f"paths into 81 new top-level directories, by the tree: rc={rc} {out!r} {err!r}",
     )
-    # more directories than the 32 whose reading waits: the rest are read at the start, and
-    # which those are is the listing's order, so every one is asked
-    ex3, own, empty = reach_exclave(ctx, "reach-many.exclave", 40, 40)
-    paths = [*own, *empty]
-    for i in range(0, len(paths), 16):
-        launcher3 = os.path.join(ex3, ".exclave", "launcher")
-        rc, out, err = run(
-            [launcher3, "/usr/bin/top_reach", "race", "2", *paths[i : i + 16]],
-            cwd=ctx.work,
-            env=ctx.env,
-        )
-        want = [
-            f"{who} {p}: {'ok' if p in own else 'ENOENT'}"
-            for who in ("threads", "vfork")
-            for p in paths[i : i + 16]
-        ]
-        wrong = [x for x in out.splitlines() if x not in want]
-        expect(
-            rc == 0 and out.splitlines() == want,
-            f"80 new top-level directories, by the tree: rc={rc} {wrong!r} {err!r}",
-        )
     if shutil.which("strace") is None:
-        return "no strace: what a start opens is unchecked"
+        return "no strace: what a run reads is unchecked"
     tr = os.path.join(ctx.work, f"reach-{os.getpid()}.trace")
-    true = os.path.join(root2, ctx.vbin("true").lstrip("/"))
-    rc, _out, err = run(
-        ["strace", "-f", "-s", "4096", "-o", tr, "-e", "trace=openat", true],
-        cwd=ctx.work,
-        env=ctx.env,
-    )
-    expect(rc == 0, f"true under strace: {err!r}")
+    calls = "trace=openat,newfstatat,stat,lstat,read,pread64"
+    trace = ["strace", "-f", "-y", "-s", "4096", "-o", tr, "-e", calls]
+    script = f"{true}; {sh} -c '{true}; {true}'; {true}"
+    # by the shell's own wrapper: the launcher's entry at the border is no process of the run
+    shell = os.path.join(root2, sh.lstrip("/"))
+    rc, _out, err = run([*trace, shell, "-c", script], cwd=ctx.work, env=ctx.env)
+    expect(rc == 0, f"a run of five programs under strace: {err!r}")
     real = os.path.realpath(root2)
+    manifest = os.path.join(os.path.dirname(real), ".exclave", "manifest")
     tops = {os.path.join(real, n) for n in os.listdir(real)}
+    volatile = {real + v for v in VOLATILE}
     opens: dict[str, int] = {}
+    askers: dict[str, set[str]] = {}
+    readers: set[str] = set()
     with open(tr, encoding="utf-8") as f:
         for line in f:
-            m = re.search(r'\bopenat\((?:AT_FDCWD|\d+), "([^"]*)"', line)
-            # a name relative to a descriptor is taken from the tree, which a start may hold open
-            p = os.path.join(real, m.group(1)) if m else ""
-            if p in tops:
+            m = re.match(r"(\d+) +p?read(?:64)?\(\d+<([^>]*)>", line)
+            if m and m.group(2) == manifest:
+                readers.add(m.group(1))
+            m = re.match(r'(\d+) +(\w+)\((?:(?:AT_FDCWD|\d+)(?:<[^>]*>)?, )?"([^"]*)"', line)
+            if not m:
+                continue
+            pid, call, name = m.groups()
+            # a name relative to a descriptor is taken from the tree, which a start holds open
+            p = os.path.join(real, name)
+            if call == "openat" and p in tops:
                 opens[p] = opens.get(p, 0) + 1
-    unreached = sorted(p for p in opens if os.path.basename(p).startswith("reach-"))
-    expect(not unreached, f"a start of true read directories it has no path into: {unreached!r}")
+            elif call != "openat" and name in tree.IDENTITY_FILES:
+                askers.setdefault(name, set()).add(pid)
+    expect(len(readers) == 1, f"the manifest is read by {len(readers)} launchers of a run")
+    read = [p for p in opens if os.path.basename(p).startswith("reach-")]
+    expect(len(read) == 81, f"the run's start reads each new directory: {len(read)} of 81")
     again = {p: n for p, n in opens.items() if n > 1}
-    expect(not again, f"top-level directories read more than once: {again!r}")
-    expect(opens, "a start of true read no top-level directory: the trace names none")
-    return f"a start of true read {len(opens)} of {len(tops)} top-level entries"
+    expect(not again, f"top-level directories read more than once in a run: {again!r}")
+    expect(not volatile & set(opens), f"volatile directories read: {volatile & set(opens)!r}")
+    many = {p: len(who) for p, who in askers.items() if len(who) > 1}
+    expect(bool(askers) and not many, f"identity files asked for by several launchers: {many!r}")
+    return None
 
 
 @test
-def top_level_unread_without_descriptor(ctx: Ctx) -> str | None:
-    """13 item 64: the first path into a top-level directory needs a descriptor for its read.
+def top_level_known_without_descriptor(ctx: Ctx) -> None:
+    """8.1 rule 1: whose a top-level directory is needs no descriptor to say.
 
-    The answers are the kernel's, which the namespace oracle asserts of the kernel, but for the
-    stated ones:
-
-    - at a full soft limit the read borrows under the hard one, and the limit is as it was;
-    - with none to be had under the hard limit, a path's call answers EMFILE, and again at the
-      next;
-    - a call on a descriptor whose file lies under such a directory takes it as the exclave's,
-      read-only;
-    - a path into a directory read before answers as ever, and with a descriptor freed all do.
-
-    The program runs from the tree with the root as its working directory, in a copy whose
-    manifest owns nothing. The start then reaches neither the two placeholders nor the directory
-    the work lies under.
+    With every descriptor in use, a path into a directory no path has reached, a path into the
+    host's work directory and a call on a descriptor there answer as the kernel's walk does, which
+    the namespace oracle asserts of the kernel.
     """
     ex2, _own, empty = reach_exclave(ctx, "reach-limit.exclave", 0, 2)
-    # the suite's own record for the work directory's top-level name (suite.py) would own it unread
+    # the suite's own record for the work directory's top-level name (suite.py) would own it
     with open(os.path.join(ex2, ".exclave", "manifest"), "wb") as f:
         f.write(b"exclave 1\n")
     host = os.path.join(ctx.work, f"reach-in-{os.getpid()}")
     with open(host, "w", encoding="utf-8") as f:
         f.write("x\n")
-    # the work directory's top-level name is unread at the program's start where the tree ships
-    # it as a placeholder, as it ships /home. Elsewhere the file's answers are the kernel's own.
-    top = os.path.join(ex2, "tree", host.split("/")[1])
-    unread = "/" + host.split("/")[1] not in VOLATILE and os.path.isdir(top) and not os.listdir(top)
+    launcher = os.path.join(ex2, ".exclave", "launcher")
     with open(host, "rb") as stdin:
         rc, out, err = run(
-            [
-                os.path.join(ex2, ".exclave", "launcher"),
-                "/usr/bin/top_reach",
-                "limit",
-                empty[0] + "/none",
-                empty[1] + "/none",
-                host,
-            ],
+            [launcher, "/usr/bin/top_reach", empty[0] + "/none", empty[1] + "/none", host],
             cwd="/",
             env=ctx.env,
             stdin=stdin,
         )
-    bad = kernel_answers.top_reach_limit_wrong(out, file_unread=unread)
+    bad = kernel_answers.top_reach_limit_wrong(out)
     expect(rc == 0 and not bad, f"rc={rc} " + "; ".join(bad) + f" {err!r}")
-    if unread:
-        return None
-    return "the work directory is under no placeholder: the file's cases are the kernel's"
+
+
+@test
+def run_keeps_its_world(ctx: Ctx) -> str | None:
+    """8.1.7, 13 items 18 and 64: a run has one view, whatever changes while it runs.
+
+    A copy's manifest gives the host a file the host lacks when a shell starts, and its tree has an
+    empty top-level directory. While the shell waits, the host gets the file, the directory gets
+    one, a top-level directory is added and the manifest gives the host a second file, which the
+    host has. The shell, a program it starts and a shell started from it answer as before. A run
+    started then has all four.
+    """
+    ex2, _own, empty = reach_exclave(ctx, "world.exclave", 0, 1)
+    root2 = os.path.join(ex2, "tree")
+    manifest = os.path.join(ex2, ".exclave", "manifest")
+    late, given = (os.path.join(ctx.work, f"world-{n}-{os.getpid()}") for n in ("late", "given"))
+    names = [empty[0] + "/marker", "/reach-added/marker"]
+    if ctx.cwd_given:
+        names += [late, given]
+    records = f'exclave 1\n\nown "/{ctx.work.split("/")[1]}"\nhost "{late}"\n'
+    with open(manifest, "w", encoding="utf-8") as f:
+        f.write(records)
+    with open(given, "w", encoding="utf-8"):
+        pass
+    sh, ls = ctx.vbin("sh"), ctx.vbin("ls")
+    test = f"for p in {' '.join(names)}; do [ -e $p ] && echo $p; done"
+    ask = f"{test}; {ls} {' '.join(names)} 2>/dev/null; echo asked"
+    launcher = os.path.join(ex2, ".exclave", "launcher")
+    script = f"{ask}; read line; {ask}; {sh} -c {shlex.quote(ask)}"
+    with subprocess.Popen(
+        [launcher, sh, "-c", script],
+        cwd="/",
+        env=ctx.env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as p:
+        assert p.stdin is not None
+        assert p.stdout is not None
+        first = p.stdout.readline()
+        for made in (
+            os.path.join(root2, empty[0][1:], "marker"),
+            os.path.join(root2, "reach-added", "marker"),
+            late,
+        ):
+            os.makedirs(os.path.dirname(made), exist_ok=True)
+            with open(made, "w", encoding="utf-8"):
+                pass
+        with open(manifest, "w", encoding="utf-8") as f:
+            f.write(f'{records}host "{given}"\n')
+        out, _ = p.communicate("go\n", timeout=20)
+    expect(first == "asked\n", f"before the change: {first!r}")
+    expect(out == "asked\nasked\n", f"a run under way does not see the change: {out!r}")
+    rc, out, err = run([launcher, sh, "-c", test + "; :"], cwd="/", env=ctx.env)
+    expect(rc == 0 and out.split() == names, f"a run started then does: rc={rc} {out!r} {err!r}")
+    return None if ctx.cwd_given else "the work directory is the host's: no host record tested"
+
+
+@test
+def world_too_long_to_tell(ctx: Ctx) -> None:
+    """8.1.7: a run whose world outgrows its variable tells its programs the cwd alone.
+
+    A copy's manifest owns 200 long names, more than the variable's 8 KB. A program a shell starts
+    after a cd to / gathers the rest itself. It has the shell's view, the working directory given
+    to the host included, and the names are the exclave's to it.
+    """
+    ex2, _own, _empty = reach_exclave(ctx, "world-long.exclave", 0, 0)
+    names = [f"/usr/{'long-' * 12}{i}" for i in range(200)]
+    records = [f"/{ctx.work.split('/')[1]}", *names] if ctx.cwd_given else names
+    with open(os.path.join(ex2, ".exclave", "manifest"), "w", encoding="utf-8") as f:
+        f.write("exclave 1\n\n" + "".join(f'own "{n}"\n' for n in records))
+    probe = os.path.join(ctx.work, f"world-long-{os.getpid()}")
+    with open(probe, "w", encoding="utf-8") as f:
+        f.write("of the run\n")
+    sh, cat = ctx.vbin("sh"), ctx.vbin("cat")
+    told = "tr '\\0' '\\n' < /proc/$$/environ | grep -a ^EXCLAVE_WORLD= | wc -c"
+    rc, out, err = run(
+        [
+            os.path.join(ex2, ".exclave", "launcher"),
+            sh,
+            "-c",
+            f"cd /; {cat} {probe}; {sh} -c {shlex.quote(f'{cat} {probe}; {told}; :')}",
+        ],
+        cwd=ctx.work,
+        env=ctx.env,
+    )
+    lines = out.split("\n")
+    expect(
+        rc == 0 and lines[:2] == ["of the run"] * 2 and int(lines[2]) < len(ctx.work) + 100,
+        f"programs of a run with a long world: rc={rc} {out!r} {err!r}",
+    )
 
 
 @test

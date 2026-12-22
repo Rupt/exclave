@@ -392,9 +392,7 @@ static int walk_start(struct scratch *S, struct walk *w, const char *path, int d
         S->touched_exclave = 1;                      /* the root is the tree's */
         scpy(rest, path, sizeof S->rest);
         scpy(cur, w->base, PATH_MAX);
-        /* whose a name is can fail, here and below, at the first read of the top-level directory the name lies under
-         * (8.1.1). Its error is then the walk's. */
-        if (w->base[0] && (w->dom = vis_owned(w->base)) < 0) return w->dom;
+        if (w->base[0]) w->dom = is_exclave_path(w->base);
         /* A path spelt through the tree's real root, as a program that finds its files from its argv[0] spells them.
          * The walk would lstat every directory above the tree and then see the tree's root by name. The launcher
          * resolved that name from /proc/self/exe, so the path starts at the root (DESIGN.md 16.6 item 7). */
@@ -417,8 +415,7 @@ static int walk_start(struct scratch *S, struct walk *w, const char *path, int d
         return r < 0 ? r : 1;
     }
     if (r < 0) return r;
-    int owned = rest[1] ? vis_owned(rest) : 1;
-    if (owned < 0) return owned;
+    int owned = is_exclave_path(rest);
     if (w->rf & RESOLVE_NO_XDEV) w->dom = owned;
     if (owned) S->touched_exclave = 1; /* the directory the walk starts from */
     if (!w->rf && rest[1] && start_resolved(S, rest, owned, tree)) {
@@ -479,8 +476,7 @@ static int walk_dotdot(struct scratch *S, struct walk *w)
     w->start_len = 0; /* past the starting directory, which the kernel names without a .. */
     /* the tree's root or an exclave directory, reached from below, from an identity directory say (8.4). The walk is
      * the handler's, not the kernel's own. */
-    int d = cur[0] ? vis_owned(cur) : 1;
-    if (d < 0) return d;
+    int d = cur[0] ? is_exclave_path(cur) : 1;
     if (d) S->touched_exclave = 1;
     if (w->rf & RESOLVE_NO_XDEV) { /* follow_dotdot: leaving a mount upward is a crossing */
         if (d != w->dom) return -EXDEV;
@@ -608,7 +604,6 @@ static int walk_classify(struct scratch *S, struct walk *w, int last, int *err)
     const char *hreal;
     /* the rule asked once for the candidate (DESIGN.md 16.6 item 3) */
     int host = vis_walk_facts(cur, &idf, &leads, &idd, &hreal);
-    if (host < 0) return host;
     leads = leads && !last;
     if (idf || leads || idd || !host) S->touched_exclave = 1; /* anything but a plain host component */
     /* 8.4: an identity file is followed on the host, by its host name, at each call. Its host symlinks are not ours to
@@ -708,15 +703,14 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
         int last = (*w.rp == 0);
         /* an exclave path is re-issued under the tree's root prefix. One that would not fit PATH_MAX there is refused
          * here, ENAMETOOLONG, and never cut to a shorter name (13 item 13). */
-        if (C.rootlen + (long)(curl + 1 + cl) + (last ? trailing : 0) >= PATH_MAX && (r = vis_owned(cur)) != 0)
-            return r < 0 ? r : -ENAMETOOLONG;
+        if (C.rootlen + (long)(curl + 1 + cl) + (last ? trailing : 0) >= PATH_MAX && is_exclave_path(cur))
+            return -ENAMETOOLONG;
         /* The mount changes where the domain does, with two exceptions.
          * - An identity symlink that is not followed is the tree's own entry, and its host target is not reached.
          * - A last name with a trailing slash that a create refuses before any lookup (open_last_lookups, EISDIR) is
          *   never stepped into, so its mount is not met. */
         if (w.rf & RESOLVE_NO_XDEV) {
-            int d = vis_owned(cur);
-            if (d < 0) return d;
+            int d = is_exclave_path(cur);
             /* the starting directory's own way, walked again. The kernel starts in it and crosses nothing there. */
             if (w.start_len && xstrlen(cur) > w.start_len) w.start_len = 0;
             if (!w.start_len && d != w.dom && !(last && trailing && (follow_last & WALK_PARENT)) &&
@@ -729,12 +723,7 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
         /* The last component is the caller's where the kernel leaves it to the call (WALK_FOLLOW, WALK_PARENT). A
          * trailing slash means "a directory". A lookup follows it (lookup_last), and a call on the parent never looks
          * it up (filename_parentat). */
-        if (last && (trailing ? (follow_last & WALK_PARENT) != 0 : !(follow_last & WALK_FOLLOW))) {
-            /* a top-level name left to the call is still a name the walk reached. Its directory is read, or the walk
-             * fails, before the handler asks whose the path is (8.1.1). */
-            if (!curl && (r = vis_owned(cur)) < 0) return r;
-            break;
-        }
+        if (last && (trailing ? (follow_last & WALK_PARENT) != 0 : !(follow_last & WALK_FOLLOW))) break;
         /* the process's own exe names the program, not the launcher (7.6). This holds on the loader path and for a
          * script whose exe is its interpreter. */
         if ((C.loader_mode || xstrcmp(C.exe, C.program) != 0) && is_self_exe(cur, S->pid)) {

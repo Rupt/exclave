@@ -52,9 +52,9 @@ static int parse_files(int n, char **paths)
             continue;
         }
         printf("ok");
-        for (int k = 0; k < c.nown; k++) {
+        for (int k = 0; k < c.w.nown; k++) {
             putchar(' ');
-            for (const unsigned char *b = (const unsigned char *)c.own[k]; *b; b++) printf("%02x", *b);
+            for (const unsigned char *b = (const unsigned char *)c.w.own[k]; *b; b++) printf("%02x", *b);
         }
         putchar('\n');
     }
@@ -167,11 +167,11 @@ int main(int argc, char **argv)
         const char *text = "exclave 1\n\nhost \"/srv/h\"\n\nown \"/a\\\\b\\\"c\\n\\t\\x01\"\nown \"/etc/hosts\"\n";
         runs++;
         /* the CPU level default is the machine's own (sys.h) */
-        if (manifest_parse(text, strlen(text), &c, err, sizeof err) != 0 || c.nown != 2 ||
-            strcmp(c.own[0], "/a\\b\"c\n\t\x01") != 0 || strcmp(c.own[1], "/etc/hosts") != 0 || c.nhost != 1 ||
-            strcmp(c.host[0].v, "/srv/h") != 0 || strcmp(c.cpu, ARCH_ISA_DEFAULT) != 0) {
+        if (manifest_parse(text, strlen(text), &c, err, sizeof err) != 0 || c.w.nown != 2 ||
+            strcmp(c.w.own[0], "/a\\b\"c\n\t\x01") != 0 || strcmp(c.w.own[1], "/etc/hosts") != 0 || c.w.nhost != 1 ||
+            strcmp(c.w.host[0].v, "/srv/h") != 0 || strcmp(c.cpu, ARCH_ISA_DEFAULT) != 0) {
             fails++;
-            printf("FAIL decode: %s nown=%d nhost=%d cpu=%s\n", err, c.nown, c.nhost, c.cpu);
+            printf("FAIL decode: %s nown=%d nhost=%d cpu=%s\n", err, c.w.nown, c.w.nhost, c.cpu);
         }
     }
     printf("%d tests, %d failures\n", runs, fails);

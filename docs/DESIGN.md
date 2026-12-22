@@ -357,6 +357,8 @@ as the test oracle (17 item 1).
 | **positional entry** | `name.exclave/.exclave/launcher PROGRAM ARGS...`, which runs a program that has no wrapper, a host tool or a built output, inside the exclave (7.2). |
 | **loader path** | How a program without a wrapper runs inside an exclave. The handler, or the positional entry, re-execs the launcher with the target in `EXCLAVE_EXEC`, and that launcher loads it with the exclave's loader (7.4.5, 7.6). |
 | **one-step host check** | One `openat2` with `RESOLVE_NO_SYMLINKS` in place of an `lstat` of each of three or more plainly host-owned directories in a path walk. The launcher uses it where the tree's mount allows it (7.4.4). |
+| **run** | A program started from the host, or from another exclave's process, and every process of the exclave it leads to (8.1 rule 7). |
+| **world** | All that the visibility rule is built from, gathered once in a run: the manifest's records, what the tree's top level holds, what the host has of the identity files and directories, and the working directory given to the host (8.1 rule 7). |
 | **exclave path** | A path the tree answers for, read-only (8.1, 8.2). |
 | **host path** | A path the host answers for, as it would without the exclave (8.1). `host` and `own` records in the manifest move a path to either side. |
 | **placeholder** | An empty top-level directory of the tree, which the exclave does not own; the tool ships placeholders for `/home`, `/tmp`, `/proc` and the other conventional host names (8.1). |
@@ -368,7 +370,7 @@ as the test oracle (17 item 1).
 | **`exclave-fetch`** | The step before `unpack`, a program of its own. Its subcommands `debs`, `apks` and `rpms` download a package closure from a repository and verify it. It is the one program of exclave that opens a connection (10.1). |
 | **`unpack`** | The step before the tool, which turns package files into an unwrapped exclave. It is the command's subcommand `exclave unpack` (10.1). |
 | **unwrapped** | An exclave before `wrap`: a plain tree, editable with ordinary tools. After `wrap` it is wrapped. |
-| **`EXCLAVE_LOG`** | The one run-time knob, which only logs (6.2). `EXCLAVE_EXEC`, `EXCLAVE_EXECFN`, `EXCLAVE_COMM`, `EXCLAVE_TRACED` and `EXCLAVE_CWD` are the launcher's own protocol, never an interface. The test scripts' inputs are `EXCLAVE_TEST_…`. |
+| **`EXCLAVE_LOG`** | The one run-time knob, which only logs (6.2). `EXCLAVE_EXEC`, `EXCLAVE_EXECFN`, `EXCLAVE_COMM`, `EXCLAVE_TRACED` and `EXCLAVE_WORLD` are the launcher's own protocol, never an interface. The test scripts' inputs are `EXCLAVE_TEST_…`. |
 | **syscall probe** | The differential test of 17 item 7: every trapped syscall, flag and path form, run under `bwrap` and under the launcher and compared case by case. "The probe" always means this one. |
 | **fixture** | The exclave the suite runs on: a copy of the given exclave pruned to what the suite touches, one per exclave under `build/fixtures/`, stamped with the sources of the suite, its programs, the command and the launcher. A fixture with another stamp is still used. When a test that failed on it passes on the whole exclave, the fixture goes for the next run to remake (17). |
 
@@ -625,7 +627,7 @@ own starts a wrapper, and the version probe detects that (7.4.2).
 At the border the launcher passes the environment through unchanged,
 except for two groups of variables and its own. Its own are
 `EXCLAVE_EXEC`, `EXCLAVE_EXECFN`, `EXCLAVE_COMM`, `EXCLAVE_TRACED` and
-`EXCLAVE_CWD`. Every launcher removes them before a program runs,
+`EXCLAVE_WORLD`. Every launcher removes them before a program runs,
 inside the exclave too (7.4.5).
 
 The launcher removes the first group, the variables that steer the
@@ -744,10 +746,10 @@ misread it.
 
 ### 6.3 What the launcher reads
 
-The launcher reads the manifest and the tree. It finds its exclave as
-the nearest directory above its own path that holds
-`.exclave/manifest`, so the manifest must exist. `wrap` writes
-`exclave 1` where there is none.
+The launcher reads the manifest and the tree, once in a run (8.1 rule
+7). It finds its exclave as the nearest directory above its own path
+that holds `.exclave/manifest`, so the manifest must exist. `wrap`
+writes `exclave 1` where there is none.
 
 There is no generated file between the manifest and the tree. An index
 of what the tool computed from the tree would go stale whenever the
@@ -755,10 +757,10 @@ tree is edited. And every record such an index could hold is either
 unused by the launcher or readable from the tree in microseconds.
 
 - **The ownership set** (8.1) is every top-level entry of `tree/` that
-  is not an empty directory, plus the manifest's `own` records. At
-  start the launcher lists the top level. It reads a directory there,
-  in one listing, when a path first reaches it. An edited tree
-  therefore needs nothing refreshed, and there is no stale-index state.
+  is not an empty directory, plus the manifest's `own` records. A
+  run's first launcher lists the top level and reads each directory
+  there up to its first entry. An edited tree therefore needs nothing
+  refreshed: the next run reads it as it is.
 - **The loader** is each program's own `PT_INTERP`, resolved in the
   exclave as the kernel would resolve it in a chroot (7.3). The tool
   checks statically that every ELF in an exclave names one loader, and
@@ -780,9 +782,8 @@ manifest holds only what the tree cannot say.
 Reading fails closed. A top-level directory the launcher cannot list
 is the exclave's. A failure that is not the directory's own, such as
 no descriptor left or an I/O error, is never a silent answer of "the
-host's". During start it is fatal, with a message. Once the program
-runs, it is the error of the call whose path reached the directory (13
-item 64).
+host's": it is fatal, with a message, before any program of the run
+starts.
 
 ### 6.4 Hashes file
 
@@ -1018,7 +1019,9 @@ The kernel has executed the launcher at some path. The launcher:
    `.exclave/manifest`. That directory is the exclave. Without one, the
    launcher says so and exits. It then opens `EXCLAVE_LOG` if set, and
    refuses a log inside the exclave it has just found (6.2).
-5. Parses the manifest (6.2) and checks `cpu` (7.7).
+5. Takes the run's world as the launcher that exec'd it tells it
+   (7.4.5). The run's first launcher, which is told none, parses the
+   manifest (6.2) and checks `cpu` (7.7).
 6. Decides what it runs. If `/proc/self/exe` lies below `tree/`, it
    runs a wrapper, whose virtual path is the path below `tree/`.
    Otherwise it runs a program named by `EXCLAVE_EXEC` (7.4.5), and
@@ -1027,11 +1030,11 @@ The kernel has executed the launcher at some path. The launcher:
 7. With no inherited filter, this process is the *border*, and the
    environment policy of 6.2 applies. Inside, the launcher removes only
    its own variables (7.4.5).
-8. Reads the top level of `tree/` for the ownership set (8.1). It
-   reads each directory there when a path first reaches it, and this
-   step reads the one above the working directory. It then resolves the identity files
-   and directories (8.4) and the working directory (8.1 rule 4), and
-   compiles the visibility rule into one table.
+8. In the run's first launcher, gathers the rest of the world (8.1
+   rule 7): the ownership set from the top level of `tree/`, the
+   identity files and directories the host has (8.4) and the working
+   directory (8.1 rule 4). Every launcher compiles the visibility rule
+   into one table from the world alone.
 9. Installs the `SIGSYS` handler, then, at the border alone, the
    filter. Under an inherited filter, which is of its own version, it
    installs nothing (7.4.2).
@@ -2041,28 +2044,40 @@ kernel finally loads, a script's interpreter's.
 The handler spells the name the same way. On every exec it makes, of a
 wrapper or of the launcher, it carries the name in `EXCLAVE_EXECFN` and
 the `comm` it computed in `EXCLAVE_COMM`. It drops any inherited copy
-of the three, of `EXCLAVE_TRACED`, and of `EXCLAVE_CWD`.
+of the three, of `EXCLAVE_TRACED`, and of `EXCLAVE_WORLD`.
 `EXCLAVE_TRACED` marks the exec that leaves a process newly traced
 (7.6). The launcher the handler execs takes the variables for the
 program's identity (7.6). A wrapper takes them only when a filter is
 inherited, so that from the host they are as inert as `EXCLAVE_EXEC`.
 
-`EXCLAVE_CWD` tells the working directory of a run (8.1 rule 4). It
-holds the exclave's mark, which is the device and the inode of its
-tree's root. After the mark comes the real path of the directory the
-run's first launcher gave the host, or nothing where it gave none. The
-handler adds the variable to every exec it makes. The positional entry
-passes it on inside, to the launcher it re-execs and to a wrapper it
-execs.
+`EXCLAVE_WORLD` tells the world of a run (8.1 rule 7). It begins with
+the exclave's mark, the device and the inode of its tree's root in
+decimal with a dot between them. Records follow, each a letter, the
+length of a path in decimal, a colon and the path. The working
+directory given to the host comes first, where there is one. Then come
+the owned paths, the `data` records, the host paths, the identity files
+the host lacks, and the place in the tree of each name of the exclave's
+inside an identity directory (8.4). A full stop ends a whole world.
 
-A launcher reads `EXCLAVE_CWD` only under an inherited filter. A value
-that bears its own exclave's mark is its run's. The launcher then takes
-that directory in place of its own, putting it to its rule again, and
-asks for no working directory. Any other value, another exclave's or
-none, is the start of a run. The launcher then gives the host the
-directory its own process started in, as one at the border does. A
-launcher of the same filter version built without the variable passes
-it to its program.
+The handler adds the variable to every exec it makes. The positional
+entry passes it on inside, to the launcher it re-execs and to a wrapper
+it execs. The kernel bounds a string of the environment, and the
+argument area holds it (13 item 61), so the variable is at most 8 KB. A
+longer world is told as its working directory alone, with no full stop,
+and each launcher of that run gathers the rest itself.
+
+A launcher reads `EXCLAVE_WORLD` only under an inherited filter:
+
+- A value that bears its own exclave's mark is its run's. The launcher
+  builds its rule from it, and reads neither the manifest, nor the
+  tree's top level, nor the host's identity files. It puts the working
+  directory to its rule again and asks for none.
+- Any other value, another exclave's or none, is the start of a run.
+  The launcher gathers the world, as one at the border does.
+- A value with its mark that no launcher writes is refused by name.
+
+The filter version counts the variable (7.4.2), so that launchers that
+tell a run's world differently do not meet in one.
 
 Every launcher removes all five variables from the environment a
 program is given. The kernel's copy in `/proc/<pid>/environ` keeps them
@@ -2108,10 +2123,6 @@ its open descriptors. The lowest free number may then lie anywhere
 above the limit. From a soft limit of 16 up, the child needs a free
 descriptor, as a dynamically linked program's loader does natively. At
 the hard limit, the exec is `EMFILE` (13 item 12).
-
-The read of a top-level directory that a path first reaches (8.1 rule
-1) needs a descriptor, as the exec's open does, and borrows it the same
-way. At the hard limit, that path's call is `EMFILE` (13 item 64).
 
 The launcher's variables go after the program's own in the environment
 it is exec'd with. The kernel then lays the program's strings out
@@ -3112,7 +3123,7 @@ that decides which, and what the exclave answers for its own paths.
 
 ### 8.1 Ownership
 
-The rule has six parts. Code and other sections cite rule N of this
+The rule has seven parts. Code and other sections cite rule N of this
 list as 8.1.N. A path with a trailing slash names the directory without
 it, and every part rules it as it rules that directory.
 
@@ -3122,23 +3133,17 @@ it, and every part rules it as it rules that directory.
    placeholder.
 
    The launcher reads the set from `tree/`, so the tree is its only
-   source. A start lists the top level, where every entry but a
-   directory is the exclave's. The launcher reads a directory, in one
-   listing, when a path of the process first reaches it, since a
-   process that never names `/srv` need not learn whether it is empty
-   (16.6 item 11).
-
-   The first read's answer holds for the life of the
-   process, whichever thread, signal handler or `vfork` child asked
-   first. A `fork` child starts with what its parent had read. A
+   source. It lists the top level, where every entry but a directory is
+   the exclave's, and reads each directory up to its first entry. A
    volatile directory (rule 3) is the host's whatever it holds, so the
-   launcher does not read it, and it is no entry of the set.
+   launcher does not read it, and it is no entry of the set. The set is
+   read once in a run (rule 7).
 
    The tool ships empty placeholders for `/home`, `/root`, `/boot`,
    `/mnt`, `/media`, `/opt`, `/srv`, `/tmp`, `/proc`, `/dev`, `/sys`
    and `/run`, and for `/var/tmp`, so that `ls /` lists them and
    `cd /home` works. A file dropped into a placeholder makes the
-   directory the exclave's, with nothing to refresh. The root
+   directory the exclave's in the next run, with nothing to refresh. The root
    directory itself is the tree's (8.3).
 
    The tables behind the rule are fixed: 256 top-level entries (a
@@ -3169,12 +3174,9 @@ it, and every part rules it as it rules that directory.
    exclave (13 item 14). The other rules, without this one, decide
    whether the working directory is an exclave path.
 
-   The directory is the run's. A run of an exclave starts where a
-   process enters it, at the border or from another exclave's
-   process. Every launcher of the run is told the directory by the one
-   that exec'd it (7.4.5). It gives the host the same subtree wherever
-   its own process was started, so that a shell that has changed
-   directory and the programs it then starts see one tree, as
+   The directory is the run's (rule 7). The host has the same subtree
+   wherever a process of the run was started, so that a shell that has
+   changed directory and the programs it then starts see one tree, as
    natively. A run that starts where there is nothing to give is given
    nothing later (13 item 63).
 5. **Eleven host identity files and three identity directories are the
@@ -3241,6 +3243,18 @@ it, and every part rules it as it rules that directory.
    exclave path and read-only like any other. The wrappers are
    reachable by the real paths the kernel reports for them, because
    those paths resolve to themselves.
+7. **The rule is one for a run.** A run of an exclave starts where a
+   process enters it, at the border or from another exclave's process.
+   All that the rule is built from is the run's *world*: the manifest's
+   records, the set of rule 1, the working directory of rule 4, and
+   which identity files and directories the host has (rule 5, 8.4). The
+   run's first launcher gathers it, before any program starts. Every
+   launcher the run execs is told it by the one that execs it (7.4.5),
+   and gathers nothing.
+
+   Every process of a run therefore answers a path the same way. An
+   edit of the exclave's manifest or of its top level, and an identity
+   file the host gains, are seen by the next run (13 items 18 and 64).
 
 `host <path>` adds a host path at its own name, and `own <path>` makes
 one the exclave's. What a `host` record does depends on its host path:
@@ -3505,11 +3519,11 @@ Inside the exclave the identity file behaves as the host's link does:
 The directories on the way to an identity file or directory are
 traversable in the path walk, whether the exclave ships them or not
 (8.1 rule 5). Which identity files and directories are the host's is
-fixed for the process's life (13 item 18).
+fixed for the run (13 item 18).
 
 An identity directory is the host's directory at its name. Its links
 are followed on the host at each call, as an identity file's chain is,
-and `..` at its root climbs in the exclave. At startup the launcher
+and `..` at its root climbs in the exclave. At a run's start the launcher
 `lstat`s each identity directory:
 
 - A directory is the host's.
@@ -3517,7 +3531,7 @@ and `..` at its root climbs in the exclave. At startup the launcher
   directory, following links, and reads back from `/proc/self/fd` the
   directory the kernel names for it. It records that directory as an
   identity directory at its own name.
-- Anything else is the exclave's for the process's life (13 item 18):
+- Anything else is the exclave's for the run (13 item 18):
   no entry, a file, or a link that leads to no directory, to `/`
   itself, or to a directory the kernel names outside the process's
   root. Its links
@@ -5210,10 +5224,12 @@ found. By what they concern:
     `nscd`.
 
 18. **Which identity files and directories are the host's is decided
-    at startup.** One the host lacks then is the exclave's for the
-    process's life, even once the host makes it. One the host removes
-    later is absent inside, rather than the exclave's again. Its
-    contents and its links are the host's at each call (8.4).
+    at a run's start.** One the host lacks then is the exclave's for
+    the run, even once the host makes it, and a `host` record's path is
+    too. A shell left open keeps its answer, and so do the programs it
+    starts. One the host removes later is absent inside, rather than
+    the exclave's again. Its contents and its links are the host's at
+    each call (8.4). Check: `run_keeps_its_world`.
 
 19. **Per-user state under an exclave path has no target.** The tree is
     read-only and the visibility rule has no per-user directory, so
@@ -5585,7 +5601,7 @@ found. By what they concern:
 46. **The launcher's own variables stay in `/proc/<pid>/environ`.**
     The launcher removes its five variables, `EXCLAVE_EXEC`,
     `EXCLAVE_EXECFN`, `EXCLAVE_COMM`, `EXCLAVE_TRACED` and
-    `EXCLAVE_CWD`, from the environment it hands a program, wherever it
+    `EXCLAVE_WORLD`, from the environment it hands a program, wherever it
     finds them. `environ`, `getenv` and every child see none of them.
 
     The kernel's copy keeps them. The kernel filled that copy at exec,
@@ -6020,14 +6036,14 @@ found. By what they concern:
     environment and their pointers pass a quarter of the stack limit
     (`bprm_stack_limits`). Every exec the handler makes adds variables
     (7.4.5):
-    - `EXCLAVE_EXECFN`, `EXCLAVE_COMM` and `EXCLAVE_CWD`, always;
+    - `EXCLAVE_EXECFN`, `EXCLAVE_COMM` and `EXCLAVE_WORLD`, always;
     - `EXCLAVE_EXEC`, for a program without a wrapper;
     - `EXCLAVE_TRACED`, for the exec that leaves a process newly
       traced.
 
     They hold the name the program was exec'd by (twice for a program
-    without a wrapper), its `comm`, and the exclave's mark with the
-    run's working directory where one was given. With their pointers,
+    without a wrapper), its `comm`, and the run's world, some 600 bytes
+    for the gcc exclave and at most 8 KB. With their pointers,
     they make an exec within that many bytes of the limit `E2BIG`
     inside, where it runs natively.
 
@@ -6079,35 +6095,16 @@ found. By what they concern:
 
     The run is one exclave's. A program of another exclave started
     inside starts a run of that exclave, with the directory that
-    program starts in. A launcher exec'd by one from before
-    `EXCLAVE_CWD` does the same.
+    program starts in.
 
-64. **The first path into a top-level directory needs a descriptor.**
-    The launcher reads whether a top-level directory of the tree is a
-    placeholder when a path first reaches it (8.1 rule 1). The read
-    opens the directory, where the kernel's own walk needs no
-    descriptor. A program at its soft descriptor limit is not affected.
-    The read borrows under the hard limit, as an exec's open does
-    (7.4.5), and afterwards the limit is as it was.
-
-    The read can fail at the hard limit, or otherwise when the system's
-    file table is full or on an I/O error. The call whose path reached
-    the directory then answers the read's error, `EMFILE` at the limit,
-    where natively the path would have been looked up. Nothing is
-    remembered, and the next path that way reads again. A call that
-    names a descriptor and no path has no error of its own to give. It
-    takes the directory as the exclave's, which fails closed (6.3):
-    `fstatfs` of a host file under a directory not yet read reports the
-    read-only flag there.
-
-    A directory some path reached before, in the process or in the one
-    it was forked from, costs nothing. A start reads the ones its
-    working directory, its program and its loader lie under. A program
-    meets this only by lowering its hard limit to the descriptors it
-    holds and then naming a top-level directory it has not named.
-    Check: `top_level_unread_without_descriptor`, and the namespace
-    oracle for the kernel's answers to the same program
-    (`test/progs/top_reach.c`).
+64. **An edit of an exclave reaches no run under way.** A run keeps the
+    manifest's records and the tree's top level as they were at its
+    start (8.1 rule 7). A `host` record added, a placeholder filled or
+    a top-level directory added is not seen by a shell left open
+    inside, nor by the programs it starts. The next run has it. A file
+    changed below a directory the exclave already owns is read as it
+    is, but for what a process has remembered of its path (7.4.4).
+    Check: `run_keeps_its_world`.
 
 65. **The home directory and the environment are the user's.** A
     program in an exclave reads the host's home directory, a host path
@@ -6361,7 +6358,8 @@ every file at its base, originals included.
 | Synthesising host entries into `getdents64` | Invents results. A listing would name what no directory holds, merged in an order no choice gets right for every program. Empty placeholders in the tree give `ls /` the same answer for free (8.3). |
 | A canonicalisation cache shared across processes | Would save a few hundred `lstat`s per compile. But an inherited descriptor is visible to the program (descriptor counts, `close_range`, leak checks), and a file outside the exclave is state an edited tree makes wrong (14.5). |
 | Caching host paths | A host directory can be replaced at any time. The one-step host check (7.4.4) gets most of the benefit without remembering anything. |
-| Telling an empty top-level directory without reading it | The placeholders are how `ls /` lists the host's directories (8.3). Only a read says a directory is empty: its link count or size says so on some filesystems and nothing on others. The read waits for the first path that reaches the directory (8.1 rule 1, 16.6 item 11), and the five volatile ones are never read (8.1 rule 3). |
+| Telling an empty top-level directory without reading it | The placeholders are how `ls /` lists the host's directories (8.3). Only a read says a directory is empty: its link count or size says so on some filesystems and nothing on others. A run reads each once (8.1 rule 7, 16.6 item 11), and the volatile ones never (8.1 rule 3). |
+| Reading a top-level directory when a path first reaches it | Saves a start the reads it has no path into. But each process then has reads of its own, a read can fail in the middle of a call, for want of a descriptor, and the rule's table changes under its readers. Read once in a run, the directories cost a run's later starts nothing (8.1 rule 7). |
 | Mapping a position-independent program just below the break the kernel left the launcher | The break would lie above the image with no call at all. But the image's place would be the break's draw, 1 GB wide, where the kernel's is `mmap`'s 28 bits. A kernel that puts a static PIE's break after its image leaves no room below it. The kernel's record of the image moves the break instead (7.3). |
 | Giving the kernel the program's auxiliary vector with the rest of its record | One more field of the same call, and `/proc/<pid>/auxv` would describe the program. But `exe` stays the launcher's file, which only a capability changes, and a debugger reads the two together. gdb attached to a wrapped program then no longer places the launcher's symbols, and refuses to continue (13 item 62). |
 | Dropping `getpid` and `gettid` per trap | About 100 ns a trap. But a process-wide value is wrong in a `vfork` child while a parent's thread is in its handler (7.5.4), and the launcher has no thread-local storage. |
@@ -6937,8 +6935,7 @@ spawn took 277 µs against 134 natively:
 - 36 µs for the kernel's exec of the launcher.
 - 90 µs for the launcher's start (7.2).
 - Then 114 µs for the loader `ld.so`, the program and its end. Here
-  `ld.so`'s three path calls and two `fstat`s trap, and the first of
-  them reads `/etc`'s directory (8.1 rule 1).
+  `ld.so`'s three path calls and two `fstat`s trap.
 
 The start is 77 syscalls. It spends 50 µs in them and 42 µs between
 them, its page faults included, so its syscalls are most of its time.
@@ -6977,8 +6974,9 @@ The rest of the start:
 The start reads what it needs of the tree once:
 
 - A volatile top-level directory is not read at all, since the host
-  owns it whatever it holds (8.1 rule 3). Another top-level directory
-  is read when a path first reaches it (8.1 rule 1).
+  owns it whatever it holds (8.1 rule 3). Another is read by the run's
+  first launcher alone, with the manifest and the identity files (16.6
+  item 11).
 - The manifest is opened where the search finds it, and read whole when
   it fits a page.
 - The program's original is opened once. Its header, program headers,
@@ -7154,8 +7152,7 @@ figures of the launcher as a whole.
    against the `own` and `host` records, identity files and
    directories, volatile directories, the exclave's own directory and
    the working directory given to the host. Each of these is an entry
-   of one table, built at startup and only read afterwards, but for the
-   one word of item 11. A path's owner is its longest matching prefix,
+   of one table, built at startup and only read afterwards. A path's owner is its longest matching prefix,
    looked up at its `/` boundaries in one pass. The walk asks once per
    candidate, and builds a real path only for a component it has not
    yet remembered (8.1, 7.4.4). The same rule as linear scans would be
@@ -7256,35 +7253,21 @@ figures of the launcher as a whole.
     bound is 80, since each page of the launcher's file is a fault of
     its own there.
 
-11. **A top-level directory is read when a path first reaches it**
-    (specified in 8.1 rule 1). Only reading a directory says whether it
-    is a placeholder, four syscalls for an empty one. The gcc exclave
-    ships seven that `true` never names. A start lists the top level
-    and notes each directory, up to 32, by its real path in the arena.
-    The rule's entry for such a directory says that it is unread. The
-    first lookup that passes the entry reads the directory and changes
-    the entry's flags once, by a compare-and-swap. The compare-and-swap
-    keeps the table of item 3 one its readers never lock: a thread, a
-    nested handler or a `vfork` child that read beside the first takes
-    the first's answer. A tree with more directories has the rest read
-    at the start. A tree whose entries could be more than the table's
-    256 has its directories read at the start too, since a placeholder
-    takes no slot.
+11. **A run's world is gathered once** (specified in 8.1 rule 7). To
+    build the rule, a launcher needs the manifest, a read of each
+    top-level directory that is not volatile, and an `lstat` or more
+    for each identity file and directory. The run's first launcher makes
+    those calls and tells every other in one variable (7.4.5), which a
+    start reads in place of all of them.
 
-    The measured gain, in five alternated rounds on the reference
-    machine's ZFS, where an empty directory's read costs 1.8 µs:
-    - a start makes thirty syscalls fewer and takes 15 µs less;
-    - the program after it takes 4 µs more, where its first path into
-      `/etc` reads that directory;
-    - a spawn takes some 10 µs less of 265.
-
-    On the matrix's ext4, where the read costs little, a spawn's kernel
-    instructions fall 6%, and its cycles and its time not measurably
-    (16.4). What a late read needs, a descriptor, is 13 item 64.
-    Checks: `top_level_read_on_reach` and
-    `top_level_unread_without_descriptor`. In the first, threads and
-    `vfork` children race to the first path, and a start under `strace`
-    opens no directory it has no path into.
+    A spawn of `true` inside makes 26 syscalls fewer than where each
+    launcher gathers the world but for the directories it has no path
+    into, 182 against 208. It takes 8.6% fewer instructions, and 329 to
+    333 µs against 368 to 382, in seven alternated rounds of 2 000 on
+    one CPU. A start at the border reads every directory and makes 27
+    syscalls more, some 20 µs. Checks: `world_gathered_once`, which
+    counts what a run of five programs reads under `strace`, and
+    `start_reads_once`.
 
 12. **The start makes one mapping for the lock page, its first chunk
     and the reserve.** The cache's lock page (7.4.4), the scratch chunk
@@ -7335,9 +7318,7 @@ the pointer gives.
 - The one-step host check before 5.6, through an `O_PATH` open read
   back from `/proc/self/fd`: possible, and not built (16.6 item 4).
 - Deciding which identity files and directories are the host's at
-  each call rather than at startup (13 item 18). Deciding at startup
-  costs 20 syscalls of a start on the reference machine, part of the
-  16 µs of its 90 that 16.4 gives for them and the rule's table. The
+  each call rather than at a run's start (13 item 18). The
   directories on the way to one the host has are directories to the
   walk whether or not the tree ships them (8.4). To decide at each
   call, the walk would have to ask the host about the name at every
@@ -7665,10 +7646,12 @@ each opening with its name in bold:
      with a host compile, gdb, and a `noexec` mount.
    - *ownership, identity files and the log*:
      - ownership read from the tree and failing closed;
-     - a top-level directory read when a path first reaches it, by
-       threads and `vfork` children racing to it, and with no
-       descriptor to be had (`top_level_read_on_reach`,
-       `top_level_unread_without_descriptor`, 13 item 64);
+     - a run's world gathered by its first launcher alone, kept while
+       the host and the exclave change, and gathered by each launcher
+       where it is too long to tell (`world_gathered_once`,
+       `run_keeps_its_world`, `world_too_long_to_tell`);
+     - a path into a top-level directory with no descriptor to be had
+       (`top_level_known_without_descriptor`);
      - the table's 256th entry beside placeholders;
      - `host` and `own` records in the order 8.1 decides them;
      - the root and the exclave's own directory as the walk sees them;
@@ -8640,6 +8623,10 @@ specified.
 - **The launcher reads the manifest and the tree, nothing generated**:
   an index beside the tree goes silently wrong when the tree is edited
   (6.3).
+- **They are read once in a run, and every process of the run has that
+  one view**: a run's processes agree on whose a path is, and a program
+  started inside reads neither again. An edit waits for the next run
+  (8.1 rule 7, 13 item 64).
 - **Ownership is the tree's non-empty top-level entries**: the tree is
   the rule's only source, with nothing to refresh (8.1).
 - **The exclave's own directory and the path to it are the host's**: a
@@ -8712,7 +8699,7 @@ specified.
   (6.2, 8.4).
 - **One run-time knob, `EXCLAVE_LOG`, an absolute host path outside the
   exclave.** `EXCLAVE_EXEC`, `EXCLAVE_EXECFN`, `EXCLAVE_COMM`,
-  `EXCLAVE_TRACED` and `EXCLAVE_CWD` are the launcher's own protocol.
+  `EXCLAVE_TRACED` and `EXCLAVE_WORLD` are the launcher's own protocol.
   A wrapper honours them only under an inherited filter (6.2, 7.4.5).
 - **What the launcher derives from the tree fails closed and loud**:
   the launcher refuses by name a tree it cannot read correctly (6.3).

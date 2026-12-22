@@ -146,8 +146,8 @@ documents, gate, one commit per item. Status is in brackets.
     that names no placeholder reads none: thirty syscalls fewer in a
     start. The rule's table stays one its readers never lock, and a
     directory's entry changes once, by a compare-and-swap. The late read
-    needs a descriptor, which is a limitation of its own (DESIGN 8.1
-    rule 1, 16.4, 16.6 item 11, 13 item 64).
+    needed a descriptor, a limitation of its own. Item 28 has since
+    replaced it.
 14. **A program where the kernel's exec would put it** [done, the
     64 KB-page row on it due]: of the limitations the defect hunt stated
     (item 7), the break.
@@ -164,8 +164,8 @@ documents, gate, one commit per item. Status is in brackets.
       program (13 item 62, `gdb_attach`).
 15. **One working directory for a run** [done]: of the same
     limitations, the view. Rule 4 gives the host the directory a run
-    starts in. Each launcher now tells it to the ones it execs, in
-    `EXCLAVE_CWD` under the exclave's mark. A program started after a
+    starts in. Each launcher now tells it to the ones it execs, under
+    the exclave's mark, in the variable of item 28. A program started after a
     `chdir` elsewhere sees it as its parent does. Before, each process
     had a view of its own start (DESIGN 8.1 rule 4, 7.4.5, 13 item 63).
 16. **One mapping at the start** [done]: another of the profile's
@@ -227,12 +227,15 @@ commit each. Status is in brackets.
     missing is answered without the kernel asked again.
 27. **The read-only answers as a function** [done] of the call and the
     target, its cases enumerated in the unit step.
-28. **One world for a run** [open]: the manifest, the tree's top level
+28. **One world for a run** [done]. The manifest, the tree's top level
     and the host's identity files are read once, where the run starts,
-    and told to every launcher of the run beside the working directory.
-    A program started from a shell already open inside does not see an
-    exclave edited since, nor an identity file that has come or gone.
-    The user prefers one consistent world, and the cheaper start.
+    and told to every launcher of the run beside the working directory,
+    in one variable (`src/world.c`). The visibility rule is built from
+    that alone. A program started from a shell already open inside does
+    not see an exclave edited since, nor an identity file that has come
+    or gone. This takes the place of item 13's reads on reach, and a
+    spawn is a tenth cheaper (DESIGN 8.1 rule 7, 16.6 item 11, 13 items
+    18 and 64).
 29. **Host paths in one open** [open]: `stat` and a read-only `open` of
     a host path from one `openat2` that refuses links. It is dropped if
     a deep `stat` does not gain clearly in the launcher itself.

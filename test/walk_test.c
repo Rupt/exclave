@@ -24,6 +24,7 @@
 #include <time.h>
 /* NOLINTBEGIN(bugprone-suspicious-include): their static tables are emptied between worlds */
 #include "../src/cache.c"
+#include "../src/world.c"
 #include "../src/vis.c"
 #include "../src/canon.c"
 /* NOLINTEND(bugprone-suspicious-include) */
@@ -90,7 +91,7 @@ __attribute__((noreturn, format(printf, 1, 2))) static void fail(const char *f, 
 /* the launcher's own ends, which no world here may reach */
 void die(const char *what, const char *detail, long err) { fail("die: %s %s %ld", what, detail ? detail : "", err); }
 void log_msg(const char *a, const char *b) { (void)a, (void)b; }
-long open_borrowed(int dfd, const char *path, int flags) { return sys_openat(dfd, path, flags | O_CLOEXEC, 0); }
+long open_borrowed(const char *path, int flags) { return sys_openat(AT_FDCWD, path, flags | O_CLOEXEC, 0); }
 
 static void put(char *d, const char *s)
 {
@@ -237,8 +238,10 @@ static long fake_open(int dfd, const char *path, long flags, int no_links)
     if (no_links && strcmp(name, path) != 0) return -ELOOP; /* the launcher asks it of plain names alone */
     return new_fd(name);
 }
+static unsigned long asked_of_host; /* the launcher's calls, counted */
 long __sc6_opaque(long nr, long a, long b, long c, long d, long e, long f)
 {
+    asked_of_host++;
     (void)e, (void)f;
     const char *path = (const char *)b;
     char name[LEN] = "", at[2 * LEN];
@@ -316,7 +319,7 @@ static int identity_file(const char *v)
     return 0;
 }
 /* the identity directory v is exactly, 1 more than its index and N_IDENTITY_DIRS more for the one a link reached */
-static int identity_dir(const char *v)
+static int idd_index(const char *v)
 {
     for (int i = 0; i < N_IDENTITY_DIRS; i++)
         if (idd_kind[i] && strcmp(identity_dirs[i], v) == 0) return i + 1;
@@ -333,7 +336,7 @@ static int absent_inside(const char *v)
             char p[LEN];
             if (v[n] != '/') continue;
             cut(p, v, n);
-            if (identity_dir(p)) return 1;
+            if (idd_index(p)) return 1;
         }
     }
     return 0;
@@ -347,7 +350,7 @@ static void prefixes(const char *v, long *host, long *own)
         char p[LEN];
         if (v[n] && v[n] != '/') continue;
         cut(p, v, n);
-        if (identity_dir(p)) *host = (long)n;
+        if (idd_index(p)) *host = (long)n;
         if ((manifest_owns(p) || absent_inside(p)) && (long)n > *own) *own = (long)n;
     }
 }
@@ -379,7 +382,7 @@ static int on_way(const char *v)
             /* only the directories between it and the identity directory are named for its sake */
             long host, own;
             prefixes(v, &host, &own);
-            if (host > 0 && !identity_dir(v)) return 1;
+            if (host > 0 && !idd_index(v)) return 1;
         }
     for (int i = 0; i < N_IDENTITY_DIRS; i++) {
         if (idd_kind[i] && under(identity_dirs[i], v) && strcmp(identity_dirs[i], v) != 0) return 1;
@@ -463,7 +466,7 @@ static void want_real(const char *v, char *out)
         for (size_t k = 1; k < n && !inside; k++) {
             if (p[k] != '/') continue;
             cut(d, p, k);
-            inside = identity_dir(d) != 0;
+            inside = idd_index(d) != 0;
         }
         if (!inside || !(manifest_owns(p) || absent_inside(p))) continue;
         char *s = strrchr(p, '/');
@@ -533,7 +536,7 @@ static void want_walk(const char *path, int mode, struct answer *w)
         r += strspn(r, "/");
         if (strcmp(comp, ".") == 0) continue;
         if (strcmp(comp, "..") == 0) {
-            int id = identity_dir(cur);
+            int id = idd_index(cur);
             if (id && id <= N_IDENTITY_DIRS && idd_kind[id - 1] == 2 && want_host(cur)) {
                 if ((w->err = host_walk(cur, 1, name, &n)) < 0) return;
                 if (++hops > MAXSYMLINKS) goto loop;
@@ -568,7 +571,7 @@ static void want_walk(const char *path, int mode, struct answer *w)
             continue;
         }
         if (at_identity(cand)) {
-            if (!last && identity_dir(cand)) {
+            if (!last && idd_index(cand)) {
                 put(cur, cand);
                 continue;
             }
@@ -777,6 +780,27 @@ static void make_world(void)
     }
 }
 /* The launcher's state as a new process has it, then its start in this world */
+/* world_told on a told value with a byte changed, or cut short. Whatever it answers, it reads nothing past the value,
+ * and it takes no cut one for the whole. */
+static void misread(const char *told)
+{
+    static struct world w;
+    char bad[WORLD_MAX];
+    size_t n = strlen(told);
+    if (!n) fail("a launcher tells nothing");
+    for (int i = 0; i < 20; i++) {
+        size_t len = i & 1 ? below((unsigned)n) : n;
+        char *exact = malloc(len ? len : 1); /* its end is the sanitiser's to watch */
+        memcpy(bad, told, n + 1);
+        if (!(i & 1)) bad[below((unsigned)n)] = "0129:./wodfhilamp\xff"[below(18)];
+        memcpy(exact, bad, len);
+        memset(&w, 0, sizeof w);
+        int r = world_told(&w, exact, len);
+        if (len < n && r == WORLD_WHOLE) fail("a value cut at %zu read as whole: %s", len, told);
+        free(exact);
+    }
+}
+static int told_world; /* the launcher of this world is told it by another */
 static void start(void)
 {
     char p[LEN];
@@ -789,7 +813,7 @@ static void start(void)
     used = filled = 0;
     full = 0;
     rule_mask = RULE_SLOTS - 1;
-    nrules = root_flags = nabsent = nmapped = ntop = own_at = 0;
+    nrules = root_flags = 0;
     tree_once = no_openat2 = 0;
     memset(&S, 0, sizeof S);
     S.pid = S.tid = 1000;
@@ -808,8 +832,30 @@ static void start(void)
     fill_stat(&st, root);
     C.root_dev = st.st_dev;
     C.root_ino = st.st_ino;
-    for (int i = 0; i < n_records; i++) C.own[C.nown++] = records[i];
-    vis_init(&S, 0);
+    /* half the time by a launcher that gathers the world, and half by one the first tells it (8.1.7) */
+    static char told[WORLD_MAX];
+    int how = WORLD_NONE;
+    if (told_world) {
+        const char *var = 0;
+        for (int i = 0; i < n_records; i++) C.w.own[C.w.nown++] = records[i];
+        vis_init(&S, WORLD_NONE);
+        var = strchr(C.worldvar, '=') + 1;
+        snprintf(told, sizeof told, "%s", var);
+        memset(&C.w, 0, sizeof C.w);
+        memset(rules, 0, sizeof rules);
+        rule_mask = RULE_SLOTS - 1;
+        nrules = root_flags = 0;
+        misread(told);
+        how = world_told(&C.w, told, strlen(told));
+        if (how != WORLD_WHOLE) fail("a launcher reads %d of the world it is told: %s", how, told);
+        asked_of_host = 0;
+    } else
+        for (int i = 0; i < n_records; i++) C.w.own[C.w.nown++] = records[i];
+    vis_init(&S, how);
+    if (told_world) {
+        if (asked_of_host) fail("a launcher told the world made %lu syscalls for it", asked_of_host);
+        if (strcmp(strchr(C.worldvar, '=') + 1, told) != 0) fail("told %s, a launcher tells %s", told, C.worldvar);
+    }
     want_start();
 }
 
@@ -940,6 +986,7 @@ int main(int argc, char **argv)
         world_no = worlds;
         state = (seed * 1000003 + worlds) * 0x9E3779B97F4A7C15ULL | 1;
         make_world();
+        told_world = (int)(worlds & 1);
         start();
         for (int i = 0; i < 100; i++) {
             char path[LEN];

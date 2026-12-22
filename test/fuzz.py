@@ -2,8 +2,8 @@
 
     fuzz.py --exclave EXCLAVE --work DIR --launcher BIN [--seconds N]
 
-The seeds are the exclave's manifest and hashes file, and an EXCLAVE_LOG file, #! lines and a
-seccomp filter written here. The harness, test/fuzz.c built with test/launcher_fuzz.c under ASan
+The seeds are the exclave's manifest and hashes file, and an EXCLAVE_LOG file, #! lines, a run's
+world and a seccomp filter written here. The harness, test/fuzz.c built with test/launcher_fuzz.c under ASan
 and UBSan, runs for N seconds (10 by default) on every seed. A finding's input is at
 DIR/launcher/crash, and the exit status is the number of harnesses with one. The command's parsers
 are Go's, fuzzed by Go's own fuzzer (scripts/extra's gofuzz step).
@@ -23,6 +23,14 @@ readlink -22 /proc/self/exe
 openat 4 /tmp/a\\x20b\\n
 """
 SHEBANGS = [b"#!/bin/sh -e\nexit 0\n", b"#! /usr/bin/env  python3  \n", b"#!" + b"x" * 300 + b"\n"]
+
+# what a launcher tells of its run (src/world.c, 8.1.7), after the mark the harness puts before it
+WORLD = (
+    b"w9:/work/diro4:/usro4:/etcd9:/usr/datah8:/usr/docf10:/etc/hosts"
+    b"i14:/etc/ssl/certsl8:/etc/pkii8:/etc/pki"
+    b"a27:/etc/ssl/certs/java/cacertsm27:/etc/ssl/certs/java/cacerts"
+    b"p27:/etc/ssl/certs/java/cacertsm10:/etc/pki/x."
+)
 
 # a program's seccomp filter for filter_wrap (7.4.2): an sshd-shaped allow-list, its actions ALLOW,
 # ERRNO, LOG and KILL_PROCESS, eight-byte instructions as the kernel takes them
@@ -60,8 +68,11 @@ def main() -> int:
             f.write(text)
     with open(os.path.join(seeds, "bpf"), "wb") as f:
         f.write(b"".join(struct.pack("<HBBI", *i) for i in BPF))
+    with open(os.path.join(seeds, "world"), "wb") as f:
+        f.write(WORLD)
     files = [os.path.join(ex, ".exclave", name) for name in ("manifest", "hashes")]
-    launcher_seeds = [*files, *shebangs, os.path.join(seeds, "log"), os.path.join(seeds, "bpf")]
+    written = [os.path.join(seeds, name) for name in ("log", "world", "bpf")]
+    launcher_seeds = [*files, *shebangs, *written]
 
     runs = []
     harnesses = (("launcher", args.launcher, launcher_seeds),)

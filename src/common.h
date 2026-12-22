@@ -11,7 +11,7 @@
 /* 7.4.2: the filter's version, which moves whenever the trap set changes or the syscall page does. A launcher runs
  * under an inherited filter of this version alone and refuses another's by name. build/launcher-old is these
  * sources under another number, for the regression of that refusal. */
-#define FILTER_VERSION 11
+#define FILTER_VERSION 12
 #endif
 /* the EXCLAVE_LOG format's version, the number in every launcher line (6.2): one digit, as log_msg writes it */
 #define LOG_VERSION "2"
@@ -29,9 +29,6 @@
 #define MAX_HOST_RECORDS 32
 #define MAX_DATA_RECORDS 32
 #define MAX_TOP_LEVEL 256
-/* the top-level directories of the tree whose reading waits for the first path that reaches one (8.1.1). A tree with
- * more has the rest read at startup. */
-#define MAX_UNREAD_TOP 32
 #define N_IDENTITY 11
 /* the identity directories (8.1.5, 8.4): the two trust directories and SSSD's state */
 #define N_IDENTITY_DIRS 3
@@ -41,17 +38,34 @@
 #define MANIFEST_FIELD_MAX (PATH_MAX - 1)
 
 /* ---------- the exclave's run-time state (7.2), filled at startup ---------- */
-/* a host record or an identity file: virtual path -> host real path */
+/* The world of a run (world.c, 8.1.7): all that the visibility rule is built from. */
+/* a host record, or an identity file or directory the host has, by its one name in both worlds */
 struct hostmap {
     const char *v;
-    const char *r;
     int is_file;
     /* an identity directory (8.1.5, 8.4): the directories on the way to it are directories, as an identity file's are,
      * and the links at and below it are followed on the host */
     int is_identity_dir;
-    /* For an identity directory whose host name is a link, 1 + the index of the directory it resolves to, which is an
-     * identity directory too at its own name. 0 otherwise. */
-    int is_link;
+    const char *link; /* the directory it leads to, for one whose host name is a link, or 0 */
+};
+/* an exclave path inside an identity directory the host has, and its real path in the tree (8.4) */
+struct mapping {
+    const char *v, *real;
+};
+struct world {
+    const char *cwd; /* the run's working directory, given to the host as a subtree (8.1.4), or 0 */
+    long cwd_len;
+    /* 8.1 states the limits, and exclave wrap enforces them */
+    int nown, nhost, nabsent, nmap;
+    int ndata; /* data directories: never executed, never a loader (6.2) */
+    /* The tables, each filled from its start. First the manifest's host records, then the identity files (8.4) and the
+     * identity directories, each with the directory a host link at its name resolves to. */
+    struct hostmap host[MAX_HOST_RECORDS + N_IDENTITY + 2 * N_IDENTITY_DIRS];
+    const char *absent[N_IDENTITY]; /* the identity files the host lacks */
+    const char *data[MAX_DATA_RECORDS];
+    /* the manifest's own records, then the tree's top-level entries but its placeholders */
+    const char *own[MAX_OWN_RECORDS + MAX_TOP_LEVEL];
+    struct mapping map[N_IDENTITY + MAX_OWN_RECORDS];
 };
 
 struct exclave {
@@ -79,17 +93,8 @@ struct exclave {
     int boundary; /* 1: no filter of ours inherited: this process is at the border (7.2) */
     /* a process newly traced whose launcher left the second exec to its next one, a debugger's shell (7.6): its pid */
     long traced_pid;
-    /* The manifest (6.2) and what the tree says (8.1). 8.1 states the limits, and exclave wrap enforces them. Then the
-     * counts of the tables, which come last. */
-    char cpu[32];
-    int nown, nhost;
-    int ndata; /* data directories: never executed, never a loader (6.2) */
-    /* cwd rule (8.1.4) */
-    const char *cwdclaim;
-    long cwdclaim_len; /* subtree given to the host; 0 and no string if none */
-    /* EXCLAVE_CWD with this exclave's mark and the run's working directory, as given to the host or none, for the
-     * launchers this one execs (7.4.5, vis.c) */
-    char *cwdvar;
+    char cpu[32]; /* the manifest's CPU level (7.7), read where a run starts */
+    char *worldvar; /* EXCLAVE_WORLD with the run's world, for the launchers this one execs (7.4.5, world.c) */
     /* RLIMIT_NOFILE as the program had it, raised for the launcher's own opens (7.4.5) */
     unsigned long rlim[2];
     int borrowed;
@@ -108,15 +113,9 @@ struct exclave {
     /* the size of a directory entry on the tree's filesystem, where a directory's size counts them, or 0 (8.3) */
     long dirent_size;
     int dirent_known;
-    /* The tables come last, each filled from its start. The fields above and the entries an exclave has then fit one
-     * page, the one the state begins (log.c), and a start touches no other for them (16.4). */
-    /* the manifest's host records (at most 32), then the identity files (8.4) and the identity directories, each with
-     * the directory a host link at its name resolves to */
-    struct hostmap host[MAX_HOST_RECORDS + N_IDENTITY + 2 * N_IDENTITY_DIRS];
-    const char *data[MAX_DATA_RECORDS];
-    /* the manifest's own records (at most 256), then the top-level entries of the tree the start found the exclave's
-     * (at most 256): every one but a directory, and a directory it read (vis.c) */
-    const char *own[MAX_OWN_RECORDS + MAX_TOP_LEVEL];
+    /* The world comes last, its tables at its end. The fields above and the entries an exclave has then fit one page,
+     * the one the state begins (log.c), and a start touches no other for them (16.4). */
+    struct world w;
 };
 extern struct exclave C;
 
@@ -125,7 +124,7 @@ extern struct exclave C;
  * - EXCLAVE_EXEC names a loader-path target;
  * - EXCLAVE_EXECFN and EXCLAVE_COMM, the identity the kernel would give the program;
  * - EXCLAVE_TRACED, a process newly traced (retrace);
- * - EXCLAVE_CWD, the working directory of the run (8.1.4).
+ * - EXCLAVE_WORLD, the world of the run (8.1.7).
  *
  * A handler or the positional entry sets them, and the launcher they exec reads them. They are removed from the
  * environment a program is given, though the kernel's copy in /proc/<pid>/environ keeps them (13 item 46). Each name's
@@ -138,12 +137,13 @@ extern struct exclave C;
  * src/gdb.py reads the second and cannot include this file. */
 #define TRACED_AGAIN "1"
 #define TRACED_SECOND "2"
-#define VAR_CWD "EXCLAVE_CWD"
+#define VAR_WORLD "EXCLAVE_WORLD"
+#define WORLD_MAX 8192 /* the most bytes of it, its name with them. A longer world is told as its cwd alone. */
 #define VAR_HEAD 16 /* the bytes of a string that tell whether it is one of them: the longest name, its = and one */
-enum { IS_EXEC = 1, IS_EXECFN, IS_COMM, IS_TRACED, IS_CWD };
+enum { IS_EXEC = 1, IS_EXECFN, IS_COMM, IS_TRACED, IS_WORLD };
 /* which of them the n bytes at s begin, by the names above, or 0 for a variable of the program's own */
 int internal_var(const char *s, long n);
-/* the most variables an exec adds to a program's environment (exec_env): EXCLAVE_EXECFN, EXCLAVE_COMM, EXCLAVE_CWD
+/* the most variables an exec adds to a program's environment (exec_env): EXCLAVE_EXECFN, EXCLAVE_COMM, EXCLAVE_WORLD
  * again, EXCLAVE_EXEC and EXCLAVE_TRACED */
 #define EXEC_ENV_EXTRA 5
 
@@ -165,13 +165,13 @@ int starts_dir(const char *s, const char *pfx); /* s == pfx or s starts with pfx
 void *arena_alloc(size_t n);
 char *arena_str(const char *s, size_t n);
 /* The paths of struct exclave: its directory, its tree, its launcher, the program as it arrived and as the entry
- * resolved it, the exe answer, the name it was exec'd by, and the working directory given to the host. The last has
- * its variable's name and the exclave's mark before it, the 64 bytes more. */
+ * resolved it, the exe answer, the name it was exec'd by, and the working directory given to the host. The 64 bytes
+ * more are for rounding. */
 #define EXCLAVE_PATHS 8
 /* the arena's whole capacity, which str.c's comment counts */
 #define ARENA_SIZE                                                                                                     \
     ((2 + MAX_OWN_RECORDS + MAX_HOST_RECORDS + MAX_DATA_RECORDS + MANIFEST_FIELDS) * (MANIFEST_FIELD_MAX + 17) +       \
-     MAX_TOP_LEVEL * (NAME_MAX + 18) + MAX_UNREAD_TOP * (PATH_MAX + 16) +                                              \
+     MAX_TOP_LEVEL * (NAME_MAX + 18) + 2 * WORLD_MAX +                                                                 \
      (N_IDENTITY_DIRS + N_IDENTITY + MAX_OWN_RECORDS) * (PATH_MAX + 16) + 4 * 64 + 3 * (PATH_MAX + 32) +               \
      6 * (BINPRM_BUF_SIZE + 17 + 2 * (PATH_MAX + 16)) + EXCLAVE_PATHS * (PATH_MAX + 16) + 64)
 /* the reserve (str.c): the cache's strings, its full table of CACHE_SLOTS 16-byte slots, the arena's rest */
@@ -288,9 +288,18 @@ int nest_enter(pid_t pid, pid_t tid, unsigned long frame);
 void scratch_keep(struct scratch *s, pid_t tracer);
 pid_t scratch_deferred(pid_t pid, pid_t tid, int take);
 
+/* ---------- the world of a run (world.c, 8.1.7) ---------- */
+extern const char *const volatile_dirs[]; /* 8.1.3, a 0 at the end */
+enum { WORLD_NONE = 0, WORLD_CWD, WORLD_WHOLE }; /* what a launcher was told of it */
+int world_told(struct world *w, const char *v, size_t n);
+char *world_tell(struct scratch *S);
+void world_gather(struct scratch *S);
+unsigned world_in_identity_dir(const char *v);
+
 /* ---------- visibility (vis.c) ---------- */
-/* S: the start's chunk, whose buffers the tables are built in (launcher.c) */
-void vis_init(struct scratch *S, const char *cwd);
+/* The rule built, from the world of the run. told is what this launcher was told of that (world_told). S is the start's
+ * chunk, whose buffers the world is gathered in (launcher.c). */
+void vis_init(struct scratch *S, int told);
 int vis_is_host(const char *v, const char **real); /* 1 if host-owned; *real = host path */
 char *to_real(const char *v, char *out, char *tmp); /* v -> real, with wrapper redirect; tmp PATH_MAX */
 char *to_real_exec(const char *v, char *out); /* v -> real, no wrapper redirect */
@@ -299,10 +308,7 @@ int from_real(char *r); /* in place, no buffer; -ENAMETOOLONG where the virtual 
 /* the directory the kernel named at startup for an identity directory whose host name is a link, or 0 */
 const char *vis_identity_link_reached(const char *v);
 int is_exclave_path(const char *v);
-/* the same for a walk, which can fail: 1 the exclave's, 0 the host's, or the negative errno of the read of a top-level
- * directory of the tree that v reaches first (8.1.1) */
-int vis_owned(const char *v);
-/* the walk's questions in one pass: 1 if the host's, or the negative errno vis_owned answers. *idd as vis.c says. */
+/* the walk's questions in one pass: 1 if the host's. *idd as vis.c says. */
 int vis_walk_facts(const char *v, int *identity, int *leads, int *idd, const char **real);
 /* whether every '/'-boundary prefix of p at least `from` bytes long is plainly the host's, so that the one-step check
  * may stand in */
@@ -382,7 +388,7 @@ __attribute__((noreturn)) void loader_run(struct scratch *S, const char *vpath, 
                                           char **envp, const unsigned long *auxv);
 /* path, relative to dfd, opened with flags and O_CLOEXEC: the descriptor or -errno. When the program is at its
  * descriptor limit, the soft limit is raised to the hard one for the open (7.4.5). */
-long open_borrowed(int dfd, const char *path, int flags);
+long open_borrowed(const char *path, int flags);
 /* 1 has interp, 0 none, <0 -errno as load_elf_binary answers before its point of no return. buf >= 7680 bytes.
  * is_launcher: whether the file carries a launcher's note. */
 int elf_probe(const char *real, char *interp, int *is_launcher, void *buf);

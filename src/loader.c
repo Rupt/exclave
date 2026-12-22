@@ -270,9 +270,9 @@ static int launcher_note(int fd, const Phdr *p, unsigned char *nb)
     return 0;
 }
 
-long open_borrowed(int dfd, const char *path, int flags)
+long open_borrowed(const char *path, int flags)
 {
-    long fd = sys_openat(dfd, path, flags | O_CLOEXEC, 0);
+    long fd = sys_openat(AT_FDCWD, path, flags | O_CLOEXEC, 0);
     if (fd != -EMFILE) return fd;
     /* A program at its descriptor limit. The kernel's exec needs no descriptor, and the launcher's needs one. The soft
      * limit is raised to the hard one for the open, since the lowest free number may lie anywhere above a limit a
@@ -281,7 +281,7 @@ long open_borrowed(int dfd, const char *path, int flags)
     if (sys_prlimit(RLIMIT_NOFILE, 0, lim) < 0 || lim[0] >= lim[1]) return fd;
     all[0] = all[1] = lim[1];
     if (sys_prlimit(RLIMIT_NOFILE, all, 0) < 0) return fd;
-    fd = sys_openat(dfd, path, flags | O_CLOEXEC, 0);
+    fd = sys_openat(AT_FDCWD, path, flags | O_CLOEXEC, 0);
     sys_prlimit(RLIMIT_NOFILE, lim, 0);
     return fd;
 }
@@ -320,7 +320,7 @@ int elf_probe(const char *real, char *interp, int *is_launcher, void *buf)
 {
     *is_launcher = 0;
     interp[0] = 0;
-    long fd = open_borrowed(AT_FDCWD, real, O_RDONLY);
+    long fd = open_borrowed(real, O_RDONLY);
     if (fd < 0) return (int)fd;
     /* 7168 + 512 bytes: the loader's own limit of headers */
     Ehdr eh;
@@ -359,7 +359,7 @@ int elf_probe(const char *real, char *interp, int *is_launcher, void *buf)
 
 int elf_interp_probe(const char *real, void *buf)
 {
-    long fd = open_borrowed(AT_FDCWD, real, O_RDONLY);
+    long fd = open_borrowed(real, O_RDONLY);
     if (fd < 0) return (int)fd;
     Ehdr *eh = (Ehdr *)buf;
     struct kstat *st = (struct kstat *)((char *)buf + sizeof *eh);

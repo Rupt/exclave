@@ -433,7 +433,7 @@ def programs_under_the_kernel(ex: str, root: str, work: str, sp: Spellings) -> i
         # two placeholders every tree ships (8.1), and a host file that is its standard input
         "top_reach": (
             f"echo x > {hostdir}/reach-in && "
-            f"{work}/top_reach limit /srv/none /mnt/none {hostdir}/reach-in < {hostdir}/reach-in"
+            f"{work}/top_reach /srv/none /mnt/none {hostdir}/reach-in < {hostdir}/reach-in"
         ),
     }
     # each exerciser by its record, in a host directory of its own, since their files share names

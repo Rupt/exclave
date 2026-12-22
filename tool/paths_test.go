@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// TestTreeRealDir holds treeRealDir to the launcher's tree_real_of (src/vis.c, 8.4). A directory is
+// TestTreeRealDir holds treeRealDir to the launcher's tree_real_of (src/world.c, 8.4). A directory is
 // taken as the tree resolves it, and a missing component as a directory to be made. A file on the
 // way, a loop or a directory under a volatile one has no place.
 func TestTreeRealDir(t *testing.T) {

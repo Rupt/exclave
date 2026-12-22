@@ -136,7 +136,7 @@ func treeResolve(root, vpath string, followLast bool, links *[]string) string {
 
 // treeRealDir is the directory d as the tree resolves it, as a chroot would. A component the tree
 // lacks is taken as a directory to be made. The result is where an identity file's copy goes and
-// where the launcher looks for it (src/vis.c tree_real_of). The directory has no place, and the
+// where the launcher looks for it (src/world.c tree_real_of). The directory has no place, and the
 // second result says why, when:
 //
 //   - a component on the way is a file;

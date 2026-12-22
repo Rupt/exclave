@@ -406,7 +406,7 @@ static void read_manifest(struct scratch *S, long fd, unsigned long *auxv)
  * - argv is shifted, so that the program's argv, cmdline and comm are its own.
  *
  * A relative program path is taken from the working directory, as execve would take it. inside means under an
- * inherited filter, where the run's working directory that a handler named is passed on (8.1.4). */
+ * inherited filter, where the run's world that a handler told is passed on (8.1.7). */
 static __attribute__((noreturn)) void entry_exec(long argc, char **argv, char **envp, int inside)
 {
     if (argc < 2)
@@ -435,7 +435,7 @@ static __attribute__((noreturn)) void entry_exec(long argc, char **argv, char **
     long k = 0;
     for (long i = 0; i < n; i++) {
         int which = own_var(envp[i]);
-        if (!which || (inside && which == IS_CWD)) env[k++] = envp[i];
+        if (!which || (inside && which == IS_WORLD)) env[k++] = envp[i];
     }
     /* After the program's own, as a handler places them (exec_env), so that the kernel lays the program's strings out
      * contiguously after its arguments. */
@@ -482,12 +482,12 @@ static void loader_mode_check(struct scratch *S, char **argv, char **env2)
         if (fd >= 0) sys_close((int)fd);
         if (n < 0 || xstrcmp(S->cur, S->real) != 0) scpy(S->real2, S->real, PATH_MAX);
         unborrow();
-        /* The wrapper's launcher is told the run's working directory, as a handler's exec would tell it (8.1.4).
+        /* The wrapper's launcher is told the run's world, as a handler's exec would tell it (8.1.7).
          * Inside, the vector is the kernel's closed up over at least EXCLAVE_EXEC, so it has the room. */
         if (!C.boundary) {
             long k = 0;
             while (env2[k]) k++;
-            env2[k] = C.cwdvar;
+            env2[k] = C.worldvar;
             env2[k + 1] = 0;
         }
         long e = sys_execve(S->real2, argv, env2);
@@ -668,7 +668,14 @@ __attribute__((used, noreturn)) static void start_c(unsigned long *sp) /* called
     }
     long manifest = find_exclave(S, exe);
     log_open(envp);
-    read_manifest(S, manifest, auxv);
+    /* 8.1.7: the run's world, as the launcher that exec'd this one tells it, only from inside. One told the whole reads
+     * no manifest, whose CPU level the run's start has checked. */
+    const char *world = have ? find_env(envp, VAR_WORLD) : 0;
+    int told = world_told(&C.w, world, world ? xstrlen(world) : 0);
+    if (told < 0) die(VAR_WORLD " is not one a launcher writes", world, 0);
+    if (told == WORLD_WHOLE) {
+        if (manifest >= 0) sys_close((int)manifest);
+    } else read_manifest(S, manifest, auxv);
 
     const char *target, *fn, *cm;
     C.descfd = -1;
@@ -723,10 +730,8 @@ __attribute__((used, noreturn)) static void start_c(unsigned long *sp) /* called
     }
 
     C.boundary = have == 0;
-    /* 8.1.4: the run's working directory, as the launcher that exec'd this one names it; only from inside */
-    const char *cwd = have ? find_env(envp, VAR_CWD) : 0;
     char **env2 = env_prepare(envp, C.boundary);
-    vis_init(S, cwd);
+    vis_init(S, told);
     cache_init(S->pid, lock);
     if (C.loader_mode) loader_mode_check(S, argv, env2);
     C.text_lo = (unsigned long)__ehdr_start;

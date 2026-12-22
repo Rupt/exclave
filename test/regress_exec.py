@@ -282,7 +282,7 @@ def inherited_identity_dropped(ctx: Ctx) -> None:
     (/proc/PID/environ, 13 item 46) then has:
     - one EXCLAVE_EXECFN and one EXCLAVE_COMM, the handler's;
     - EXCLAVE_EXEC only on the loader path;
-    - one EXCLAVE_CWD, the run's working directory (8.1 rule 4).
+    - one EXCLAVE_WORLD, the run's world (8.1.7).
 
     The batch of 16-byte heads is what sees EXCLAVE_EXECFN=. With 12, an inherited copy would
     survive beside the handler's.
@@ -299,10 +299,10 @@ def inherited_identity_dropped(ctx: Ctx) -> None:
     hostsh = os.path.join(hostbin, "sh")  # not a wrapper: a host program, run on the loader path
     shutil.copy2(original, hostsh)
     show = (
-        "tr '\\0' '\\n' < /proc/$$/environ | grep -a -E '^EXCLAVE_(EXEC|EXECFN|COMM|CWD)=' | sort"
+        "tr '\\0' '\\n' < /proc/$$/environ | grep -a -E '^EXCLAVE_(EXEC|EXECFN|COMM|WORLD)=' | sort"
     )
     planted = (
-        "EXCLAVE_EXEC=/planted EXCLAVE_EXECFN=/planted EXCLAVE_COMM=planted EXCLAVE_CWD=/planted"
+        "EXCLAVE_EXEC=/planted EXCLAVE_EXECFN=/planted EXCLAVE_COMM=planted EXCLAVE_WORLD=/planted"
     )
     for target, loader in ((sh, False), (hostsh, True)):
         rc, out, err = run(
@@ -312,7 +312,8 @@ def inherited_identity_dropped(ctx: Ctx) -> None:
         )
         names = [line.split("=", 1)[0] for line in out.splitlines()]
         want = sorted(
-            ["EXCLAVE_COMM", "EXCLAVE_CWD", "EXCLAVE_EXECFN"] + (["EXCLAVE_EXEC"] if loader else [])
+            ["EXCLAVE_COMM", "EXCLAVE_EXECFN", "EXCLAVE_WORLD"]
+            + (["EXCLAVE_EXEC"] if loader else [])
         )
         expect(
             rc == 0 and names == want and "planted" not in out,

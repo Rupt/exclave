@@ -77,9 +77,9 @@ def make_executable(path: str) -> None:
 def tree_real_dir(root: str, d: str) -> str | None:
     """The directory d as the tree resolves it, as the launcher maps an identity file's copy (8.4).
 
-    It is a chroot's view, as tool/paths.go's treeRealDir and src/vis.c's tree_real_of take it: the
-    tree's links are followed in the tree, and a component the tree lacks is taken as a directory
-    to be made. Returns None where the launcher gives the copy no place: a file on the way, a loop,
+    It is a chroot's view, as tool/paths.go's treeRealDir and src/world.c's tree_real_of take it:
+    the tree's links are followed in the tree, and a component the tree lacks is taken as a
+    directory to be made. Returns None where the launcher gives the copy no place: a file on the way, a loop,
     a link that cannot be read, or a directory under a volatile one, which is the host's.
     """
     parts: list[str] = []  # the components resolved so far

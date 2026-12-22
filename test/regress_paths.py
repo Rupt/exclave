@@ -444,7 +444,7 @@ def cwd_given_for_the_run(ctx: Ctx) -> str | None:
     and runs a program without a wrapper that lies in it. So do a shell started from that shell, a
     program run through the launcher's positional entry, and a wrapper the entry execs.
 
-    Each launcher is told the directory by the one that exec'd it, in EXCLAVE_CWD, which no program
+    Each launcher is told the directory by the one that exec'd it, in EXCLAVE_WORLD, which no program
     finds in its environment. A view of each process's own start answered ENOENT and exit 127 here.
 
     The directory is the one the run starts in and no other. A start from / is given nothing,
@@ -471,15 +471,18 @@ def cwd_given_for_the_run(ctx: Ctx) -> str | None:
             f"{sh} -c '{cat} {probe}'; "
             f"{ctx.launcher} {prog} --child entry; "
             f"{ctx.launcher} {cat} {probe}; "
-            "env | grep -c -E '^EXCLAVE_(CWD|EXEC|EXECFN|COMM|TRACED)='"
+            "env | grep -c -E '^EXCLAVE_(WORLD|EXEC|EXECFN|COMM|TRACED)='"
         )
         rc, out, err = run([wrapper(ctx, "sh"), "-c", script], cwd=ctx.work, env=ctx.env)
         expect(
             out == "of the run\nchild: ran\nof the run\nentry: ran\nof the run\n0\n",
             f"programs started after cd / see the run's working directory: rc={rc} {out!r} {err!r}",
         )
+        # this exclave's own mark, which only a launcher of the run may use
+        st = os.stat(ctx.root)
+        planted = f"{st.st_dev}.{st.st_ino}w{len(os.fsencode(ctx.work))}:{ctx.work}"
         rc, out, err = run(
-            [wrapper(ctx, "cat"), probe], cwd="/", env=dict(ctx.env, EXCLAVE_CWD=ctx.work)
+            [wrapper(ctx, "cat"), probe], cwd="/", env=dict(ctx.env, EXCLAVE_WORLD=planted)
         )
         expect(
             rc != 0 and not out and "No such file" in err,

@@ -576,7 +576,7 @@ static long exec_target(struct scratch *S, const char *v, const char *given, cha
 
 /* opens a file whose first bytes the exec must look at. The kernel needs no descriptor for its own exec, so a program
  * at its descriptor limit may still exec. The handler needs one, and borrows it under the hard limit (7.4.5). */
-static long open_header(const char *real) { return open_borrowed(AT_FDCWD, real, O_RDONLY); }
+static long open_header(const char *real) { return open_borrowed(real, O_RDONLY); }
 
 /* A pointer vector of n entries: a scratch region when it fits, otherwise an anonymous mapping, set in *big. NULL when
  * the mapping fails. A mapping made by a vfork child stays in the parent, unused. */
@@ -648,7 +648,7 @@ static long exec_reissue(const char *path, char **argv, char **envp, int asked)
  * - EXCLAVE_EXECFN, the path the program is exec'd by as the kernel spells it;
  * - EXCLAVE_COMM, the name the kernel would set as comm;
  * - EXCLAVE_TRACED, a process its exec leaves newly traced;
- * - EXCLAVE_CWD, the working directory of this exclave's run (8.1.4).
+ * - EXCLAVE_WORLD, the world of this exclave's run (8.1.7).
  * S->v2 and S->comm hold the second and third from do_execve. An inherited copy of any of the five is dropped, and
  * every launcher strips them before a program runs. The strings are the kernel's to validate. Returns execve's -errno
  * when it fails. */
@@ -702,7 +702,7 @@ static long exec_env(struct scratch *S, const char *path, char **argv, char **en
     scat(S->rest, S->comm, PATH_MAX);
     env[n++] = S->cur;
     env[n++] = S->rest;
-    env[n++] = C.cwdvar;
+    env[n++] = C.worldvar;
     if (loader) {
         scpy(S->tmp, VAR_EXEC "=", PATH_MAX); /* tmp's heads are read by now */
         scat(S->tmp, v, PATH_MAX);
