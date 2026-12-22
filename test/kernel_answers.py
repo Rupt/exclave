@@ -2134,8 +2134,8 @@ SIGHOLD = (
     "SA_SIGINFO: 0 wrong, 0 wrong answers",
     "SA_RESETHAND: 2000 of 2000 ran, 0 wrong answers",
     "real-time signals: 0 out of order, 0 wrong answers",
-    "a handler that runs at once, return: 0 wrong masks in it, 0 after",
-    "a handler that runs at once, _longjmp: 0 wrong masks in it, 0 after",
+    "a one-shot handler in a rain, return: 0 wrong masks in it, 0 after",
+    "a one-shot handler in a rain, _longjmp: 0 wrong masks in it, 0 after",
     "two signals on stats: 0 wrong masks in a handler, 0 after",
     "two signals on opens: 0 wrong masks in a handler, 0 after",
 )
@@ -2145,10 +2145,63 @@ def sighold_wrong(out: str) -> list[str]:
     return same_lines_wrong(out, SIGHOLD)
 
 
+# sigleave HOSTDIR (test/progs/sigleave.c), measured under bwrap on 7.0. A handler that jumps out
+# of a call leaves no descriptor, whatever its kind.
+SIGLEAVE_KINDS = ("a handler", "SA_RESETHAND", "SIGTRAP", "SIGSEGV", "beside a thread")
+SIGLEAVE_CALLS = (
+    "stat",
+    "stat of a missing name",
+    "exec of a missing file",
+    "exec of no program",
+    "climb",
+    "another's exe",
+    "a script's exe",
+)
+SIGLEAVE = (
+    *(
+        (f"{kind}, {call}", "0 descriptors left")
+        for kind in SIGLEAVE_KINDS
+        for call in SIGLEAVE_CALLS
+    ),
+    ("beside a thread", "0 signals on the other thread"),
+)
+# The launcher opens a descriptor for these, and blocks no signal where another thread would take
+# it (13 item 58).
+SIGLEAVE_THREADS = ("exec of no program", "climb", "another's exe", "a script's exe")
+
+
+def sigleave_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
+    limited = {f"beside a thread, {call}" for call in SIGLEAVE_THREADS}
+    want = tuple(
+        (case, None if case in limited and not by_the_kernel else answer)
+        for case, answer in SIGLEAVE
+    )
+    ended = [line for line in out.splitlines() if ": ended with" in line]
+    return ended + lines_wrong(out, want, {}, by_the_kernel=by_the_kernel)
+
+
+# redirect_write HOSTDIR (test/progs/redirect_write.c), measured under bwrap on 7.0
+REDIRECT_CALLS = (
+    "stat",
+    "readlink of the program",
+    "readlink of a link",
+    "readlinkat of a descriptor",
+    "getcwd",
+)
+REDIRECT_WRITE = (
+    *(f"{call}: 0 written after the handler" for call in (*REDIRECT_CALLS, "rt_sigprocmask")),
+    *(f"{call}: 0 answered and not written" for call in REDIRECT_CALLS),
+)
+
+
+def redirect_write_wrong(out: str) -> list[str]:
+    return same_lines_wrong(out, REDIRECT_WRITE)
+
+
 # sigpairs HOSTDIR (test/progs/sigpairs.c), measured under bwrap on 7.0.
 SIGPAIRS = (
     "a signal to the process that a thread blocks: 0 lost",
-    "a handler that runs at once in a rain: 0 wrong masks, 0 left blocked",
+    "a one-shot handler in a rain: 0 wrong masks, 0 left blocked",
     "a handler that edits its mask before another: 0 edits lost, 0 without its sa_mask",
     "a real-time signal with another queued: 0 wrong masks",
     "a mkdir already made: 0 shown as still to be made, 0 failed",
@@ -2434,6 +2487,8 @@ EXERCISERS: dict[str, Exerciser] = {
     "sigcalls": Exerciser((), _plain(sigcalls_wrong)),
     "sigrain": Exerciser(("HOSTDIR",), _plain(sigrain_wrong)),
     "sighold": Exerciser(("HOSTDIR",), _plain(sighold_wrong)),
+    "sigleave": Exerciser(("HOSTDIR",), _by_world(sigleave_wrong)),
+    "redirect_write": Exerciser(("HOSTDIR",), _plain(redirect_write_wrong)),
     "sigpairs": Exerciser(("HOSTDIR",), _plain(sigpairs_wrong)),
     "sigstack": Exerciser((), _by_world(sigstack_wrong)),
     "clones": Exerciser(("HOSTDIR",), _by_world(clones_wrong)),

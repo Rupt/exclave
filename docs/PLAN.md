@@ -236,20 +236,20 @@ commit each. Status is in brackets.
     or gone. This takes the place of item 13's reads on reach, and a
     spawn is a tenth cheaper (DESIGN 8.1 rule 7, 16.6 item 11, 13 items
     18 and 64).
-29. **Host paths in one open** [done, for `stat`]. The one-step host
-    check takes in the last component, and a `stat` is asked of the
-    descriptor it holds: a deep `stat` is 18% cheaper. An `open` is
-    still re-issued on the path, 10% cheaper for one lookup fewer. A
-    prototype that answered it from the `openat2` itself gained 27%. But
-    an attempt that failed would show a program's signal handler an
-    error the program's call never had, and a FIFO's open would block
-    outside the re-issue slot (DESIGN 7.4.4, 7.5.7, 16.6 item 4).
-30. **Signals held during a walk** [done]: a signal the program handles
-    waits until the launcher's work on a call is done (DESIGN 7.5.7).
-    One it does not handle acts at once, so that Ctrl-C still ends a
-    program stuck on a dead network mount. The gain is a defect gone: a
-    handler that jumped out of a deep host `stat` left a descriptor open
-    each time. No call is measurably slower.
+29. **Host paths in one open** [not done]. A `stat` or an `open` of a
+    host path is re-issued on the path, after the walk has looked at its
+    last component. A `stat` answered by a descriptor or by the walk is a
+    tenth cheaper, and leaves a program's handler a descriptor or a late
+    write (item 30). For `open`, a prototype that answered it
+    from the `openat2` itself gained 27%. But an attempt that failed
+    would show a program's signal handler an error the program's call
+    never had, and a FIFO's open would block outside the re-issue slot
+    (DESIGN 7.4.4, 7.5.7, 16.6 item 4).
+30. **A walk without a descriptor** [done]: the one-step host check asks
+    a question the kernel always refuses, so a handler that jumps out of
+    a deep host `stat` leaves nothing open, whatever its signal and
+    whatever other threads there are. No signal waits for the launcher
+    (DESIGN 7.4.4, 7.5.7).
 
 ## After the first release
 

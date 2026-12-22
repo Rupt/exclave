@@ -314,9 +314,9 @@ def host_name_looked_up_once(ctx: Ctx) -> None:
     test/progs/host_once.c calls stat and open on host paths deep below the work directory: a file,
     a missing name, a link to the file and a missing name in a missing directory, and again with no
     descriptor left. The answers are the kernel's. Under strace:
-    - a stat of the file walks the path once, in the openat2 whose descriptor is then asked;
+    - a stat of the file looks it up twice, once to see that it is no link;
     - a stat of the missing name walks it once, and its directory once, and is not asked again;
-    - an open of the file walks it twice, once to see that it holds no link.
+    - so does an open of the file.
     """
     bad = exerciser_wrong(ctx, "host_once")
     expect(not bad, "; ".join(bad))
@@ -335,13 +335,14 @@ def host_name_looked_up_once(ctx: Ctx) -> None:
     step = ""
     for i, line in enumerate(lines[:-1]):
         # the program's own call, which trapped, and not one the launcher made
-        trapped = "--- SIGSYS" in lines[i + 1]
+        call = re.match(r"(?:\d+ +)?(\w+)\(", line)
+        trapped = call is not None and f"si_syscall=__NR_{call[1]}," in lines[i + 1]
         m = re.search(r'access\w*\(.*"/once-(\w+)"', line)
         if m and trapped:
             step = m.group(1)
         elif not trapped:
             steps.setdefault(step, []).append(line)
-    for step, name, most in (("stat", "f", 1), ("missing", "none", 1), ("open", "f", 2)):
+    for step, name, most in (("stat", "f", 2), ("missing", "none", 1), ("open", "f", 2)):
         # a walk of the path, not a link that reads back as it
         asked = [
             line

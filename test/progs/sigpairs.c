@@ -1,11 +1,11 @@
 /* sigpairs.c HOSTDIR — two signals, or two threads, about one trapped call (DESIGN.md 7.5.2, 7.5.7):
  * - a signal sent to the process while one thread blocks it reaches the thread that opens it;
- * - a handler that runs at once, while another signal rains, runs with the mask its frame shows, and leaves no other
+ * - a one-shot handler, while another signal rains, runs with the mask its frame shows, and leaves no other
  *   blocked by _longjmp;
  * - so does a real-time signal's with another of its number queued, and a third signal after them;
- * - a handler that waited is not told that a call already made is still to be made;
- * - the mask a handler that waited leaves in its frame is the program's after the call, whatever the sa_mask of one
- *   that ran at once after it, and that one runs with its own sa_mask blocked all the same.
+ * - a handler is not told that a call already made is still to be made;
+ * - the mask a handler leaves in its frame is the program's after the call, whatever the sa_mask of one
+ *   that runs beside it, and that one runs with its own sa_mask blocked all the same.
  * Each case runs for two seconds or three. Prints one line per case. The kernel is the oracle. */
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -156,7 +156,7 @@ static void at_once(void)
     }
     end(t);
     timer_delete(timer);
-    printf("a handler that runs at once in a rain: %d wrong masks, %d left blocked\n", wrong, left);
+    printf("a one-shot handler in a rain: %d wrong masks, %d left blocked\n", wrong, left);
 }
 
 /* two of a real-time signal, then SIGUSR1 */

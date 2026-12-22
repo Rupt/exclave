@@ -5,7 +5,7 @@
  * - a handler with SA_SIGINFO finds the timer's value;
  * - a handler installed with SA_RESETHAND runs once, and the process lives;
  * - real-time signals a child queues arrive in the order it sent them;
- * - a handler that runs at once, while another signal waits, runs with its own sa_mask blocked and no more, and may
+ * - a one-shot handler, while another signal rains, runs with its own sa_mask blocked and no more, and may
  *   leave by _longjmp;
  * - two signals that a thread rains on opens and on stats leave the program's mask as it was.
  * Prints one line per case. The kernel is the oracle. */
@@ -237,7 +237,7 @@ int main(int argc, char **argv)
             left += blocked(NULL) != (jump ? 6 : 0);
             sigprocmask(SIG_SETMASK, &none, NULL);
         }
-        printf("a handler that runs at once, %s: %d wrong masks in it, %d after\n", jump ? "_longjmp" : "return",
+        printf("a one-shot handler in a rain, %s: %d wrong masks in it, %d after\n", jump ? "_longjmp" : "return",
                (int)others, left);
     }
     stop = 1;

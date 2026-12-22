@@ -246,8 +246,8 @@ struct target {
     int as_given; /* re-issued as given, relative to dfd: a walk that stayed the host's (7.4.3) */
     int follow_end; /* the walk ended on a link the kernel is to follow (struct scratch) */
 };
+struct trap;
 struct scratch {
-    struct trap *trap; /* the trap's record */
     /* canon's working buffers: the walk's remaining path (a directory and a relative path, or a link's text and the
      * rest, each under PATH_MAX), the directory so far, its real path and a link's text. real and v are what canon
      * leaves for the re-issue. rest, cur and tmp are dead once canon returns, so a caller may use them until it calls
@@ -275,10 +275,8 @@ struct scratch {
     /* the walk ended on a link the re-issue must follow: 1 for a magic link to an object with no path, 2 for an
      * identity file's host link or a link at or below an identity directory, followed on the host (8.4) */
     int follow_end;
-    /* What the walk learnt of a host name at its end (canon). missing is its lookup's error, or 0. held is a descriptor
-     * on it (O_PATH), or -1, which the walk leaves only under WALK_HOLD, and the caller closes. */
-    int missing;
-    int held;
+    int missing; /* the walk's lookup error of a host name at its end (canon), or 0 */
+    const struct trap *trap; /* the trap's record */
     struct target t, old; /* what the call's path names, and the first path of a call with two (handler.c) */
     /* openat2's struct open_how as given, for a walk that never touched the exclave (7.4.3) */
     unsigned long how0[3];
@@ -356,7 +354,6 @@ int cache_classify(const char *v, const char *real, char *tmp);
  *   WALK_FOLLOW decides, since O_CREAT follows what the lookup found (open_last_lookups). */
 #define WALK_FOLLOW 1
 #define WALK_PARENT 2
-#define WALK_HOLD 4 /* leave a descriptor on a host file in S->held, where the walk has one */
 _Static_assert(WALK_FOLLOW == 1, "a caller passes a truth value for it: follow, or do not");
 void walk_forget(struct scratch *S);
 int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *out); /* 0 or -errno */
@@ -454,8 +451,6 @@ struct trap {
     void *uc; /* the trap's frame */
     long answer; /* the call's answer, ANSWER_NONE until there is one */
     long redirected; /* a program's handler redirected the program */
-    /* SIGSYS's bit while a signal the program handles waits for the trap's end, and the bit of each that does */
-    unsigned long held;
 };
 /* spelt once and without a suffix: the entry stub's assembly takes the same token through ASM_STR (handler.c) */
 #define TRAP_MAGIC 0x7472617065786331
@@ -485,18 +480,21 @@ struct tramp_slot {
     void *h; /* the program's handler; 0 until published */
     unsigned long mask; /* its sa_mask as the kernel stores it, without SIGKILL and SIGSTOP */
     unsigned long restorer; /* the restorer installed with the stub, by which a delivery is told from a call */
-    unsigned long how; /* SLOT_FORCED, SLOT_ONCE, SLOT_INFO */
+    unsigned long forced; /* the launcher set SA_RESTORER and the restorer, the program having given none */
 };
-#define SLOT_FORCED 1UL /* the launcher set SA_RESTORER and the restorer, the program having given none */
-#define SLOT_ONCE 2UL /* installed with SA_RESETHAND: the kernel has reset the action by the time the handler runs */
-#define SLOT_INFO 4UL /* installed with SA_SIGINFO, without which the kernel leaves the frame's siginfo unwritten */
 extern struct tramp_slot exclave_slots[TRAMP_SLOTS];
 extern char exclave_stubs[];
 /* the stub for the program's handler h, its mask and the restorer installed with it: an address to install, or h itself
  * when no slot is left */
-unsigned long tramp_stub_for(unsigned long h, unsigned long mask, unsigned long restorer, unsigned long how);
+unsigned long tramp_stub_for(unsigned long h, unsigned long mask, unsigned long restorer, unsigned long forced);
 /* the slot a handler address names, or -1 when it is no stub's */
 long tramp_slot_of(unsigned long h);
+/* The signals the program has had a handler for, never cleared (do_sigaction). A handler may jump away from the
+ * launcher's work, so the few places that open a descriptor block these with signals_off and hand its answer to
+ * signals_on (7.5.7). A signal that has none now stays open: a Ctrl-C ends a program stuck on a dead mount. */
+extern unsigned long exclave_handled;
+unsigned long signals_off(void);
+void signals_on(unsigned long was);
 
 /* ---------- the unit tests' hooks (-DHOST_TEST): what a source adds for test/ and the fuzz target ---------- */
 #ifdef HOST_TEST

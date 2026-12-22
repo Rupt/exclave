@@ -132,7 +132,6 @@ enum {
     NR_unlinkat = 263, NR_symlinkat = 266, NR_readlinkat = 267,
     NR_faccessat = 269,
     NR_mount_setattr = 442, NR_rt_sigaction = 13, NR_rt_sigprocmask = 14, NR_rt_sigreturn = 15,
-    NR_rt_tgsigqueueinfo = 297, NR_rt_sigpending = 127,
     NR_uname = 63, NR_tgkill = 234, NR_gettid = 186, NR_process_vm_readv = 310, NR_fchmod = 91,
     NR_fchown = 93, NR_fsetxattr = 190, NR_fremovexattr = 199,
     NR_rt_sigsuspend = 130, NR_ppoll = 271, NR_pselect6 = 270, NR_epoll_pwait = 281,
@@ -251,7 +250,6 @@ enum {   /* asm-generic/unistd.h: the *at forms only, the legacy forms absent */
     NR_unlinkat = 35, NR_symlinkat = 36, NR_readlinkat = 78,
     NR_faccessat = 48,
     NR_mount_setattr = 442, NR_rt_sigaction = 134, NR_rt_sigprocmask = 135, NR_rt_sigreturn = 139,
-    NR_rt_tgsigqueueinfo = 240, NR_rt_sigpending = 136,
     NR_uname = 160, NR_tgkill = 131, NR_gettid = 178, NR_process_vm_readv = 270, NR_fchmod = 52,
     NR_fchown = 55, NR_fsetxattr = 7, NR_fremovexattr = 16,
     NR_rt_sigsuspend = 133, NR_ppoll = 73, NR_pselect6 = 72, NR_epoll_pwait = 22,
@@ -410,20 +408,15 @@ long __sc6_judge_opaque(long n, long a, long b, long c, long d, long e, long f);
 
 /* ---------- signals ---------- */
 #define SIGKILL 9
-#define SIGILL 4
 #define SIGTRAP 5
-#define SIGBUS 7
-#define SIGFPE 8
 #define SIGSEGV 11
 #define SIGSTOP 19
-#define SIGRTMIN 32 /* the kernel's */
 #define SIGSYS 31
 #define SIGSYS_BIT (1UL << (SIGSYS - 1))
 #define SA_SIGINFO 4
 #define SA_ONSTACK 0x08000000
 #define SA_RESTORER 0x04000000
 #define SA_NODEFER 0x40000000
-#define SA_RESETHAND 0x80000000UL
 #define SIG_BLOCK 0
 #define SIG_UNBLOCK 1
 #define SIG_SETMASK 2

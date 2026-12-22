@@ -82,20 +82,48 @@ static long exe_link_pid(const char *p, pid_t mypid)
 }
 int is_self_exe(const char *p, pid_t mypid) { return exe_link_pid(p, mypid) == mypid; }
 
+unsigned long exclave_handled;
+/* Only a process of one thread blocks them. With another, the kernel would hand that one a signal sent to the process,
+ * and a handler that jumps would land on a stack not its own. The link count of /proc/self/task is two more than the
+ * threads, and stays so while the only one is here. SIGKILL is in no mask, so its bit in the answer says that there is
+ * a mask to set again. */
+unsigned long signals_off(void)
+{
+    unsigned long set = __atomic_load_n(&exclave_handled, __ATOMIC_SEQ_CST), was = 0;
+    struct kstat st;
+    if (!set || sys_lstat("/proc/self/task", &st) < 0 || st.st_nlink != 3) return 0;
+    sys_rt_sigprocmask(SIG_BLOCK, &set, &was, KSIGSET_SIZE);
+    /* One that has none now is let in again. A vfork child shares the word with its parent, so it is never cleared.
+     * They are asked once all are blocked, so that no handler installs another meanwhile. */
+    unsigned long none = 0;
+    for (int sig = 1; sig <= 64; sig++) {
+        struct ksigaction k = {0, 0, 0, 0};
+        unsigned long bit = 1UL << (sig - 1);
+        if (set & bit && sys_rt_sigaction(sig, 0, &k, KSIGSET_SIZE) == 0 && k.handler <= 1) none |= bit;
+    }
+    none &= ~was;
+    if (none) sys_rt_sigprocmask(SIG_UNBLOCK, &none, 0, KSIGSET_SIZE);
+    return was | 1UL << (SIGKILL - 1);
+}
+void signals_on(unsigned long was)
+{
+    if (was) sys_rt_sigprocmask(SIG_SETMASK, &was, 0, KSIGSET_SIZE);
+}
+
 /* EXCLAVE_EXEC of another process, from the kernel's copy of its environment (13 item 46). /proc/<pid>/environ reads
  * it for a process of this user. Answers 1 with the program's virtual path in out (PATH_MAX), or 0 for a process
  * without it or one this process may not read. The file is read through out itself, a variable at a time. A variable
  * longer than the buffer, which EXCLAVE_EXEC never is, is skipped. */
 static int exec_of_pid(long pid, char *out)
 {
+    unsigned long was = signals_off();
     scpy(out, "/proc/", PATH_MAX);
     ltoa_(pid, out + 6);
     scat(out, "/environ", PATH_MAX);
     long fd = sys_open(out, O_RDONLY | O_CLOEXEC, 0);
-    if (fd < 0) return 0;
     size_t have = 0;
     int found = 0, skipping = 0;
-    for (;;) {
+    while (fd >= 0) {
         long n = sys_read((int)fd, out + have, PATH_MAX - 1 - have);
         if (n <= 0) break;
         have += (size_t)n;
@@ -119,7 +147,8 @@ static int exec_of_pid(long pid, char *out)
         for (size_t k = start; k < have; k++) out[k - start] = out[k];
         have -= start;
     }
-    sys_close((int)fd);
+    if (fd >= 0) sys_close((int)fd);
+    signals_on(was);
     return found;
 }
 
@@ -146,11 +175,13 @@ static int traced_by(long pid, const struct scratch *S)
 long tracer_of(const char *path)
 {
     char buf[256];
+    unsigned long was = signals_off();
     long fd = sys_open(path, O_RDONLY | O_CLOEXEC, 0);
-    if (fd < 0) return 0;
     long have = 0, n;
-    while (have < (long)sizeof buf && (n = sys_read((int)fd, buf + have, sizeof buf - (size_t)have)) > 0) have += n;
-    sys_close((int)fd);
+    while (fd >= 0 && have < (long)sizeof buf && (n = sys_read((int)fd, buf + have, sizeof buf - (size_t)have)) > 0)
+        have += n;
+    if (fd >= 0) sys_close((int)fd);
+    signals_on(was);
     return status_tracer(buf, have);
 }
 
@@ -181,10 +212,6 @@ int other_exe(const struct scratch *S, const char *v, char *text)
  * first question for all of them. It succeeds only if each is a directory reached without a link. The second needs no
  * question where the tree's filesystem is mounted once and its device is the tree's own. Within one mount a directory
  * has one path, and the rule has already refused the tree's own name.
- *
- * The openat2 is first of the whole path, where the walk is to look the last component up too, and then of the
- * directories alone. The first finds the last component there and no link. The second, after an ENOENT of the first,
- * says that the last component alone is missing.
  *
  * Anything else is the walk's: a link, a missing directory, a refusal, a second mount, a kernel without openat2. */
 /* whether the tree's filesystem is mounted once with its device: 0 not yet known, 1 yes, -1 no or unknowable */
@@ -275,45 +302,55 @@ static int tree_mounted_once(char *buf)
     unsigned long dev = 0;
     long count = 0;
     /* no descriptor: asked again at the next walk. Anything else decides. */
+    unsigned long was = signals_off();
     long r = mounts(buf, 0, &dev, &count);
-    if (r <= 0) return (int)r;
-    r = mounts(buf, 1, &dev, &count);
+    if (r > 0) r = mounts(buf, 1, &dev, &count);
+    signals_on(was);
     if (r <= 0) return (int)r;
     unsigned long sd = C.root_dev;                            /* the stat encoding: glibc's major and minor */
     unsigned long ma = ((sd >> 8) & 0xfff) | ((sd >> 32) & ~0xfffUL), mi = (sd & 0xff) | ((sd >> 12) & ~0xffUL);
     /* a btrfs subvolume's device is not its mount's, so it is the walk's */
     return count == 1 && dev == (ma << 32 | mi) ? 1 : -1;
 }
-/* whether the last component q, l bytes long, is a name with nothing after it */
-static int last_plain(const char *q, size_t l)
+/* The answer to p, whose directories hold no link: EISDIR where each is a directory, the last one too, and otherwise an
+ * error, ELOOP at a link. It asks to open a directory for writing, which the kernel refuses once it has walked there
+ * (fs/namei.c, may_open), and anything else as a directory, which it refuses before (ENOTDIR). So no descriptor is ever
+ * made, and a program's handler that lands here and jumps away leaves none open (7.5.7). */
+static long probe_dirs(const char *p)
 {
-    if (q[0] == '.' && (l == 1 || (l == 2 && q[1] == '.'))) return 0;
-    return l > 0 && l <= NAME_MAX && !xstrchr(q, '/');
+    unsigned long how[3] = {(unsigned long)(O_WRONLY | O_DIRECTORY | O_CLOEXEC), 0, RESOLVE_NO_SYMLINKS};
+    long r = SC4(NR_openat2, AT_FDCWD, p, how, sizeof how);
+    if (r == -ENOSYS) no_openat2 = 1; /* a kernel before 5.6 */
+    if (r >= 0) die_invariant("the kernel opened a directory for writing", r);
+    return r;
 }
-/* Opens p, n bytes long, with flags and O_PATH, where no component of it is a link and the kernel's name for what it
- * reaches is p itself. On a case-insensitive filesystem x.exclave/TREE is the tree's root under another spelling on the
- * same mount. The tree's root, pinned by the program's own mappings, keeps its own name. Any other difference, an alias
- * nobody foresaw, is the walk's too. Answers the descriptor or -errno, ELOOP for another name. */
-static long open_plain(struct scratch *S, const char *p, size_t n, int flags)
+/* Whether the path p, longer than from bytes, passes the tree's root under another spelling, as x.exclave/TREE does on
+ * a filesystem that folds case. On one mount and without a link only the directory as deep as the root can be it. One
+ * that cannot be asked is the walk's. */
+static int passes_root(char *p, unsigned from)
 {
-    unsigned long how[3] = {(unsigned long)(O_PATH | O_CLOEXEC | flags), 0, RESOLVE_NO_SYMLINKS};
-    long fd = SC4(NR_openat2, AT_FDCWD, p, how, sizeof how);
-    if (fd == -ENOSYS) no_openat2 = 1; /* a kernel before 5.6 */
-    if (fd < 0) return fd;
-    long k = fd_real_path((int)fd, S->tmp);
-    if (k == (long)n && xmemcmp(S->tmp, p, n) == 0) return fd;
-    sys_close((int)fd);
-    return -ELOOP;
+    char *q = p;
+    for (const char *r = C.root; *r; r++)
+        if (*r == '/') {
+            if (!*q) return 0;
+            q++;
+            while (*q && *q != '/') q++;
+        }
+    if (q - p < (long)from) return 0; /* walked already */
+    struct kstat st;
+    char was = *q;
+    *q = 0;
+    long e = sys_lstat(p, &st);
+    *q = was;
+    return e < 0 || (st.st_dev == C.root_dev && st.st_ino == C.root_ino);
 }
 /* At the plain host directory cur, not the last component, with the rest of the path at *rpp, tries to stand in for
- * the walk. whole says that the walk is to look the last component up as well.
- * - 1: it did, through every directory before the final component. cur is then the last of them and *rpp the final
- *   component, with *absent set where that is known to be missing. Or it did through the whole path, and *rpp is its
- *   end.
+ * the walk through every directory before the final component.
+ * - 1: it did. cur is then the last of them and *rpp the final component.
  * - 0: the chain does not qualify.
  * - -1: the openat2 was made and could not vouch for it. The walk remembers this until it restarts at a link, so a
  *   failing chain is not tried again at every component. */
-static int host_chain(struct scratch *S, char *cur, char **rpp, int whole, int hold, int *absent)
+static int host_chain(struct scratch *S, char *cur, char **rpp)
 {
     if (no_openat2 || tree_once < 0) return 0;
     /* magic links and the process's own exe are the walk's */
@@ -340,30 +377,14 @@ static int host_chain(struct scratch *S, char *cur, char **rpp, int whole, int h
         q = after;
     }
     p[n] = 0;
-    if (dirs < 3) return 0;                                   /* fewer lstats are not worth an openat2 and a close */
+    if (dirs < 3) return 0;                                   /* fewer lstats are not worth the openat2 */
     const unsigned from = (unsigned)xstrlen(cur);
     if (!vis_plain_host_chain(p, from)) return 0;
     if (!tree_once) tree_once = tree_mounted_once(S->tmp);
     if (tree_once <= 0) return 0;
-    long fd = 0;
-    size_t ql = xstrlen(q);
-    if (whole && last_plain(q, ql) && n + 1 + ql + 1 < PATH_MAX) {
-        p[n] = '/';
-        xmemcpy(p + n + 1, q, ql + 1);
-        if (vis_plain_host_chain(p, from) && (fd = open_plain(S, p, n + 1 + ql, 0)) >= 0) {
-            if (hold) S->held = (int)fd;
-            else sys_close((int)fd);
-            scpy(cur, p, PATH_MAX);
-            *rpp = q + ql;
-            return 1;
-        }
-        p[n] = 0;
-        if (no_openat2) return 0;
-    }
-    *absent = fd == -ENOENT;
-    fd = open_plain(S, p, n, O_DIRECTORY);
-    if (fd < 0) return no_openat2 ? 0 : -1;
-    sys_close((int)fd);
+    long r = probe_dirs(p);
+    if (r != -EISDIR) return no_openat2 ? 0 : -1;
+    if (passes_root(p, from)) return -1;
     scpy(cur, p, PATH_MAX);
     *rpp = q;
     return 1;
@@ -406,7 +427,6 @@ void walk_forget(struct scratch *S)
     S->touched_exclave = 0; /* a walk that stays in the host's domain is the kernel's own to make (7.4.3) */
     S->follow_end = 0;
     S->missing = 0;
-    S->held = -1;
 }
 /* a walk's state from one component to the next (canon) */
 struct walk {
@@ -417,9 +437,6 @@ struct walk {
     int dom;            /* RESOLVE_NO_XDEV: the domain the walk is in, the exclave's (1) or the host's (0) */
     int hops;           /* links followed, at most MAXSYMLINKS */
     int chain_failed;   /* a one-step host check that could not vouch, not tried again until a link */
-    int whole;          /* the walk looks the last component up, and the path has no slash after it */
-    int hold;           /* the caller takes a descriptor on a host file (WALK_HOLD) */
-    int absent;         /* the one-step host check found the last component, now the next, missing */
     /* the length of the starting directory a relative walk walks again from the root. Its own components cross no
      * mount for RESOLVE_NO_XDEV, since the kernel starts in that directory. */
     size_t start_len;
@@ -484,6 +501,18 @@ static int scoped_walk(const struct walk *w)
            ((w->rf & RESOLVE_IN_ROOT) && w->base[0]);
 }
 
+/* The kernel's name for the directory real reaches, into out, with fd_real_path's answer in *n, or -1. Answers what the
+ * open answered. Its descriptor is closed. */
+static long directory_reached(const char *real, char *out, long *n)
+{
+    unsigned long was = signals_off();
+    long fd = sys_open(real, O_PATH | O_DIRECTORY | O_CLOEXEC, 0);
+    *n = fd >= 0 ? fd_real_path((int)fd, out) : -1;
+    if (fd >= 0) sys_close((int)fd);
+    signals_on(was);
+    return fd;
+}
+
 /* a ".." component: answers 0 with S->cur its parent, or EXDEV where the resolve flags refuse the step */
 static int walk_dotdot(struct scratch *S, struct walk *w)
 {
@@ -493,10 +522,8 @@ static int walk_dotdot(struct scratch *S, struct walk *w)
      * kernel walks through it, ENOENT, ENOTDIR, ELOOP and EACCES, are the walk's. An error of the open's or the
      * read-back's own is no lookup's, and the walk climbs from the directory the kernel named at startup. */
     if (!scoped_walk(w) && vis_identity_dir_kind(cur) == 2) {
-        long fd = sys_open(cur, O_PATH | O_DIRECTORY | O_CLOEXEC, 0);
+        long n, fd = directory_reached(cur, S->tmp, &n);
         if (fd == -ENOENT || fd == -ENOTDIR || fd == -ELOOP || fd == -EACCES) return (int)fd;
-        long n = fd >= 0 ? fd_real_path((int)fd, S->tmp) : -1;
-        if (fd >= 0) sys_close((int)fd);
         if (n <= 0 || S->tmp[0] != '/') {
             const char *at = vis_identity_link_reached(cur);
             if (!at) return -ENOENT; /* recorded for every such directory, by construction */
@@ -553,21 +580,19 @@ static int host_component(struct scratch *S, struct walk *w, int last, int *err)
 {
     char *cur = S->cur, *real = S->real, *tmp = S->tmp;
     struct kstat st;
-    long r = last && w->absent ? -ENOENT : sys_lstat(real, &st);
+    long r = sys_lstat(real, &st);
     if (r < 0) {
         *err = (int)r;
         if (last) S->missing = (int)r;
         return CK_NONE;
     }
-    if ((st.st_mode & S_IFMT) == S_IFDIR) {
-        /* any spelling of the tree's root directory, through a bind mount or another link, is / */
-        if (C.root_ino && st.st_dev == C.root_dev && st.st_ino == C.root_ino) {
-            cur[0] = 0;
-            S->touched_exclave = 1;
-            return CK_ONWARD;
-        }
-        return CK_DIR;
+    /* any spelling of the tree's root directory, through a bind mount or another link, is / */
+    if ((st.st_mode & S_IFMT) == S_IFDIR && C.root_ino && st.st_dev == C.root_dev && st.st_ino == C.root_ino) {
+        cur[0] = 0;
+        S->touched_exclave = 1;
+        return CK_ONWARD;
     }
+    if ((st.st_mode & S_IFMT) == S_IFDIR) return CK_DIR;
     if ((st.st_mode & S_IFMT) != S_IFLNK) return (st.st_mode & S_IFMT) == S_IFREG ? CK_FILE : CK_SPECIAL;
     /* a link the walk must follow and cannot read answers its own error, EACCES for another process's magic link
      * (get_link). The last component is followed here too. */
@@ -610,13 +635,11 @@ static int identity_component(struct scratch *S, struct walk *w, int last, int *
         S->follow_end = 2;
         return CK_FILE;
     }
-    long fd = sys_open(real, O_PATH | O_DIRECTORY | O_CLOEXEC, 0);
+    long n, fd = directory_reached(real, tmp, &n);
     /* the link's own answer as the kernel walks through it. An error of the open's own, EMFILE say, is no lookup's,
      * so the link is passed by its name and the re-issue answers. */
     if (fd == -ENOENT || fd == -ENOTDIR || fd == -ELOOP || fd == -EACCES) return (int)fd;
     if (fd < 0) return CK_DIR;
-    long n = fd_real_path((int)fd, tmp);
-    sys_close((int)fd);
     if (++w->hops > MAXSYMLINKS) return -ELOOP;
     const char *hreal;
     if (n > 0 && tmp[0] == '/' && (starts_dir(tmp, C.root) || vis_is_host(tmp, &hreal))) {
@@ -685,8 +708,7 @@ static int walk_classify(struct scratch *S, struct walk *w, int last, int *err)
         return CK_NONE;
     }
     /* the one-step host check, standing in for the directories before the final component */
-    if (!last && !w->rf && !w->chain_failed && (chain = host_chain(S, cur, &w->rp, w->whole, w->hold, &w->absent)) > 0)
-        return CK_ONWARD;
+    if (!last && !w->rf && !w->chain_failed && (chain = host_chain(S, cur, &w->rp)) > 0) return CK_ONWARD;
     if (chain < 0) w->chain_failed = 1; /* the walk's, from here to the next link */
     scpy(real, hreal, PATH_MAX); /* to_real_exec's answer for a host path */
     return host_component(S, w, last, err);
@@ -710,8 +732,6 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
                   : (w.rf & (RESOLVE_BENEATH | RESOLVE_IN_ROOT))         ? -EXDEV
                                                                          : 0;
     walk_forget(S);
-    w.hold = (follow_last & WALK_HOLD) != 0;
-    w.whole = (follow_last & (WALK_FOLLOW | WALK_PARENT)) == WALK_FOLLOW && !trailing;
     int r = walk_start(S, &w, path, dfd, out);
     if (r) return r < 0 ? r : 0;
     w.rp = S->rest;

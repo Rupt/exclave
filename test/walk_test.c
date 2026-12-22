@@ -90,6 +90,7 @@ __attribute__((noreturn, format(printf, 1, 2))) static void fail(const char *f, 
 
 /* the launcher's own ends, which no world here may reach */
 void die(const char *what, const char *detail, long err) { fail("die: %s %s %ld", what, detail ? detail : "", err); }
+void die_invariant(const char *what, long n) { fail("die_invariant: %s %ld", what, n); }
 void log_msg(const char *a, const char *b) { (void)a, (void)b; }
 long open_borrowed(const char *path, int flags) { return sys_openat(AT_FDCWD, path, flags | O_CLOEXEC, 0); }
 
@@ -244,6 +245,9 @@ static long fake_open(int dfd, const char *path, long flags, int no_links)
     int r = host_walk(at, 1, name, &n);
     if (r < 0) return r;
     if ((flags & O_DIRECTORY) && n->kind != DIR) return -ENOTDIR;
+    if ((flags & O_WRONLY) && n->kind == DIR) return -EISDIR;
+    /* a program's handler may land in the one-step check and jump away */
+    if (no_links) fail("the one-step check opened %s", name);
     return new_fd(name);
 }
 static unsigned long asked_of_host; /* the launcher's calls, counted */
@@ -868,7 +872,6 @@ static void start(void)
 }
 
 static char why[4 * LEN + 128];
-static unsigned long helds; /* the walks that left a descriptor */
 #define DIFFERS(...) return snprintf(why, sizeof why, __VA_ARGS__) > 0
 /* The target the handlers read (target_from_walk), against the world itself: whose the name is, what it is and where.
  * v is the walk's answer, with its trailing slash. */
@@ -914,18 +917,7 @@ static int differs(const char *path, int mode)
     static char out[PATH_MAX], real[PATH_MAX], tmp[PATH_MAX];
     struct answer w;
     want_walk(path, mode, &w);
-    int hold = below(2) ? WALK_HOLD : 0;
-    int r = canon(&S, path, AT_FDCWD, mode | hold, out);
-    /* a descriptor the walk leaves is asked for, and is on the very file the walk names, a host's and no link */
-    if (S.held >= 0) {
-        struct node *n;
-        char name[LEN];
-        fd_open[S.held - 3] = 0;
-        helds++;
-        if (!hold || r || strcmp(out, fds[S.held - 3]) != 0 || !want_host(out) || host_walk(out, 0, name, &n) < 0 ||
-            n->kind == LINK)
-            DIFFERS("canon answers %d %.500s, and holds %s", r, r ? "" : out, fds[S.held - 3]);
-    }
+    int r = canon(&S, path, AT_FDCWD, mode, out);
     if (r != w.err) DIFFERS("canon answers %d, and the walk stated plainly %d %s", r, w.err, w.path);
     for (int i = 0; i < FDS; i++)
         if (fd_open[i]) DIFFERS("canon left %s open", fds[i]);
@@ -1020,7 +1012,6 @@ int main(int argc, char **argv)
             asked++;
         }
     }
-    if (!helds && asked > 10000) fail("no walk of %lu left a descriptor on a host file", asked);
     printf("PASS walk: %lu paths in %lu worlds of links agree with the walk and the rule stated plainly\n", asked,
            worlds);
     return 0;

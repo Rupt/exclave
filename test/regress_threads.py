@@ -62,20 +62,46 @@ def signals_during_traps(ctx: Ctx) -> None:
 
 
 @test
-def signals_wait_for_the_call(ctx: Ctx) -> None:
-    """7.5.7: a signal the program handles waits while the launcher works on a call.
+def signals_during_a_stat(ctx: Ctx) -> None:
+    """7.5.7: a signal that lands while the launcher works on a call that does not wait.
 
-    A timer of 500 ns to 10 us rains on stats of a deep host path, which the launcher answers from
-    a descriptor it opens and closes.
+    A timer of 500 ns to 10 us rains on stats of a deep host path.
     - A handler that siglongjmps out leaves no descriptor behind.
     - The lowest free descriptor a handler finds is the program's.
     - The signal keeps its siginfo, one with SA_RESETHAND runs its handler once, and real-time
       signals keep their order.
-    - A handler that runs at once, while another signal waits, finds its own sa_mask in force and
-      no more, and leaves no more blocked by _longjmp.
+    - A handler finds its own sa_mask in force and no more, whatever else is pending, and leaves no
+      more blocked by _longjmp.
     - Two signals raining on stats and opens leave the program's mask as it was.
     """
     wrong = exerciser_wrong(ctx, "sighold")
+    expect(not wrong, "\n".join(wrong))
+
+
+@test
+def handlers_that_leave(ctx: Ctx) -> None:
+    """7.5.7, 13 item 58: a handler that siglongjmps out of a call leaves no descriptor.
+
+    - The handler is an ordinary one, one with SA_RESETHAND, one for SIGTRAP or for SIGSEGV, or an
+      ordinary one beside a second thread.
+    - The calls are stats of a deep host path and of a missing name, execs of a missing file and of
+      a file that is no program, a climb out of an identity directory, and a link to another
+      process's program or to one that runs a script.
+    - A signal to a process whose two threads have it open runs its handler on the main one.
+    """
+    wrong = exerciser_wrong(ctx, "sigleave")
+    expect(not wrong, "\n".join(wrong))
+
+
+@test
+def redirected_calls_write_nothing(ctx: Ctx) -> None:
+    """7.5.7: a handler sends the program away from a call and reuses the call's buffer.
+
+    Nothing writes to the buffer afterwards, for a stat, a readlink or a getcwd, and an
+    rt_sigprocmask that was not made leaves the mask as it was. Where the handler only edits a
+    register, a call that answers has written its buffer.
+    """
+    wrong = exerciser_wrong(ctx, "redirect_write")
     expect(not wrong, "\n".join(wrong))
 
 
@@ -84,10 +110,10 @@ def signals_in_pairs(ctx: Ctx) -> None:
     """7.5.2, 7.5.7: two signals, or two threads, about one trapped call.
 
     - A signal sent to the process while one thread blocks it stays with the process.
-    - A handler that runs at once runs with the mask its frame shows, whatever else waits. One of
-      a real-time signal with another of its number queued does too.
-    - A handler that waited finds a call already made as made, and the mask it leaves in its frame
-      is the program's, whatever another that ran at once blocks.
+    - A handler runs with the mask its frame shows, whatever else is pending. One of a real-time
+      signal with another of its number queued does too.
+    - A handler finds a call already made as made, and the mask it leaves in its frame is the
+      program's, whatever another blocks.
     """
     wrong = exerciser_wrong(ctx, "sigpairs")
     expect(not wrong, "\n".join(wrong))
