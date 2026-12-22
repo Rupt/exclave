@@ -440,7 +440,34 @@ struct walk {
     /* the length of the starting directory a relative walk walks again from the root. Its own components cross no
      * mount for RESOLVE_NO_XDEV, since the kernel starts in that directory. */
     size_t start_len;
+    /* The directories S->cur passes through are known to be searchable up to this length, since a name was looked up in
+     * each. A . or a .. beyond it asks (dot_search). */
+    size_t searched;
+    const char *led; /* in S->rest, the end of the dots a relative path begins with, whose search is known; or 0 */
 };
+
+/* The search permission a relative path's leading . and .. want, asked of the kernel from the directory itself. Its
+ * ancestors' names would want theirs too, which the kernel does not. The starting directory's own is known (resolve),
+ * so a single .. asks nothing. Answers 0 with w->led set, or EACCES. */
+static int dots_led(struct scratch *S, struct walk *w, const char *path, int dfd)
+{
+    size_t n = 0;
+    int up = 0, ask = 0;
+    for (const char *p = path; *p == '.';) {
+        size_t k = p[1] == '.' ? 2 : 1;
+        if (p[k] && p[k] != '/') break;
+        if (up) ask = 1;
+        up |= k == 2;
+        n = (size_t)(p - path) + k;
+        for (p += k; *p == '/';) p++;
+    }
+    w->led = S->rest + n;
+    if (!ask) return 0;
+    struct kstat st;
+    xmemcpy(S->comp, path, n);
+    S->comp[n] = 0;
+    return sys_fstatat(dfd, S->comp, &st, AT_SYMLINK_NOFOLLOW) == -EACCES ? -EACCES : 0;
+}
 
 /* where the walk starts. Answers 0 with S->cur the directory and S->rest the path from there, 1 when out already holds
  * the answer, a path spelt through a magic link, or -errno. */
@@ -482,6 +509,8 @@ static int walk_start(struct scratch *S, struct walk *w, const char *path, int d
         /* the walk starts in the directory, resolved */
         scpy(cur, rest, PATH_MAX);
         scpy(rest, path, sizeof S->rest);
+        w->searched = xstrlen(cur); /* the starting directory, by resolve's check */
+        if (!owned && (r = dots_led(S, w, path, dfd)) < 0) return r;
     } else {
         /* a directory and a path, each under PATH_MAX, fit rest together */
         w->start_len = xstrlen(rest);
@@ -513,6 +542,28 @@ static long directory_reached(const char *real, char *out, long *n)
     return fd;
 }
 
+/* The search permission on the directory S->cur, which the kernel wants before a . or a .. there as before any name
+ * (link_path_walk, may_lookup): 0, or EACCES. The kernel is asked by looking . up in it. The exclave's answer is
+ * remembered under that name, which no component of a walk has. */
+static int dot_search(struct scratch *S, struct walk *w)
+{
+    size_t l = xstrlen(S->cur);
+    if ((w->led && w->rp <= w->led) || l <= w->searched || l + sizeof "/." > PATH_MAX) return 0;
+    w->searched = l;
+    int ours = is_exclave_path(S->cur);
+    if (ours) {
+        scpy(S->comp, S->cur, PATH_MAX);
+        scat(S->comp, "/.", PATH_MAX);
+        if (cache_get(S->comp, S->tmp)) return 0;
+    }
+    to_real_exec(S->cur, S->real);
+    if (xstrlen(S->real) + sizeof "/." > PATH_MAX) return 0;
+    scat(S->real, "/.", PATH_MAX);
+    struct kstat st;
+    long r = ours ? cache_classify(S->comp, S->real, S->tmp) : sys_lstat(S->real, &st);
+    return r == -EACCES ? -EACCES : 0;
+}
+
 /* a ".." component: answers 0 with S->cur its parent, or EXDEV where the resolve flags refuse the step */
 static int walk_dotdot(struct scratch *S, struct walk *w)
 {
@@ -533,6 +584,7 @@ static int walk_dotdot(struct scratch *S, struct walk *w)
         /* the tree's directory, reached by its real name, is its virtual path */
         if (from_real(S->tmp) < 0) return -ENAMETOOLONG;
         scpy(cur, S->tmp[1] ? S->tmp : "", PATH_MAX);
+        w->searched = 0;
         S->touched_exclave = 1;
     }
     /* at the scope's root, ".." stays there under IN_ROOT and is EXDEV under BENEATH */
@@ -647,6 +699,7 @@ static int identity_component(struct scratch *S, struct walk *w, int last, int *
         if (from_real(tmp) < 0) return -ENAMETOOLONG;
         scpy(cur, tmp[1] ? tmp : "", PATH_MAX);
         w->chain_failed = 0;
+        w->searched = 0;
         return CK_ONWARD;
     }
     return CK_DIR;
@@ -708,7 +761,10 @@ static int walk_classify(struct scratch *S, struct walk *w, int last, int *err)
         return CK_NONE;
     }
     /* the one-step host check, standing in for the directories before the final component */
-    if (!last && !w->rf && !w->chain_failed && (chain = host_chain(S, cur, &w->rp)) > 0) return CK_ONWARD;
+    if (!last && !w->rf && !w->chain_failed && (chain = host_chain(S, cur, &w->rp)) > 0) {
+        w->searched = (size_t)(xstrrchr(cur, '/') - cur); /* the openat2 went through all but the last */
+        return CK_ONWARD;
+    }
     if (chain < 0) w->chain_failed = 1; /* the walk's, from here to the next link */
     scpy(real, hreal, PATH_MAX); /* to_real_exec's answer for a host path */
     return host_component(S, w, last, err);
@@ -746,8 +802,14 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
         xmemcpy(comp, w.rp, cl);
         comp[cl] = 0;
         w.rp = e;
-        if (comp[0] == '.' && comp[1] == 0) continue;
+        if (comp[0] == '.' && comp[1] == 0) {
+            while (*w.rp == '/') w.rp++;
+            /* a name after it is looked up in the same directory, which asks as much */
+            if ((!*w.rp || w.rp[0] == '.') && (r = dot_search(S, &w)) < 0) return r;
+            continue;
+        }
         if (comp[0] == '.' && comp[1] == '.' && comp[2] == 0) {
+            if ((r = dot_search(S, &w)) < 0) return r;
             if ((r = walk_dotdot(S, &w)) < 0) return r;
             continue;
         }
@@ -800,6 +862,8 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
             w.start_len = 0;
             continue;
         }
+        w.led = 0;
+        w.searched = curl; /* by the lookup of this name, once it has answered */
         /* the component's kind: a directory, a symlink (text in tmp), absent, or something else */
         int err = -ENOENT, kind = walk_classify(S, &w, last, &err);
         if (kind < 0) return kind;
@@ -830,6 +894,7 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
         if (tmp[0] == '/') {
             if (w.rf & RESOLVE_BENEATH) return -EXDEV; /* an absolute link target leaves the scope */
             scpy(cur, w.base, PATH_MAX); /* the scope's root is / for a scoped walk in root */
+            w.searched = 0;
             S->touched_exclave = 1; /* the walk restarts at the tree's root */
         } else {
             char *s = xstrrchr(cur, '/');

@@ -1631,6 +1631,16 @@ mislead:
   under another name (the condition of the one-step check, 7.4.4);
 - an `openat2` with `resolve` flags.
 
+Before a `.` or a `..` the kernel wants the search permission on the
+directory, as before any name in it (`link_path_walk`). The walk takes
+those components off the path itself, so it asks, by an `lstat` of `.`
+in the directory. It does not ask where a name was looked up in that
+directory, or will be next. The exclave's answers are remembered
+(7.4.4). The dots a relative path begins with are asked of the kernel
+in one lookup from the starting directory, since the directories above
+that one need no permission. A path that begins with one `..` asks
+nothing more. A small compile makes 15 syscalls more for all of this.
+
 A deleted directory has no path to name. The handler then spells the
 relative path through the directory's magic link,
 `/proc/self/fd/<dfd>/` or `/proc/self/cwd/`, and the kernel resolves
@@ -1780,6 +1790,7 @@ canon(path, dfd, follow_last):
     cur = "/"
     while parts:
         p = pop_front(parts)
+        "." or ".." -> if cur may not be searched: EACCES     # below
         "." -> continue
         ".." -> if cur is an identity directory whose host name is a link and the walk is not
                     scoped, cur = from_real(the kernel's name for it, opened on the host) (8.4)
@@ -5236,7 +5247,12 @@ found. By what they concern:
     machine's load. Natively none fails. `scripts/exercise` with
     `test/progs/cwd_rename.c` measures it in both worlds.
 
-    A path relative to a descriptor has neither problem: one whose walk
+    A directory above the working one may have no search permission for
+    the caller. The kernel then still resolves a relative path. The
+    handler names the working directory in full, and the answer is
+    `EACCES` (`test/progs/dots_search.c`).
+
+    A path relative to a descriptor has none of these problems: one whose walk
     never touched the exclave is re-issued as given (7.4.3). `..` above
     a working directory that was handed to the host stays in the
     exclave.
@@ -7561,6 +7577,8 @@ each opening with its name in bold:
        walk from the root, under a second mount of the tree's
        filesystem, failed on the matrix's btrfs row until the failed
        walk was re-issued as given;
+     - `.` and `..` in a directory the caller may not search, and above a
+       working directory below one (`dots_search`, 7.4.3);
      - the scratch pool under contention (`test/scratch_test.c`);
      - the path walk and the visibility rule on a few hundred small
        filesystems made in memory, each a host and a tree full of

@@ -1317,3 +1317,16 @@ def create_through_a_slashed_host_link(ctx: Ctx) -> None:
     expect(rc == 0, out + err)
     bad = kernel_answers.slash_links_wrong(out)
     expect(not bad, "; ".join(bad))
+
+
+@test
+def dots_want_the_search_permission(ctx: Ctx) -> None:
+    """7.4.3: . and .. in a directory the caller may not search are EACCES.
+
+    The kernel asks for the permission before every name (link_path_walk), and the directory's own
+    lookup needs none. The paths are absolute, relative and through a link, and relative to a
+    directory shut itself or below one that is. The calls are stat, lstat, open, access, readlink
+    and mkdir. The launcher once took the dots off the path and asked nothing.
+    """
+    bad = exerciser_wrong(ctx, "dots_search")
+    expect(not bad, "; ".join(bad))

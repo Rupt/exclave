@@ -2247,6 +2247,39 @@ def _lacks(call: str) -> bool:
     return call in {"openat2", "faccessat2", "statx"} and not kernel.has(call)
 
 
+# dots_search HOSTDIR (test/progs/dots_search.c), measured under bwrap on 7.0. The search permission
+# is asked for before . and .. as before any name.
+DOTS_FOUND = ("shut", "shut/", "open/.", "open/..", "open/../open", "open/in/../..")
+DOTS_SHUT = (
+    *("shut/.", "shut/./", "shut/..", "shut/../open", "shut/./in", "shut/in/.."),
+    *("link/.", "link/..", "link/../open"),
+)
+DOTS_FROM = (".", "./.", "..", "../.", "./../.", "../..", "../../open", "./../.././open")
+DOTS_SEARCH: dict[str, str] = {
+    **{f"{spelt}{path}": "ok" for path in DOTS_FOUND for spelt in ("", "absolute ")},
+    **{f"{spelt}{path}": "EACCES" for path in DOTS_SHUT for spelt in ("", "absolute ")},
+    **{f"{spelt}file/{dots}": "ENOTDIR" for dots in (".", "..") for spelt in ("", "absolute ")},
+    **{f"{spelt}none/..": "ENOENT" for spelt in ("", "absolute ")},
+    **{f"{whose} shut, {path}": "EACCES" for path in DOTS_FROM for whose in ("in", "both")},
+    # the directory above is searched for its own . and .. alone
+    **{f"above shut, {path}": "EACCES" for path in DOTS_FROM},
+    **{f"above shut, {path}": "ok" for path in DOTS_FROM[:3]},
+}
+
+
+def dots_search_wrong(out: str, *, by_the_kernel: bool = False) -> list[str]:
+    found = {"readlink": "EINVAL", "mkdir": "EEXIST"}
+    calls = ("stat", "lstat", "open", "access", "readlink", "mkdir")
+    want = tuple(
+        (f"{call} {path}", found.get(call, "ok") if answer == "ok" else answer)
+        for path, answer in DOTS_SEARCH.items()
+        for call in calls
+    )
+    # the launcher names the working directory in full, through the directories above (13 item 14)
+    limited = {f"{call} above shut, {path}": "EACCES" for call in calls for path in DOTS_FROM[:2]}
+    return lines_wrong(out, want, limited, by_the_kernel=by_the_kernel)
+
+
 # seccomp_filter HOSTDIR (test/progs/seccomp_filter.c), measured under bwrap on 7.0. A program's
 # own filter as the kernel applies it, every install in a child of its own. An older kernel lacks
 # some of what the cases use, and those answer as it decides (SECCOMP_FILTER_SINCE).
@@ -2500,5 +2533,6 @@ EXERCISERS: dict[str, Exerciser] = {
     ),
     "host_once": Exerciser(("HOSTDIR",), _plain(host_once_wrong)),
     "missing_name": Exerciser(("HOSTDIR",), lambda out, _world: missing_name_wrong(out, _lacks)),
+    "dots_search": Exerciser(("HOSTDIR",), _by_world(dots_search_wrong)),
     "seccomp_filter": Exerciser(("HOSTDIR",), _by_world(seccomp_filter_wrong)),
 }
