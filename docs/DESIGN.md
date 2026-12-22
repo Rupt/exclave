@@ -2075,13 +2075,16 @@ program's identity (7.6). A wrapper takes them only when a filter is
 inherited, so that from the host they are as inert as `EXCLAVE_EXEC`.
 
 `EXCLAVE_WORLD` tells the world of a run (8.1 rule 7). It begins with
-the exclave's mark, the device and the inode of its tree's root in
-decimal with a dot between them. Records follow, each a letter, the
-length of a path in decimal, a colon and the path. The working
-directory given to the host comes first, where there is one. Then come
-the owned paths, the `data` records, the host paths, the identity files
-the host lacks, and the place in the tree of each name of the exclave's
-inside an identity directory (8.4). A full stop ends a whole world.
+the exclave's mark: the device and the inode of its tree's root, then
+of its launcher's file, in decimal with dots between them. Two exclaves
+whose `tree/` is one directory, mounted in both, have different marks,
+and so has an exclave relinked since the run began. Records follow,
+each a letter, the length of a path in decimal, a colon and the path.
+The working directory given to the host comes first, where there is
+one. Then come the owned paths, the `data` records, the host paths, the
+identity files the host lacks, and the place in the tree of each name
+of the exclave's inside an identity directory (8.4). A full stop ends a
+whole world.
 
 The handler adds the variable to every exec it makes. The positional
 entry passes it on inside, to the launcher it re-execs and to a wrapper
@@ -3317,7 +3320,9 @@ it, and every part rules it as it rules that directory.
    which identity files and directories the host has (rule 5, 8.4). The
    run's first launcher gathers it, before any program starts. Every
    launcher the run execs is told it by the one that execs it (7.4.5),
-   and gathers nothing.
+   and gathers nothing. A world too long to tell, past 8 KB, is the
+   exception. Each launcher of that run gathers all of it but the
+   working directory.
 
    Every process of a run therefore answers a path the same way. An
    edit of the exclave's manifest or of its top level, and an identity
@@ -6189,6 +6194,12 @@ found. By what they concern:
     inside, nor by the programs it starts. The next run has it. A file
     changed below a directory the exclave already owns is read as it
     is, but for what a process has remembered of its path (7.4.4).
+
+    A manifest whose records make the run's world longer than 8 KB is
+    read again by each program the run starts (7.4.5), so an edit of
+    that one, or of its tree's top level, does reach the run. `exclave
+    relink` during a run starts a new one in each program started
+    after it.
     Check: `run_keeps_its_world`.
 
 65. **The home directory and the environment are the user's.** A
@@ -7670,7 +7681,8 @@ each opening with its name in bold:
      - a run's world gathered by its first launcher alone, kept while
        the host and the exclave change, and gathered by each launcher
        where it is too long to tell (`world_gathered_once`,
-       `run_keeps_its_world`, `world_too_long_to_tell`);
+       `run_keeps_its_world`, `world_is_one_exclaves`,
+       `world_too_long_to_tell`);
      - a path into a top-level directory with no descriptor to be had
        (`top_level_known_without_descriptor`);
      - the table's 256th entry beside placeholders;

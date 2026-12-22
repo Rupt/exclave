@@ -735,6 +735,38 @@ def run_keeps_its_world(ctx: Ctx) -> str | None:
 
 
 @test
+def world_is_one_exclaves(ctx: Ctx) -> None:
+    """7.4.5: an exclave started inside another that shares its tree/ starts a run of its own.
+
+    The first's tree/ is mounted over the second's. An empty top-level directory in it is the
+    host's to the first, and no host has it. The second's manifest owns it, so a create there is
+    EROFS. The second's launcher answers that from the border and from a shell of the first. The
+    first's mark once matched the second's, whose program then had the first's rule.
+    """
+    first, _own, empty = reach_exclave(ctx, "mark-first.exclave", 0, 1)
+    second, _own, _empty = reach_exclave(ctx, "mark-second.exclave", 0, 0)
+    with open(os.path.join(second, ".exclave", "manifest"), "a", encoding="utf-8") as f:
+        f.write(f'own "{empty[0]}"\n')
+    touch = f'"$2/.exclave/launcher" {ctx.vbin("touch")} {empty[0]}/made 2>&1'
+    script = (
+        f'mount --bind "$1/tree" "$2/tree" || exit 99; {touch}; '
+        f'exec "$1/.exclave/launcher" {ctx.vbin("sh")} -c {shlex.quote(touch)} sh "$1" "$2"'
+    )
+    rc, out, err = run(
+        ["unshare", "-Urm", "sh", "-c", script, "sh", first, second],
+        cwd=ctx.work,
+        env=dict(ctx.env, PATH="/usr/bin:/bin"),
+    )
+    if rc == 99 or (not out and "unshare" in err):
+        skip(f"no user namespace here: {err.strip()[-120:]}")
+    lines = out.splitlines()
+    expect(
+        len(lines) == 2 and all("Read-only file system" in x for x in lines),
+        f"the second's own directory: rc={rc} {out!r} {err!r}",
+    )
+
+
+@test
 def world_too_long_to_tell(ctx: Ctx) -> None:
     """8.1.7: a run whose world outgrows its variable tells its programs the cwd alone.
 

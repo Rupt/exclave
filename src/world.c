@@ -334,11 +334,14 @@ void world_gather(struct scratch *S)
 }
 
 /* ---------- telling ----------
- * EXCLAVE_WORLD's value, as a launcher of this exclave tells the ones it execs (7.4.5): the device and the inode of the
- * tree's root in decimal, a dot between them, then records. A record is a letter, the length of a path in decimal, a
- * colon and the path. The working directory given to the host comes first, where there is one, and W_END, alone, comes
- * last. A world past WORLD_MAX is told as its working directory alone, without W_END, and each launcher gathers the
- * rest. */
+ * EXCLAVE_WORLD's value, as a launcher of this exclave tells the ones it execs (7.4.5): the exclave's mark, then
+ * records.
+ * - The mark is the device and the inode of the tree's root, then of the launcher's file, in decimal with dots between
+ *   them. The root alone would be shared by two exclaves whose tree/ is one directory, mounted in both.
+ * - A record is a letter, the length of a path in decimal, a colon and the path. The working directory given to the
+ *   host comes first, where there is one, and W_END, alone, comes last.
+ * - A world past WORLD_MAX is told as its working directory alone, without W_END, and each launcher gathers the rest.
+ */
 enum {
     W_CWD = 'w',
     W_OWN = 'o',
@@ -352,6 +355,7 @@ enum {
     W_PLACE = 'p', /* then its place below the tree's root. One without has no place (tree_real_of). */
     W_END = '.'
 };
+#define MARK {C.root_dev, C.root_ino, C.launcher_dev, C.launcher_ino}
 /* appends a record to out, whose first *at bytes are used. Where it would not fit in WORLD_MAX, *at is that. */
 static void tell(char *out, size_t *at, int kind, const char *path)
 {
@@ -379,9 +383,11 @@ char *world_tell(struct scratch *S)
     _Static_assert(sizeof S->extra >= WORLD_MAX, "the scratch holds the longest");
     size_t at = 0;
     scpy(out, VAR_WORLD "=", WORLD_MAX);
-    ultoa_(C.root_dev, out + xstrlen(out));
-    scat(out, ".", WORLD_MAX);
-    ultoa_(C.root_ino, out + xstrlen(out));
+    const unsigned long mark[] = MARK;
+    for (size_t i = 0; i < sizeof mark / sizeof *mark; i++) {
+        if (i) scat(out, ".", WORLD_MAX);
+        ultoa_(mark[i], out + xstrlen(out));
+    }
     at = xstrlen(out);
     if (w->cwd) tell(out, &at, W_CWD, w->cwd);
     const size_t alone = at;
@@ -442,10 +448,13 @@ static int record(struct told *t, const char **path)
 int world_told(struct world *w, const char *v, size_t n)
 {
     struct told t = {v, v + n};
-    unsigned long dev, ino;
+    const unsigned long mark[] = MARK;
     const char *path;
-    if (!v || !number(&t, &dev) || !next_is(&t, '.') || !number(&t, &ino)) return WORLD_NONE;
-    if (dev != C.root_dev || ino != C.root_ino) return WORLD_NONE;
+    if (!v) return WORLD_NONE;
+    for (size_t i = 0; i < sizeof mark / sizeof *mark; i++) {
+        unsigned long told;
+        if ((i && !next_is(&t, '.')) || !number(&t, &told) || told != mark[i]) return WORLD_NONE;
+    }
     int kind, before = 0;
     for (; (kind = record(&t, &path)) > 0; before = kind) {
         switch (kind) {
