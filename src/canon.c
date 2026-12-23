@@ -763,7 +763,7 @@ static int host_component(struct scratch *S, struct walk *w, int last, int *err)
         return CK_FILE;
     }
     /* procfs links report real paths */
-    if (xstrncmp(cur, "/proc/", 6) == 0 && from_real(tmp) < 0) return -ENAMETOOLONG;
+    if (xstrncmp(cur, "/proc/", 6) == 0 && from_proc(tmp) < 0) return -ENAMETOOLONG;
     return CK_LINK;
 }
 

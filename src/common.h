@@ -313,6 +313,7 @@ char *to_real_exec(const char *v, char *out); /* v -> real, no wrapper redirect 
 char *vis_exclave_real(const char *v, char *out); /* an exclave path v -> its real path in the tree */
 size_t root_elsewhere(char *r); /* the length of the prefix of r that is the tree's root by another name, or 0 */
 void by_root(char *r); /* in place: a name that passes the tree's root by another, by its own */
+int from_proc(char *r); /* from_real for the text of a link under /proc */
 int from_real(char *r); /* in place, no buffer; -ENAMETOOLONG where the virtual name would not fit */
 /* the directory the kernel named at startup for an identity directory whose host name is a link, or 0 */
 const char *vis_identity_link_reached(const char *v);

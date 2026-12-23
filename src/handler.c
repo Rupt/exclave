@@ -1043,7 +1043,7 @@ static long do_readlink(struct scratch *S, long *a)
         if (r < 0) return r;
         S->tmp[r] = 0;
         /* a descriptor on a /proc link reports a real path */
-        if (fd_real_path((int)a[0], S->real2) >= 0 && xstrncmp(S->real2, "/proc/", 6) == 0 && from_real(S->tmp) < 0)
+        if (fd_real_path((int)a[0], S->real2) >= 0 && xstrncmp(S->real2, "/proc/", 6) == 0 && from_proc(S->tmp) < 0)
             return -ENAMETOOLONG;
         ans = S->tmp;
     }
@@ -1065,7 +1065,7 @@ static long do_readlink(struct scratch *S, long *a)
         }
         /* another process's exe that is the launcher names the program that process runs (7.6) */
         int o = other_exe(S, S->v, S->tmp);
-        if (!o && xstrncmp(S->v, "/proc/", 6) == 0 && from_real(S->tmp) < 0) return -ENAMETOOLONG; /* real paths */
+        if (!o && xstrncmp(S->v, "/proc/", 6) == 0 && from_proc(S->tmp) < 0) return -ENAMETOOLONG; /* real paths */
         ans = S->tmp;
         /* another process's exe link that names a wrapped script. That process runs the script's interpreter, which
          * is what the kernel would report natively. A tracer reads its tracee's link as the kernel gives it (7.6). */

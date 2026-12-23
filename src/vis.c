@@ -463,7 +463,6 @@ void by_root(char *r)
 }
 int from_real(char *r)
 {
-    by_root(r);
     if (!C.rootlen || xstrncmp(r, C.root, (size_t)C.rootlen) != 0) return 0;
     if (r[C.rootlen] == 0) {
         r[0] = '/';
@@ -493,6 +492,12 @@ int from_real(char *r)
     const long rd = (long)sizeof REAL_DIR - 1;
     if (b && b - r >= rd && xmemcmp(b - rd, REAL_DIR, (size_t)rd) == 0) memmove(b - rd, b, xstrlen(b) + 1);
     return 0;
+}
+/* from_real for a name the kernel gives as the text of a link under /proc */
+int from_proc(char *r)
+{
+    by_root(r);
+    return from_real(r);
 }
 /* the directory the kernel named at startup for an identity directory whose host name is a link, or 0 */
 const char *vis_identity_link_reached(const char *v)
