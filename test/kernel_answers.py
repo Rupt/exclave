@@ -2323,6 +2323,55 @@ def last_dots_wrong(out: str, lacks: Callable[[str], bool]) -> list[str]:
     return same_lines_wrong("\n".join(sorted(out.splitlines())), tuple(sorted(want)))
 
 
+# climb_out HOSTDIR (test/progs/climb_out.c), measured natively. A deleted directory holds nothing,
+# and .. leads out of it, to a directory deleted too or to one with a name, the root's included.
+CLIMB_OUT_CALLS = ("stat", "open", "creat", "mkdir")
+_DIRECTORY = ("directory", "ok", "EISDIR", "EEXIST")
+_FILE = ("file", "ok", "ok", "EEXIST")
+_FREE = ("ENOENT", "ENOENT", "ok", "ok")
+CLIMB_OUT: dict[str, tuple[str, str, str, str]] = {
+    **dict.fromkeys((".", "./", "..", "../", "../..", "../../"), _DIRECTORY),
+    **dict.fromkeys(("../../live", "../../live/", "../../link", "..//..//live/"), _DIRECTORY),
+    **dict.fromkeys(("x", "x/y", "../x", "./../x/.."), ("ENOENT",) * 4),
+    **dict.fromkeys(("../../none", "../../a"), _FREE),
+    **dict.fromkeys(("../../live/f", "../../link/f", "../../live/../live/f"), _FILE),
+    "../../live/f/": ("ENOTDIR", "ENOTDIR", "EISDIR", "EEXIST"),
+    **dict.fromkeys(("ROOT/", "ROOT/usr/share"), _DIRECTORY),
+    "ROOT/usr/share/climb-made": ("ENOENT", "ENOENT", "EROFS", "EROFS"),
+    "ROOT/usr/share/exclave-test-marker": ("file", "ok", "EROFS", "EEXIST"),
+}
+
+
+def climb_out_wrong(out: str) -> list[str]:
+    """The lines that are not the kernel's."""
+    want = [
+        f"{whose} {call} {path}: {answer}"
+        for path, answers in CLIMB_OUT.items()
+        for whose in ("cwd", "descriptor")
+        for call, answer in zip(CLIMB_OUT_CALLS, answers, strict=True)
+    ]
+    return same_lines_wrong("\n".join(sorted(out.splitlines())), tuple(sorted(want)))
+
+
+# climb_out HOSTDIR TREE: each call that would change the tree, its directory reached by .. and its
+# real path
+CLIMB_IN_CALLS = (
+    "write",
+    "creat",
+    "mkdir",
+    "symlink",
+    "mknod",
+    "chmod",
+    "utimes",
+    "rename",
+    "unlink",
+)
+CLIMB_IN = (
+    *(f"{whose} {call}: EROFS" for whose in ("cwd", "descriptor") for call in CLIMB_IN_CALLS),
+    *(f"cwd {call}: EROFS" for call in ("truncate", "bind")),
+)
+
+
 # seccomp_filter HOSTDIR (test/progs/seccomp_filter.c), measured under bwrap on 7.0. A program's
 # own filter as the kernel applies it, every install in a child of its own. An older kernel lacks
 # some of what the cases use, and those answer as it decides (SECCOMP_FILTER_SINCE).
@@ -2583,5 +2632,6 @@ EXERCISERS: dict[str, Exerciser] = {
         ),
     ),
     "last_dots": Exerciser(("HOSTDIR",), lambda out, _world: last_dots_wrong(out, _lacks)),
+    "climb_out": Exerciser(("HOSTDIR",), _plain(climb_out_wrong)),
     "seccomp_filter": Exerciser(("HOSTDIR",), _by_world(seccomp_filter_wrong)),
 }

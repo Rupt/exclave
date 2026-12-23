@@ -446,27 +446,73 @@ struct walk {
     const char *led; /* in S->rest, the end of the dots a relative path begins with, whose search is known; or 0 */
 };
 
+/* The length of the dots a relative path begins with, without the slashes after the last. *ups is how many are .., and
+ * *more whether any follows the first of those. */
+static size_t leading_dots(const char *path, int *ups, int *more)
+{
+    size_t n = 0;
+    *ups = *more = 0;
+    for (const char *p = path; *p == '.';) {
+        size_t k = p[1] == '.' ? 2 : 1;
+        if (p[k] && p[k] != '/') break;
+        if (*ups) *more = 1;
+        *ups += k == 2;
+        n = (size_t)(p - path) + k;
+        for (p += k; *p == '/';) p++;
+    }
+    return n;
+}
+
 /* The search permission a relative path's leading . and .. want, asked of the kernel from the directory itself. Its
  * ancestors' names would want theirs too, which the kernel does not. The starting directory's own is known (resolve),
  * so a single .. asks nothing. Answers 0 with w->led set, or EACCES. */
 static int dots_led(struct scratch *S, struct walk *w, const char *path, int dfd)
 {
-    size_t n = 0;
-    int up = 0, ask = 0;
-    for (const char *p = path; *p == '.';) {
-        size_t k = p[1] == '.' ? 2 : 1;
-        if (p[k] && p[k] != '/') break;
-        if (up) ask = 1;
-        up |= k == 2;
-        n = (size_t)(p - path) + k;
-        for (p += k; *p == '/';) p++;
-    }
+    int ups, ask;
+    size_t n = leading_dots(path, &ups, &ask);
     w->led = S->rest + n;
     if (!ask) return 0;
     struct kstat st;
     xmemcpy(S->comp, path, n);
     S->comp[n] = 0;
     return sys_fstatat(dfd, S->comp, &st, AT_SYMLINK_NOFOLLOW) == -EACCES ? -EACCES : 0;
+}
+
+/* A relative path from a deleted directory, which has no name. The directory is empty, so the dots the path begins with
+ * are all that leads out of it. The directory they reach is named by the deleted one's old name with as many components
+ * taken off, where the kernel says that the name leads there. The walk goes on from it by the rule, like any other
+ * (7.4.3). Answers:
+ * - 1 with that name in S->rest and *path what follows the dots;
+ * - 0 for dots alone that reach a directory without a name, the deleted one or one above it deleted too. The kernel
+ *   answers for it, through the magic link;
+ * - -errno: the kernel's own at the dots, or ENOENT for a name in such a directory. */
+__attribute__((noinline)) static int climb_deleted(struct scratch *S, const char **path, int dfd)
+{
+    int ups, more;
+    char *name = S->rest;
+    size_t n = leading_dots(*path, &ups, &more);
+    const char *after = *path + n;
+    while (*after == '/') after++;
+    if (ups) {
+        struct kstat st;
+        xmemcpy(S->tmp, *path, n);
+        S->tmp[n] = 0;
+        long r = through_magic(S, S->tmp, dfd, S->cur);
+        if (r < 0 || (r = sys_stat(S->cur, &st)) < 0) return (int)r;
+        r = dfd == AT_FDCWD ? sys_readlink("/proc/self/cwd", name, PATH_MAX - 1) : fd_real_path(dfd, name);
+        if (r < 0) return (int)r;
+        name[r] = 0;
+        for (; ups; ups--) {
+            char *s = xstrrchr(name, '/');
+            if (s) *s = 0;
+        }
+        if (!name[0]) scpy(name, "/", PATH_MAX);
+        if (name[0] == '/' && names_object(name, &st)) {
+            *path = after;
+            return 1;
+        }
+    }
+    return *after ? -ENOENT : 0;
 }
 
 /* where the walk starts. Answers 0 with S->cur the directory and S->rest the path from there, 1 when out already holds
@@ -494,12 +540,17 @@ static int walk_start(struct scratch *S, struct walk *w, const char *path, int d
         return 0;
     }
     int tree = 0, r = (dfd == AT_FDCWD) ? cwd_virtual_in(rest, &tree) : fd_virtual_in(dfd, rest, &tree);
-    /* A directory deleted under the program, which the kernel still walks from and the handler cannot name. The path
-     * is spelt through the magic link, a host path the kernel resolves itself. A walk from there into the exclave
-     * stays the host's (7.4.3). */
+    /* A directory deleted under the program, which the kernel still walks from and the handler cannot name. The walk
+     * starts where the path climbs out of it, or the path never does and is spelt through the magic link. */
     if (r == -ENOENT) {
-        r = through_magic(S, path, dfd, out);
-        return r < 0 ? r : 1;
+        if ((r = climb_deleted(S, &path, dfd)) == 0) {
+            r = through_magic(S, path, dfd, out);
+            return r < 0 ? r : 1;
+        }
+        if (r > 0) {
+            tree = in_tree(rest);
+            r = from_real(rest);
+        }
     }
     if (r < 0) return r;
     int owned = is_exclave_path(rest);

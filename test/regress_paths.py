@@ -1338,6 +1338,58 @@ def dots_want_the_search_permission(ctx: Ctx) -> str | None:
 
 
 @test
+def climbs_out_of_a_deleted_directory(ctx: Ctx) -> None:
+    """7.4.3, 7.9: a relative path from a deleted directory is walked from where its .. leads.
+
+    The directory is the working one or a descriptor's, and the one above it is deleted too. A
+    name in either is ENOENT. A path that climbs on reaches the host's names and, from the root,
+    the tree's.
+
+    An exclave beside the directory then has its tree/ reached by .. and its real path, as a build
+    directory's neighbour is. No call changes it. The kernel was once given such a path whole, and
+    every call that changes a file did.
+    """
+    bad = exerciser_wrong(ctx, "climb_out")
+    expect(not bad, "; ".join(bad))
+    d = os.path.join(ctx.work, "climb-in")
+    share = os.path.join("x.exclave", "tree", "usr", "share")
+    rc, out, err, changed = climb_in(ctx, d, share, [d, share])
+    bad = kernel_answers.same_lines_wrong(
+        "\n".join(sorted(out.splitlines())), tuple(sorted(kernel_answers.CLIMB_IN))
+    )
+    expect(rc == 0 and not bad and not changed, f"rc={rc} {bad!r} {changed} {err!r}")
+
+
+def climb_in(ctx: Ctx, d: str, share: str, args: list[str]) -> tuple[int, str, str, str]:
+    """Run climb_out with args in an exclave it is to reach by .., d/x.exclave.
+
+    Its directory share holds a file victim. Returns the status, the output, and what the run
+    changed there, or nothing.
+    """
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    copy_exclave(ctx.exclave, os.path.join(d, "x.exclave"))
+    victim = os.path.join(d, share, "victim")
+    with open(victim, "w", encoding="utf-8") as f:
+        f.write("the tree's\n")
+
+    def state() -> tuple[list[str], str]:
+        st = os.stat(victim) if os.path.exists(victim) else None
+        what = (
+            "gone" if st is None else f"mode {st.st_mode:o}, {st.st_size} bytes, {st.st_mtime_ns}"
+        )
+        return sorted(os.listdir(os.path.dirname(victim))), what
+
+    before = state()
+    launcher = os.path.join(d, "x.exclave", ".exclave", "launcher")
+    prog = os.path.join(ctx.progs, "climb_out")
+    rc, out, err = run([launcher, prog, *args], cwd=ctx.work, env=ctx.env)
+    after = state()
+    changed = "" if before == after else f"changed: {set(before[0]) ^ set(after[0])} {after[1]}"
+    return rc, out, err, changed
+
+
+@test
 def last_name_judged_after_the_walk(ctx: Ctx) -> None:
     """7.4.3: a create, a delete and a rename walk to the last name before they judge it.
 

@@ -1641,10 +1641,20 @@ in one lookup from the starting directory, since the directories above
 that one need no permission. A path that begins with one `..` asks
 nothing more. A small compile makes 15 syscalls more for all of this.
 
-A deleted directory has no path to name. The handler then spells the
-relative path through the directory's magic link,
-`/proc/self/fd/<dfd>/` or `/proc/self/cwd/`, and the kernel resolves
-it. `.` and `..` keep working, and a walk from there stays the host's.
+A deleted directory has no path to name, but the kernel still walks
+from it. It is empty, so a name in it is `ENOENT`, and the `.` and `..`
+that a path begins with are all that leads out of it. The directory
+they reach has the deleted one's old name with as many components taken
+off. The handler asks the kernel whether that name leads to the same
+directory, by device and inode, and goes on from it by the rule. The
+walk from there is then any other's: a path that climbs to the root
+enters the tree, and one that goes down into the exclave's own `tree/`
+by its real path is read-only (`climb_out`).
+
+A path of dots alone may reach the deleted directory itself, or one
+above it that is deleted too. The handler spells it through the
+directory's magic link, `/proc/self/fd/<dfd>/` or `/proc/self/cwd/`,
+and the kernel resolves it.
 
 The handler performs `chdir` for real, so that `getcwd` has a real
 directory to reverse-translate. Translation preserves a trailing slash,
@@ -7521,6 +7531,8 @@ each opening with its name in bold:
        working directory below one (`dots_search`, 7.4.3);
      - a create, a delete and a rename whose last name is a dot or ends
        in a slash, where the walk to it fails (`last_dots`);
+     - a path that climbs out of a deleted directory, to the host's
+       names, to the root and into an exclave's `tree/` (`climb_out`);
      - the scratch pool under contention (`test/scratch_test.c`);
      - the path walk and the visibility rule on a few hundred small
        filesystems made in memory, each a host and a tree full of

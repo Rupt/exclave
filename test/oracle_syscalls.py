@@ -765,6 +765,11 @@ class Forms:
             for n, d in self.pathless
             for r in (("", ".", "..", "x", "../hfile") if n == "gonefd" else ("", ".", "x"))
         ]
+        # up from the removed directory to the root, and down into the tree
+        self.at += [
+            ("gonefd_root/" + r, D(h), S("../" * (h.count("/") + 1) + r))
+            for r in ("", self.file[1:], NEW_TOP[1:], "etc/passwd")
+        ]
         self.at += [
             ("badfd/" + n, I(-1), p)
             for n, p in [("rel", S("x")), ("abs", S(self.file)), ("empty", S(""))]
