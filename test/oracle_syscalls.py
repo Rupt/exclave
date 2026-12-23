@@ -2039,7 +2039,13 @@ EXPECTED: list[tuple[str | None, Callable[[str, str, str, Ctx], object], str]] =
             call,
             lambda label, b, o, _c: (
                 KERNEL < (5, 8)
-                and label.endswith(("dot_slash/wr_creat_excl", "dotdot_slash/wr_creat_excl"))
+                and label.endswith(
+                    (
+                        "dot_slash/wr_creat_excl",
+                        "dotdot_slash/wr_creat_excl",
+                        "gonefd_root//wr_creat_excl",
+                    )
+                )
                 and errnos(b, o) == (errno.EISDIR, errno.EEXIST)
             ),
             (

@@ -607,8 +607,10 @@ static long name_reached(int dfd, const char *path, int flags, unsigned resolve,
     return fd;
 }
 
-/* whether e is a lookup's own answer, which any call on the path gets, rather than a failure of the open that asked */
-static int lookup_failed(long e) { return e == -ENOENT || e == -ENOTDIR || e == -EACCES || e == -ELOOP || e == -EXDEV; }
+/* whether e is an answer the call on the path gets too, rather than a failure of the open that asked. It is a lookup's
+ * own, or openat2's from a kernel without it. */
+static int call_fails_too(long e)
+{ return e == -ENOENT || e == -ENOTDIR || e == -EACCES || e == -ELOOP || e == -EXDEV || e == -ENOSYS; }
 
 /* Whether the kernel may end in the tree on path relative to dfd, a path the walk could not follow, with openat2's
  * resolve flags where there are any. The handler could not name a directory on the way. The kernel need not, so it is
@@ -616,7 +618,7 @@ static int lookup_failed(long e) { return e == -ENOENT || e == -ENOTDIR || e == 
  * - where what the path leads to, or the path's directory, lies in the tree;
  * - where the call follows the last name, a link that leads nowhere, since a create makes a file there;
  * - where the kernel does not say, for want of a descriptor or for a rename that raced it.
- * Otherwise 0. A lookup's own error is then the call's too. */
+ * Otherwise 0. */
 int kernel_enters_tree(struct scratch *S, const char *path, int dfd, int follow)
 {
     char *dir = S->cur, *name = S->tmp;
@@ -630,11 +632,11 @@ int kernel_enters_tree(struct scratch *S, const char *path, int dfd, int follow)
         xmemcpy(dir, path, l);
         dir[l] = 0;
         fd = name_reached(dfd, dir, O_DIRECTORY, S->resolve, name, &n);
-        if (lookup_failed(fd)) return 0;
+        if (call_fails_too(fd)) return 0;
         if (fd < 0 || n < 0 || in_tree(name)) return 1;
     }
     fd = name_reached(dfd, path, follows ? 0 : O_NOFOLLOW, S->resolve, name, &n);
-    if (!lookup_failed(fd)) return fd < 0 || n < 0 || in_tree(name);
+    if (!call_fails_too(fd)) return fd < 0 || n < 0 || in_tree(name);
     return follows && name_reached(dfd, path, O_NOFOLLOW, S->resolve, name, &n) >= 0;
 }
 
