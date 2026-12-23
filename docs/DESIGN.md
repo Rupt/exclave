@@ -1982,13 +1982,20 @@ reads that file when first needed, and then the answer holds for the
 process. A btrfs subvolume, and a chroot that does not see the mount,
 fail this test.
 
-After the `openat2` answers `EISDIR`, one `lstat` asks for the
-directory on the path that lies as deep as the tree's root, where the
-walk has not passed it. On one mount and without a link, no other can
-be the tree's root under a case-folded spelling. If it is the root, by
-device and inode, the directories are left to the walk. They are left
+After the `openat2` answers `EISDIR`, an `lstat` asks whether a
+directory on the path named `tree`, in any case, is the tree's root. On
+one mount and without a link, no other can be, since the root has that
+name wherever its exclave is moved. A path without such a name asks
+nothing. If one is the root, by device and inode, the directories are
+left to the walk. They are left
 to it after any other answer too, a kernel's before 5.6 included, until
 the walk restarts at a link.
+
+A name the kernel gives, of a descriptor, the working directory or a
+magic link's target, is asked the same where it passes a `tree` that is
+not the root by its name. One that is the root is spelt by the name the
+run began with, so an exclave moved while it runs keeps its paths inside
+and its read-only rule (13 item 64).
 
 The assumption is the cache's: no second mount of the tree's
 filesystem appears while an exclave process runs, by the host's hand or
@@ -6268,11 +6275,14 @@ found. By what they concern:
     moved away with none in its place has no files for it, `ENOENT`.
 
     A working directory or a descriptor in the tree that was moved
-    aside is then in a host directory like any other. Relative names
-    there are the host's, and a write goes where the caller's
-    permission lets it. Shells inside an exclave are best closed before
-    it is replaced.
-    Check: `run_keeps_its_world`, `replaced_exclave_starts_a_run`.
+    aside keeps its name inside for the shell and for every process
+    already running, and the tree stays read-only to them (7.4.4). What
+    they find there is the new exclave's file of that name. To a program
+    started after the change, which is of the new exclave, that tree is
+    a host directory like any other, and a write there goes where the
+    caller's permission lets it.
+    Check: `run_keeps_its_world`, `replaced_exclave_starts_a_run`,
+    `moved_tree_is_still_the_runs`.
 
 65. **The home directory and the environment are the user's.** A
     program in an exclave reads the host's home directory, a host path
@@ -7367,7 +7377,7 @@ as a whole.
 Items 4 and 7 are shortcuts past the walk. A shortcut drops every
 question the walk asked, the ones nobody wrote down included. Each
 therefore asks the kernel what it actually reached. Item 4 makes an
-`lstat` of the directory as deep as the tree's root, and item 7 its
+`lstat` of a directory named as the tree's root is, and item 7 its
 `faccessat`.
 
 ### 16.7 What is left alone
@@ -7702,6 +7712,7 @@ each opening with its name in bold:
        the host and the exclave change, and gathered by each launcher
        where it is too long to tell (`world_gathered_once`,
        `run_keeps_its_world`, `replaced_exclave_starts_a_run`,
+       `moved_tree_is_still_the_runs`,
        `world_is_one_exclaves`,
        `world_too_long_to_tell`);
      - a path into a top-level directory with no descriptor to be had

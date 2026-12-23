@@ -1492,7 +1492,7 @@ static long do_access(struct scratch *S, int nr, long *a)
 static long do_getcwd(struct scratch *S, long *a)
 {
     long r;
-    r = sys_getcwd(S->tmp, PATH_MAX);
+    r = cwd_real_path(S->tmp);
     if (r <= 0) return r;
     if (starts_dir(S->tmp, C.root) && from_real(S->tmp) < 0) return -ENAMETOOLONG;
     r = (long)xstrlen(S->tmp) + 1;

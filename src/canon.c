@@ -35,7 +35,16 @@ long fd_real_path(int fd, char *out)
     ltoa_(fd, n);
     scat(link, n, sizeof link);
     long r = sys_readlink(link, out, PATH_MAX - 1);
-    if (r >= 0) out[r] = 0;
+    if (r < 0) return r;
+    out[r] = 0;
+    by_root(out);
+    return (long)xstrlen(out);
+}
+/* the same for the working directory, as getcwd names it */
+long cwd_real_path(char *out)
+{
+    long r = sys_getcwd(out, PATH_MAX);
+    if (r >= 0) by_root(out);
     return r;
 }
 
@@ -55,7 +64,7 @@ static int fd_virtual_in(int fd, char *out, int *tree)
 }
 static int cwd_virtual_in(char *out, int *tree)
 {
-    long r = sys_getcwd(out, PATH_MAX);
+    long r = cwd_real_path(out);
     if (r < 0) return (int)r;
     if (tree) *tree = in_tree(out);
     return from_real(out);
@@ -337,26 +346,6 @@ int has_openat2(void)
     if (!known) known = !no_openat2 && probe_dirs("/") == -EISDIR ? 1 : -1;
     return known > 0;
 }
-/* Whether the path p, longer than from bytes, passes the tree's root under another spelling, as x.exclave/TREE does on
- * a filesystem that folds case. On one mount and without a link only the directory as deep as the root can be it. One
- * that cannot be asked is the walk's. */
-static int passes_root(char *p, unsigned from)
-{
-    char *q = p;
-    for (const char *r = C.root; *r; r++)
-        if (*r == '/') {
-            if (!*q) return 0;
-            q++;
-            while (*q && *q != '/') q++;
-        }
-    if (q - p < (long)from) return 0; /* walked already */
-    struct kstat st;
-    char was = *q;
-    *q = 0;
-    long e = sys_lstat(p, &st);
-    *q = was;
-    return e < 0 || (st.st_dev == C.root_dev && st.st_ino == C.root_ino);
-}
 /* At the plain host directory cur, not the last component, with the rest of the path at *rpp, tries to stand in for
  * the walk through every directory before the final component.
  * - 1: it did. cur is then the last of them and *rpp the final component.
@@ -397,7 +386,7 @@ static int host_chain(struct scratch *S, char *cur, char **rpp)
     if (tree_once <= 0) return 0;
     long r = probe_dirs(p);
     if (r != -EISDIR) return no_openat2 ? 0 : -1;
-    if (passes_root(p, from)) return -1;
+    if (root_elsewhere(p) >= from) return -1; /* not one the walk has passed already */
     scpy(cur, p, PATH_MAX);
     *rpp = q;
     return 1;

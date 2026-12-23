@@ -798,6 +798,49 @@ def replaced_exclave_starts_a_run(ctx: Ctx) -> None:
 
 
 @test
+def moved_tree_is_still_the_runs(ctx: Ctx) -> None:
+    """7.4.4, 13 item 64: a tree moved while a shell is in it stays read-only to that shell.
+
+    The shell waits in /usr/share while its exclave is moved, to another depth, and another is put
+    in its place. Its working directory and a descriptor there are then in the tree by a real name
+    the launcher never had. They keep their names inside, and a create by either is EROFS, as is
+    one by the tree's new name. They were once a host directory's, and the shell wrote the tree.
+    """
+    ex2 = os.path.join(ctx.work, "moving.exclave")
+    aside = os.path.join(ctx.work, "aside", "deeper", "moved.exclave")
+    other = os.path.join(ctx.work, "moving-other.exclave")
+    for p in (ex2, other, os.path.join(ctx.work, "aside")):
+        shutil.rmtree(p, ignore_errors=True)
+    for p in (ex2, other):
+        copy_exclave(ctx.exclave, p)
+    share = os.path.join(aside, "tree", "usr", "share")
+    before = sorted(os.listdir(os.path.join(ex2, "tree", "usr", "share")))
+    made = ("made", "/proc/self/fd/5/made", f"{share}/made")
+    script = (
+        "cd /usr/share; exec 5<.; echo ready; read line; pwd -P; "
+        + "; ".join(f"(: > {p}) 2>/dev/null && echo wrote {p}" for p in made)
+        + "; echo done"
+    )
+    with subprocess.Popen(
+        [os.path.join(ex2, ".exclave", "launcher"), ctx.vbin("sh"), "-c", script],
+        cwd=ctx.work,
+        env=ctx.env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as p:
+        assert p.stdout is not None
+        first = p.stdout.readline()
+        os.makedirs(os.path.dirname(aside))
+        os.rename(ex2, aside)
+        os.rename(other, ex2)
+        out, _ = p.communicate("go\n", timeout=20)
+    expect(first == "ready\n", f"before the move: {first!r}")
+    expect(out == "/usr/share\ndone\n", f"the shell in the tree that was moved: {out!r}")
+    expect(sorted(os.listdir(share)) == before, "the tree that was moved was written")
+
+
+@test
 def world_is_one_exclaves(ctx: Ctx) -> None:
     """7.4.5: an exclave started inside another that shares its tree/ starts a run of its own.
 

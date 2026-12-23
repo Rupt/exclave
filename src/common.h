@@ -311,6 +311,8 @@ int vis_is_host(const char *v, const char **real); /* 1 if host-owned; *real = h
 char *to_real(const char *v, char *out, char *tmp); /* v -> real, with wrapper redirect; tmp PATH_MAX */
 char *to_real_exec(const char *v, char *out); /* v -> real, no wrapper redirect */
 char *vis_exclave_real(const char *v, char *out); /* an exclave path v -> its real path in the tree */
+size_t root_elsewhere(char *r); /* the length of the prefix of r that is the tree's root by another name, or 0 */
+void by_root(char *r); /* in place: a name that passes the tree's root by another, by its own */
 int from_real(char *r); /* in place, no buffer; -ENAMETOOLONG where the virtual name would not fit */
 /* the directory the kernel named at startup for an identity directory whose host name is a link, or 0 */
 const char *vis_identity_link_reached(const char *v);
@@ -378,6 +380,7 @@ long ro_rename(const struct target *old, int old_special, const struct target *n
 long ro_link(const struct target *old, const struct target *new);
 int fd_virtual(int fd, char *out);
 long fd_real_path(int fd, char *out); /* the kernel's own name for the descriptor, its length or -errno */
+long cwd_real_path(char *out);
 int cwd_virtual(char *out);
 int is_self_exe(const char *p, pid_t pid); /* /proc/self/exe in any spelling, for this process */
 /* another process's exe link v whose text is the launcher: 1 with text (PATH_MAX) replaced by the program it runs, -1

@@ -431,8 +431,39 @@ static struct rule *mapped_prefix(const char *v, unsigned *at)
         h = rule_hash(h, c);
     }
 }
+/* The length of r's prefix that is the tree's root by another real name, or 0. The root is named tree wherever its
+ * exclave is moved while it runs, and a filesystem that folds case may spell it otherwise, as x.exclave/TREE. A
+ * directory so named is asked for its inode, and no other. */
+size_t root_elsewhere(char *r)
+{
+    static const char name[] = "tree";
+    for (char *p = r; (p = xstrchr(p, '/')); p++) {
+        size_t n = 0;
+        while (n < sizeof name - 1 && (p[1 + n] | 0x20) == name[n]) n++;
+        char *end = p + 1 + n;
+        if (n < sizeof name - 1 || (*end && *end != '/')) continue;
+        struct kstat st;
+        const char was = *end;
+        *end = 0;
+        long e = sys_lstat(r, &st);
+        *end = was;
+        if (e == 0 && st.st_dev == C.root_dev && st.st_ino == C.root_ino) return (size_t)(end - r);
+    }
+    return 0;
+}
+/* A real name the kernel gives, in PATH_MAX, where it passes the tree's root by another name: spelt by the root's own.
+ * One that would not fit so is left. */
+void by_root(char *r)
+{
+    if (!C.rootlen || r[0] != '/' || starts_dir(r, C.root)) return;
+    size_t at = root_elsewhere(r), l;
+    if (!at || (l = xstrlen(r + at)) + (size_t)C.rootlen >= PATH_MAX) return;
+    memmove(r + C.rootlen, r + at, l + 1);
+    xmemcpy(r, C.root, (size_t)C.rootlen);
+}
 int from_real(char *r)
 {
+    by_root(r);
     if (!C.rootlen || xstrncmp(r, C.root, (size_t)C.rootlen) != 0) return 0;
     if (r[C.rootlen] == 0) {
         r[0] = '/';
