@@ -491,9 +491,9 @@ static int dots_led(struct scratch *S, struct walk *w, const char *path, int dfd
  * - 1 with that name in S->rest and *path what follows the dots;
  * - 0 for dots alone that reach a directory without a name, the deleted one or one above it deleted too. The kernel
  *   answers for it, through the magic link;
- * - -errno: the kernel's own at the dots, EACCES where the caller may not search the way to the name (13 item 14), or
- *   ENOENT for a name in a directory without one. */
-__attribute__((noinline)) static int climb_deleted(struct scratch *S, const char **path, int dfd)
+ * - -errno: the kernel's own at the dots, EXDEV where RESOLVE_NO_XDEV refuses a .. (walk_dotdot), EACCES where the
+ *   caller may not search the way to the name (13 item 14), or ENOENT for a name in a directory without one. */
+__attribute__((noinline)) static int climb_deleted(struct scratch *S, const struct walk *w, const char **path, int dfd)
 {
     int ups, more;
     char *name = S->rest;
@@ -509,9 +509,13 @@ __attribute__((noinline)) static int climb_deleted(struct scratch *S, const char
         r = dfd == AT_FDCWD ? sys_readlink("/proc/self/cwd", name, PATH_MAX - 1) : fd_real_path(dfd, name);
         if (r < 0) return (int)r;
         name[r] = 0;
+        const int dom = in_tree(name) || is_exclave_path(name);
         for (; ups; ups--) {
             char *s = xstrrchr(name, '/');
             if (s) *s = 0;
+            int d = !name[0] || in_tree(name) || is_exclave_path(name);
+            if (d) S->touched_exclave = 1;
+            if ((w->rf & RESOLVE_NO_XDEV) && d != dom) return -EXDEV;
         }
         if (!name[0]) scpy(name, "/", PATH_MAX);
         r = name[0] == '/' ? sys_lstat(name, &named) : -ENOENT;
@@ -552,7 +556,7 @@ static int walk_start(struct scratch *S, struct walk *w, const char *path, int d
     /* A directory deleted under the program, which the kernel still walks from and the handler cannot name. The walk
      * starts where the path climbs out of it, or the path never does and is spelt through the magic link. */
     if (r == -ENOENT) {
-        if ((r = climb_deleted(S, &path, dfd)) == 0) {
+        if ((r = climb_deleted(S, w, &path, dfd)) == 0) {
             r = through_magic(S, path, dfd, out);
             return r < 0 ? r : 1;
         }
