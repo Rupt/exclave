@@ -638,7 +638,7 @@ struct kstat {              /* struct stat, x86_64 & aarch64 kernel layout */
     unsigned long st_atime_nsec;
     long st_mtime;
     unsigned long st_mtime_nsec;
-    long st_ctime;
+    unsigned long st_ctime; /* the kernel's long, of x86-64's type for the run's mark (world.c) */
     unsigned long st_ctime_nsec;
     unsigned int __unused4, __unused5;
 #endif

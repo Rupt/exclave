@@ -186,5 +186,10 @@ int main(int argc, char **argv)
         ask("cwd", AT_FDCWD, shown, p);
         ask("descriptor", b, shown, p);
     }
+    /* a made again, with a file. The deleted b is still in the deleted a. */
+    if (mkdir("../../a", 0755) < 0) return 2;
+    close(open("../../a/f", O_WRONLY | O_CREAT, 0644));
+    ask("cwd", AT_FDCWD, "../f of a remade", "../f");
+    ask("descriptor", b, "../f of a remade", "../f");
     return 0;
 }

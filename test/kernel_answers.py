@@ -2332,7 +2332,7 @@ _FREE = ("ENOENT", "ENOENT", "ok", "ok")
 CLIMB_OUT: dict[str, tuple[str, ...]] = {
     **dict.fromkeys((".", "./", "..", "../", "../..", "../../"), _DIRECTORY),
     **dict.fromkeys(("../../live", "../../live/", "../../link", "..//..//live/"), _DIRECTORY),
-    **dict.fromkeys(("x", "x/y", "../x", "./../x/.."), ("ENOENT",) * 4),
+    **dict.fromkeys(("x", "x/y", "../x", "./../x/..", "../f of a remade"), ("ENOENT",) * 4),
     **dict.fromkeys(("../../none", "../../a"), _FREE),
     **dict.fromkeys(("../../live/f", "../../link/f", "../../live/../live/f"), _FILE),
     "../../live/f/": ("ENOTDIR", "ENOTDIR", "EISDIR", "EEXIST"),
