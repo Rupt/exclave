@@ -3180,15 +3180,14 @@ The launcher is correct when these hold. Each is stated where its
 mechanism is described. The list says what holds each one, and what
 finds a breach.
 
-- **No call changes the tree.** Each handler of a call that could
-  change a file answers for an exclave path itself, by the rules of
-  8.2. A call on a path is re-issued in one place, `reissue` in
-  `src/handler.c` (7.4.3). It ends the process where such a call would
-  carry a path of the tree. A path the kernel is to walk itself is
-  given to it only where it ends outside the tree (7.4.3). `test/ro_test.c`
-  enumerates the answers.
-  The syscall probe compares them with a read-only bind mount's (17
-  item 7).
+- **No call changes the tree**, but for a host name changed under the
+  call (13 item 69). Each handler of a call that could change a file
+  answers for an exclave path itself, by the rules of 8.2. A call on a
+  path is re-issued in one place, `reissue` in `src/handler.c` (7.4.3).
+  It ends the process where such a call would carry a path of the tree.
+  A path the kernel is to walk itself is given to it only where it ends
+  outside the tree (7.4.3). `test/ro_test.c` enumerates the answers. The
+  syscall probe compares them with a read-only bind mount's (17 item 7).
 - **A name has one owner, and a walk decides it in virtual space.**
   `src/vis.c` alone holds the rule (8.1), and `src/canon.c` alone
   follows links (7.4.4). `test/walk_test.c` compares both with a plain
@@ -6311,6 +6310,24 @@ found. By what they concern:
     answers for it (16.6 item 13), as it answers a refused write
     `EROFS` (8.2). An open of a file that exists is the kernel's, and
     `EMFILE` there.
+
+69. **A host name changed during a call can lead the kernel into the
+    tree.** The handler walks a path and decides whose it is, and the
+    kernel then walks the path it is given. A program may change a host
+    name between the two, from another thread or process:
+    - a file replaced by a link into `tree/` by its real path;
+    - a descriptor of a pipe, or of anything else without a path,
+      moved by `dup2` under a call on its `/proc/self/fd/N`;
+    - the working directory, when it is a deleted one, under a call on
+      its own dots (7.4.3).
+
+    The kernel follows the new name, and a call that changes a file then
+    changes the tree's. A link to an exclave path by its name inside is
+    followed on the host. To close this, every call on a host path would
+    hold a descriptor of the name's directory, and would need a form
+    that follows no link, which several calls lack. No program is known
+    to do it by accident, since the name must lead to the tree by its
+    real path, and an exclave is no sandbox for one that means to (3).
 
 ### 13.1 Debugging and profiling recipe
 
