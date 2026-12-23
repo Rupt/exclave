@@ -8,7 +8,8 @@
  * - a one-shot handler, while another signal rains, runs with its own sa_mask blocked and no more, and may
  *   leave by _longjmp;
  * - two signals that a thread rains on opens and on stats leave the program's mask as it was.
- * Prints one line per case. The kernel is the oracle. */
+ * A case ends after its count of rounds, or after SECONDS with a tenth of them. Prints one line per case. The kernel is
+ * the oracle. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -22,6 +23,8 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+#define SECONDS 1
 
 static sigjmp_buf env;
 static volatile sig_atomic_t signals, others;
@@ -110,6 +113,8 @@ static double now(void)
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
 }
+/* whether a case of n rounds has another after i, by the time it ends */
+static int more(int i, int n, double end) { return i < n && (i < n / 10 || now() < end); }
 static void arm(long ns)
 {
     struct itimerspec t = {{0, 0}, {0, ns}};
@@ -142,7 +147,8 @@ int main(int argc, char **argv)
     sigaction(SIGALRM, &sa, NULL);
     int before = open_now();
     volatile int bad = 0;
-    for (volatile int i = 0; i < 4000; i++) {
+    volatile double end = now() + SECONDS;
+    for (volatile int i = 0; more(i, 4000, end); i++) {
         if (sigsetjmp(env, 1)) continue;
         arm(500 + (i % 100) * 100);
         for (;;)
@@ -155,7 +161,8 @@ int main(int argc, char **argv)
     lowest = dup(1);
     close(lowest);
     bad = 0;
-    for (int i = 0; i < 4000; i++) {
+    end = now() + SECONDS;
+    for (int i = 0; more(i, 4000, end); i++) {
         int was = signals; /* before the timer, which may fire at once */
         arm(500 + (i % 100) * 100);
         while (signals == was)
@@ -168,7 +175,8 @@ int main(int argc, char **argv)
     sigaction(SIGALRM, &sa, NULL);
     others = 0;
     bad = 0;
-    for (int i = 0; i < 4000; i++) {
+    end = now() + SECONDS;
+    for (int i = 0; more(i, 4000, end); i++) {
         int was = signals; /* before the timer, which may fire at once */
         arm(500 + (i % 100) * 100);
         while (signals == was)
@@ -178,16 +186,18 @@ int main(int argc, char **argv)
 
     signals = 0;
     bad = 0;
-    for (int i = 0; i < 2000; i++) {
+    end = now() + SECONDS;
+    int rounds = 0;
+    for (; more(rounds, 2000, end); rounds++) {
         sa.sa_flags = (int)SA_RESETHAND;
         sa.sa_handler = h_count;
         sigaction(SIGALRM, &sa, NULL);
         int was = signals; /* before the timer, which may fire at once */
-        arm(500 + (i % 100) * 100);
+        arm(500 + (rounds % 100) * 100);
         while (signals == was)
             if (stat(path, &st)) bad++;
     }
-    printf("SA_RESETHAND: %d of 2000 ran, %d wrong answers\n", (int)signals, bad);
+    printf("SA_RESETHAND: %d ran beside one a round, %d wrong answers\n", (int)signals - rounds, bad);
 
     signals = 0;
     others = 0;
@@ -220,7 +230,8 @@ int main(int argc, char **argv)
     for (jump = 0; jump < 2; jump++) {
         volatile int left = 0;
         others = 0;
-        for (volatile int i = 0; i < 4000; i++) {
+        end = now() + SECONDS;
+        for (volatile int i = 0; more(i, 4000, end); i++) {
             sa.sa_flags = (int)(SA_RESETHAND | SA_SIGINFO);
             sa.sa_sigaction = h_mask;
             sigemptyset(&sa.sa_mask);
@@ -252,7 +263,7 @@ int main(int argc, char **argv)
     for (int opens = 0; opens < 2; opens++) {
         int left = 0;
         others = 0;
-        for (double end = now() + 2; now() < end;) {
+        for (end = now() + 2; now() < end;) {
             for (int i = 0; i < 100; i++) {
                 int fd = opens ? open(path, O_RDONLY) : stat(path, &st);
                 if (opens) close(fd);

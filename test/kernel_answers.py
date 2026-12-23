@@ -2133,7 +2133,7 @@ SIGHOLD = (
     "siglongjmp out of a stat: 0 descriptors left, 0 wrong answers",
     "lowest descriptor in a handler: 0 of the launcher's, 0 wrong answers",
     "SA_SIGINFO: 0 wrong, 0 wrong answers",
-    "SA_RESETHAND: 2000 of 2000 ran, 0 wrong answers",
+    "SA_RESETHAND: 0 ran beside one a round, 0 wrong answers",
     "real-time signals: 0 out of order, 0 wrong answers",
     "a one-shot handler in a rain, return: 0 wrong masks in it, 0 after",
     "a one-shot handler in a rain, _longjmp: 0 wrong masks in it, 0 after",
