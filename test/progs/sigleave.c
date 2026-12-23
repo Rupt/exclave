@@ -101,8 +101,9 @@ static void leave(const struct kind *kind)
         struct sigaction sa = {.sa_handler = h_jump};
         sigaction(SIGALRM, &sa, NULL); /* a signal without a handler is not one the launcher would block */
         for (int k = 0; k < (int)(sizeof calls / sizeof *calls); k++) {
+            /* the watcher reads nothing until pthread_create, which blocks every signal meanwhile, has returned */
+            if (k == 0) reads = READS, pthread_create(&t, NULL, watch, NULL);
             blocked = 0, reads = 0;
-            if (k == 0) pthread_create(&t, NULL, watch, NULL);
             while (reads < READS) call(k);
             printf("%s, %s watched: blocked in %d reads\n", kind->name, calls[k], blocked);
         }
