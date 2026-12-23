@@ -9,7 +9,7 @@ const char *__ubsan_default_options(void);
 int __lsan_is_turned_off(void);
 int __lsan_is_turned_off(void)
 {
-    FILE *f = fopen("/proc/sys/kernel/yama/ptrace_scope", "r");
+    FILE *f = fopen("/proc/sys/kernel/yama/ptrace_scope", "re");
     int scope = f ? fgetc(f) : '0';
     if (f) fclose(f);
     return scope >= '2' && geteuid() != 0;
