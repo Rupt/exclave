@@ -122,12 +122,14 @@ inputs=$(
         .venv/bin/clang-tidy --version
     } 2>&1 | sha256sum | cut -c1-64
 )
-# recorded FILE CMD...: runs CMD, a check of FILE, unless it passed before on the same inputs, and records a pass
+# recorded FILE CMD...: runs CMD, a check of FILE, unless it passed before on the same inputs, and records a pass. A
+# test that includes the launcher's sources has them all as inputs.
 # shellcheck disable=SC2329  # run through run, by name
 recorded() {
     key=$({
         echo "$inputs $*"
         cat "$1"
+        ! grep -q '^#include "\.\./src/.*\.c"' "$1" || cat src/*.c
     } | sha256sum | cut -c1-64)
     shift
     [ -e "$ROOT/build/check/$key" ] && return 0

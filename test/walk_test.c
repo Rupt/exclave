@@ -144,6 +144,7 @@ static int host_walk(const char *path, int follow, char *name, struct node **np)
         char comp[LEN], cand[LEN];
         cut(comp, r, n);
         r += n;
+        if (!*np) fail("a directory above a node is no node: %s", cur);
         if ((*np)->kind != DIR) return -ENOTDIR;
         if (strcmp(comp, ".") == 0) continue;
         if (strcmp(comp, "..") == 0) {
