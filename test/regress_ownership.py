@@ -14,7 +14,7 @@ import kernel
 import kernel_answers
 import tree
 from harness import expect, read_bytes, read_text, run, skip, test
-from suite import TOOL, VOLATILE, Ctx, copy_exclave, hello_source, inside, wrapper
+from suite import TOOL, VOLATILE, Ctx, copy_exclave, hello_source, inside, no_strace, wrapper
 
 
 @test
@@ -608,8 +608,8 @@ def world_gathered_once(ctx: Ctx) -> str | None:
         rc == 0 and out.split() == own * 2,
         f"paths into 81 new top-level directories, by the tree: rc={rc} {out!r} {err!r}",
     )
-    if shutil.which("strace") is None:
-        return "no strace: what a run reads is unchecked"
+    if (why := no_strace()) is not None:
+        return f"{why}: what a run reads is unchecked"
     tr = os.path.join(ctx.work, f"reach-{os.getpid()}.trace")
     calls = "trace=openat,newfstatat,stat,lstat,read,pread64"
     trace = ["strace", "-f", "-y", "-s", "4096", "-o", tr, "-e", calls]

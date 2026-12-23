@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 lazy import argparse
 lazy import hashlib
 
+import kernel
 import kernel_answers
 import machines
 import tree
@@ -287,6 +288,13 @@ def make_fixture(ctx: Ctx, dst: str, sources: str, skipped: set[str]) -> None:
             shutil.rmtree(os.path.join(os.path.dirname(dst), old), ignore_errors=True)
     n = sum(len(fn) for dp, dn, fn in os.walk(os.path.join(dst, "tree")))
     print(f"fixture: {n} files, kept at {dst}")
+
+
+def no_strace() -> str | None:
+    """Why strace cannot run here, or None."""
+    if shutil.which("strace") is None:
+        return "no strace"
+    return None if kernel.has("tracing") else "this machine refuses ptrace"
 
 
 def exerciser(ctx: Ctx, name: str, args: Sequence[str] | None = None) -> str:

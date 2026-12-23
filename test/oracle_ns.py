@@ -120,7 +120,7 @@ WORKLOADS: list[tuple[str, Callable[[str, str], bool] | None]] = [
         "cd $W && $CC -O0 -c hello.c -o hello.o && wc -c < hello.o",
         lambda out, _root: len(lines(out)) == 1 and number(out),
     ),
-    ("cat /nonexistent; echo $?; cat /usr/lib; echo $?; cd $SHX; echo $?", None),
+    ("cat /exclave-absent; echo $?; cat /usr/lib; echo $?; cd $SHX; echo $?", None),
     (
         (
             f"echo x > /dev/null; echo $?; : > /tmp/oracle-file-{os.getpid()}; echo $?; "

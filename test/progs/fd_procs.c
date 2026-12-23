@@ -395,7 +395,7 @@ static void statuses(const char *hostdir)
     snprintf(path, sizeof path, "%s/noint", hostdir);
     FILE *f = fopen(path, "w");
     if (!f) return;
-    fputs("#!/nonexistent/interp\n", f);
+    fputs("#!/exclave-absent/interp\n", f);
     fclose(f);
     chmod(path, 0755);
     pid_t p = fork();

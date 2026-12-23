@@ -2075,6 +2075,7 @@ FD_PROCS_SINCE: tuple[tuple[str, str], ...] = (
     ("close_range", "close_range"),
     ("close_range cloexec", "close_range cloexec"),
     ("pidfd", "pidfd_getfd"),
+    ("pidfd_getfd", "tracing"),
     ("thread-self", "/proc/thread-self"),
 )
 

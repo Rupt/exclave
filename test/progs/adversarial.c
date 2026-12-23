@@ -352,7 +352,7 @@ int main(int argc, char **argv)
       syscall(SYS_openat2, AT_FDCWD, "/usr/share", (unsigned long long[]){O_RDONLY | O_DIRECTORY, 0, 0}, HI | 24));
 
     /* 2. the launcher's own variables set by a program: never seen by the next program, never obeyed */
-    setenv("EXCLAVE_EXEC", "/nonexistent/evil", 1);
+    setenv("EXCLAVE_EXEC", "/exclave-absent/evil", 1);
     setenv("EXCLAVE_EXECFN", "/evil", 1);
     setenv("EXCLAVE_COMM", "evil", 1);
     snprintf(p, sizeof p, "%s/self", hd);

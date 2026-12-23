@@ -16,7 +16,17 @@ import kernel_answers
 import machines
 import tree
 from harness import expect, read_bytes, read_text, run, skip, test
-from suite import VOLATILE, Ctx, check, copy_exclave, exerciser_wrong, hello_source, inside, wrapper
+from suite import (
+    VOLATILE,
+    Ctx,
+    check,
+    copy_exclave,
+    exerciser_wrong,
+    hello_source,
+    inside,
+    no_strace,
+    wrapper,
+)
 
 PATH_MAX = 4096
 
@@ -30,8 +40,8 @@ def isolation(ctx: Ctx) -> str | None:
     path the program gave is the exclave's own only in the trapped call, which its SIGSYS line
     marks. The handler's re-issue names the tree's real path.
     """
-    if shutil.which("strace") is None:
-        skip("no strace")
+    if (why := no_strace()) is not None:
+        skip(why)
     tr = os.path.join(ctx.work, "trace")
     src = hello_source(ctx)
     rc, _out, err = run(
@@ -175,8 +185,8 @@ def missing_looked_up_once(ctx: Ctx) -> None:
     cat opens the same missing name twice under strace. Both opens are ENOENT, and the kernel is
     asked for the name's real path once, by the walk.
     """
-    if shutil.which("strace") is None:
-        skip("no strace")
+    if (why := no_strace()) is not None:
+        skip(why)
     name = "/usr/share/exclave-test-none"
     trace = os.path.join(ctx.work, f"missing-{os.getpid()}.trace")
     rc, out, err = run(
@@ -258,7 +268,7 @@ def host_walk_one_step(ctx: Ctx) -> None:
     expect(rc != 0 and "No such file" in err, f"a missing directory in the middle: {err!r}")
     # these answers hold with or without the one-step check. Where the launcher would use it, it
     # must have run.
-    if shutil.which("strace") is not None and kernel.has("openat2") and tree.mounted_once(ctx.root):
+    if no_strace() is None and kernel.has("openat2") and tree.mounted_once(ctx.root):
         trace = os.path.join(ctx.work, f"deephost-{os.getpid()}.trace")
         run(
             ["strace", "-f", "-e", "trace=openat2", "-o", trace, cat, os.path.join(deep, "f")],
@@ -320,11 +330,7 @@ def host_name_looked_up_once(ctx: Ctx) -> None:
     """
     bad = exerciser_wrong(ctx, "host_once")
     expect(not bad, "; ".join(bad))
-    if (
-        shutil.which("strace") is None
-        or not kernel.has("openat2")
-        or not tree.mounted_once(ctx.root)
-    ):
+    if no_strace() is not None or not kernel.has("openat2") or not tree.mounted_once(ctx.root):
         return
     base = os.path.join(ctx.work, f"once-{os.getpid()}")
     deep = os.path.join(base, "h1", "h2", "h3", "h4")
@@ -796,7 +802,7 @@ def readlink_bad_buffer(ctx: Ctx) -> None:
     rc, out, err = inside(
         ctx,
         os.path.join(ctx.progs, "readlink_fault"),
-        [lib, "/proc/self/exe", ctx.vbin("sh"), "/nonexistent"],
+        [lib, "/proc/self/exe", ctx.vbin("sh"), "/exclave-absent"],
     )
     expect(rc == 0 and out == "-1 14\n-1 14\n-1 14\n-1 2\n", f"bad buffer: rc={rc} {out!r} {err!r}")
 

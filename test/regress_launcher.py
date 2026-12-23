@@ -14,7 +14,7 @@ lazy import resource
 import kernel
 import tree
 from harness import expect, read_bytes, read_text, run, skip, test
-from suite import VOLATILE, Ctx, copy_exclave, exerciser_wrong, inside, wrapper
+from suite import VOLATILE, Ctx, copy_exclave, exerciser_wrong, inside, no_strace, wrapper
 
 
 @test
@@ -188,8 +188,8 @@ def positional_entry(ctx: Ctx) -> None:
     )
     rc, out, err = run([ctx.launcher], cwd=ctx.work, env=ctx.env)
     expect(rc == 127 and "PROGRAM" in err, f"no program named: rc={rc} {err!r}")
-    rc, out, err = run([ctx.launcher, "/nonexistent/prog"], cwd=ctx.work, env=ctx.env)
-    expect(rc == 127 and "/nonexistent/prog" in err, f"a missing program is named: {err!r}")
+    rc, out, err = run([ctx.launcher, "/exclave-absent/prog"], cwd=ctx.work, env=ctx.env)
+    expect(rc == 127 and "/exclave-absent/prog" in err, f"a missing program is named: {err!r}")
     rc, out, err = run([ctx.launcher, "progs/../progs/exec", "self"], cwd=ctx.work, env=ctx.env)
     expect(
         rc == 0 and out == "child ok argv0=progs/../progs/exec\n",
@@ -868,8 +868,8 @@ def start_reads_once(ctx: Ctx) -> str | None:
     - no real path is lstat'ed twice, since a classification makes its wrapper check from its own
       lstat.
     """
-    if shutil.which("strace") is None:
-        skip("no strace")
+    if (why := no_strace()) is not None:
+        skip(why)
     tr = os.path.join(ctx.work, f"start-{os.getpid()}.trace")
     rc, _out, err = run(
         [
@@ -929,8 +929,8 @@ def start_maps_once(ctx: Ctx) -> str | None:
 
     Each of the three had a mapping of its own, and the strings an opening.
     """
-    if shutil.which("strace") is None:
-        skip("no strace")
+    if (why := no_strace()) is not None:
+        skip(why)
     tr = os.path.join(ctx.work, f"maps-{os.getpid()}.trace")
     rc, _out, err = run(
         ["strace", "-f", "-o", tr, "-e", "trace=mmap,mprotect,madvise", wrapper(ctx, "true")],
@@ -972,6 +972,8 @@ def traceme_exec(ctx: Ctx) -> str | None:
     follows the exec (13 item 54). Last, where the tree has a gdb, gdb runs a program to its end
     inside, its SIGSYS stops passed (13 item 1).
     """
+    if not kernel.has("tracing"):
+        skip("this machine refuses ptrace")
     true = ctx.vbin("true")
     rc, out, _err = inside(ctx, os.path.join(ctx.progs, "traceme"), [true], timeout=120)
     # the kernel's answers but for the exec stops. The launcher's second exec (7.6, 13 item 54)
@@ -1042,6 +1044,8 @@ def tracer_reads_exe(ctx: Ctx) -> str | None:
     built inside and a wrapped one. It stops at main in the first and in the exclave's libc in the
     second, the script loaded (13 item 1).
     """
+    if not kernel.has("tracing"):
+        skip("this machine refuses ptrace")
     launcher = os.path.realpath(ctx.launcher)
     prog = os.path.join(ctx.progs, "tracer_exe")
     true = ctx.vbin("true")
@@ -1128,6 +1132,8 @@ def gdb_given_program(ctx: Ctx) -> str | None:
     """
     if not os.path.exists(os.path.join(ctx.tree, "usr", "bin", "gdb")):
         return "the tree has no gdb: its breakpoints inside not checked"
+    if not kernel.has("tracing"):
+        skip("this machine refuses ptrace")
     hello = gdb_hello(ctx)
     alias = os.path.join(ctx.work, f"gdb_alias_{os.getpid()}")
     os.symlink(hello, alias)

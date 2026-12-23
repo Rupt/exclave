@@ -146,7 +146,7 @@ def gen_paths(
             elif r < 0.6:
                 parts.append(rng.choice(names).split("/")[-1])
             elif r < 0.7:
-                parts.append("nonexistent")
+                parts.append("exclave-absent")  # some hosts have a /nonexistent
             else:
                 parts.insert(rng.randint(0, len(parts)), rng.choice(names).split("/")[-1])
         p = "/" + "/".join(parts)

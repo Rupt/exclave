@@ -63,7 +63,7 @@ static void child(int how)
         r2 = ptrace(PTRACE_TRACEME, 0, 0, 0);
         e2 = errno;
     }
-    if (how == 2) execv("/nonexistent/traceme", av);
+    if (how == 2) execv("/exclave-absent/traceme", av);
     if (how == 3) _exit(7);
     /* kill rather than raise. musl's raise blocks signals around its tkill, by a trapped rt_sigprocmask whose SIGSYS
      * would stop a traced child before its SIGSTOP. */

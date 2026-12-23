@@ -64,10 +64,19 @@ def _mdwe() -> bool:
     return int(libc.prctl(PR_GET_MDWE, 0, 0, 0, 0)) >= 0
 
 
+def _tracing() -> bool:
+    """Whether a process here may be traced: Yama's ptrace_scope 2 and 3 refuse every request."""
+    pid = os.fork()
+    if pid == 0:
+        os._exit(ctypes.CDLL(None).ptrace(0, 0, 0, 0) != 0)  # PTRACE_TRACEME
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 0
+
+
 # What a syscall's presence alone does not show. close_range's probe covers one descriptor that no
 # table holds, so nothing closes and nothing is marked.
 FEATURES: dict[str, Callable[[], bool]] = {
     "openat2": _openat2,
+    "tracing": _tracing,
     "close_range cloexec": lambda: (
         call(machines.UNIFIED["close_range"], 0x7FFFFFFF, 0x7FFFFFFF, CLOSE_RANGE_CLOEXEC) == 0
     ),

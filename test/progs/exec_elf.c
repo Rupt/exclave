@@ -336,7 +336,7 @@ int main(int argc, char **argv)
     snprintf(p, sizeof p, "%s/base", hd);
     base(&m);
     eh(&m)->e_phnum = 4;
-    interp(&m, 2, "/nonexistent/ld.so", 1);
+    interp(&m, 2, "/exclave-absent/ld.so", 1);
     *ph(&m, 3) = *ph(&m, 2);
     ph(&m, 3)->p_offset = INTERP_OFF + 32;
     ph(&m, 3)->p_vaddr = BASE + INTERP_OFF + 32;

@@ -340,7 +340,7 @@ int main(int argc, char **argv)
         close(sk);
     }
     ex("/dev/null", AT_FDCWD, "/dev/null", av, 0);
-    ex("absent", AT_FDCWD, "/nonexistent/prog", av, 0);
+    ex("absent", AT_FDCWD, "/exclave-absent/prog", av, 0);
     snprintf(p, sizeof p, "%s/text/x", hd);
     ex("under a file", AT_FDCWD, p, av, 0);
     return 0;

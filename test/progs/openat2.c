@@ -209,10 +209,10 @@ int main(int argc, char **argv)
     unlink(hnew);
     CHECK(o2(AT_FDCWD, truep, O_WRONLY, 0, 0), EROFS);
     /* the struct's rules, checked before any lookup */
-    CHECK(o2(AT_FDCWD, "/nonexistent", O_RDONLY, 0, 0x100), EINVAL);
-    CHECK(o2(AT_FDCWD, "/nonexistent", O_RDONLY, 0, RESOLVE_BENEATH | RESOLVE_IN_ROOT), EINVAL);
-    CHECK(o2(AT_FDCWD, "/nonexistent", O_RDONLY, 0644, 0), EINVAL);
-    CHECK(o2(AT_FDCWD, "/nonexistent", O_PATH | O_RDWR, 0, 0), EINVAL);
+    CHECK(o2(AT_FDCWD, "/exclave-absent", O_RDONLY, 0, 0x100), EINVAL);
+    CHECK(o2(AT_FDCWD, "/exclave-absent", O_RDONLY, 0, RESOLVE_BENEATH | RESOLVE_IN_ROOT), EINVAL);
+    CHECK(o2(AT_FDCWD, "/exclave-absent", O_RDONLY, 0644, 0), EINVAL);
+    CHECK(o2(AT_FDCWD, "/exclave-absent", O_PATH | O_RDWR, 0, 0), EINVAL);
     {
         struct how h = {O_RDONLY, 0, 0};
         CHECK(syscall(SYS_openat2, AT_FDCWD, "/", &h, 16), EINVAL);
