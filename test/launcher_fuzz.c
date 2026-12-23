@@ -67,7 +67,8 @@ void fuzz_one(const unsigned char *data, size_t n)
     status_tracer((const char *)data, (long)n);
     /* the world of a run, as its variable tells it: this exclave's mark, then the input (world.c) */
     char told[WORLD_MAX];
-    int m = snprintf(told, sizeof told, "%lu.%lu.%lu.%lu", C.root_dev, C.root_ino, C.launcher_dev, C.launcher_ino);
+    int m = snprintf(told, sizeof told, "%lu.%lu.%lu.%lu.%lu.%lu", C.root_dev, C.root_ino, C.launcher_dev,
+                     C.launcher_ino, C.launcher_changed[0], C.launcher_changed[1]);
     size_t most = sizeof told - (size_t)m;
     memcpy(told + m, data, n < most ? n : most);
     memset(&c, 0, sizeof c);

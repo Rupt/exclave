@@ -336,8 +336,10 @@ void world_gather(struct scratch *S)
 /* ---------- telling ----------
  * EXCLAVE_WORLD's value, as a launcher of this exclave tells the ones it execs (7.4.5): the exclave's mark, then
  * records.
- * - The mark is the device and the inode of the tree's root, then of the launcher's file, in decimal with dots between
- *   them. The root alone would be shared by two exclaves whose tree/ is one directory, mounted in both.
+ * - The mark is the device and the inode of the tree's root, then of the launcher's file, then that file's change time,
+ *   in decimal with dots between them. The root alone would be shared by two exclaves whose tree/ is one directory,
+ *   mounted in both. The numbers alone would be shared by an exclave and one unpacked where it was, since a filesystem
+ *   gives a removed file's inode again. No copy or unpacking sets a change time.
  * - A record is a letter, the length of a path in decimal, a colon and the path. The working directory given to the
  *   host comes first, where there is one, and W_END, alone, comes last.
  * - A world past WORLD_MAX is told as its working directory alone, without W_END, and each launcher gathers the rest.
@@ -355,7 +357,7 @@ enum {
     W_PLACE = 'p', /* then its place below the tree's root. One without has no place (tree_real_of). */
     W_END = '.'
 };
-#define MARK {C.root_dev, C.root_ino, C.launcher_dev, C.launcher_ino}
+#define MARK {C.root_dev, C.root_ino, C.launcher_dev, C.launcher_ino, C.launcher_changed[0], C.launcher_changed[1]}
 /* appends a record to out, whose first *at bytes are used. Where it would not fit in WORLD_MAX, *at is that. */
 static void tell(char *out, size_t *at, int kind, const char *path)
 {

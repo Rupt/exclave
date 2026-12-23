@@ -2100,10 +2100,12 @@ inherited, so that from the host they are as inert as `EXCLAVE_EXEC`.
 
 `EXCLAVE_WORLD` tells the world of a run (8.1 rule 7). It begins with
 the exclave's mark: the device and the inode of its tree's root, then
-of its launcher's file, in decimal with dots between them. Two exclaves
-whose `tree/` is one directory, mounted in both, have different marks,
-and so has an exclave relinked since the run began. Records follow,
-each a letter, the length of a path in decimal, a colon and the path.
+of its launcher's file, then that file's change time, in decimal with
+dots between them. Two exclaves whose `tree/` is one directory, mounted
+in both, have different marks, and so has an exclave relinked since the
+run began. So has one unpacked where another was removed, whose files
+may have the inodes of the other's, since no program sets a change time.
+Records follow, each a letter, the length of a path in decimal, a colon and the path.
 The working directory given to the host comes first, where there is
 one. Then come the owned paths, the `data` records, the host paths, the
 identity files the host lacks, and the place in the tree of each name
@@ -6237,8 +6239,23 @@ found. By what they concern:
     read again by each program the run starts (7.4.5), so an edit of
     that one, or of its tree's top level, does reach the run. `exclave
     relink` during a run starts a new one in each program started
-    after it.
-    Check: `run_keeps_its_world`.
+    after it. So does a `chmod` of the launcher's file or a hard link
+    made to it, which move its change time (7.4.5). A program that
+    starts a new run is given the directory it starts in (item 63).
+
+    An exclave moved aside for another in its place, or removed and
+    unpacked again, is such a change. A program started after it is of
+    the new exclave, and starts a run of that one. The shell that
+    started it is still of the old run, by the old rule, and reads the
+    new exclave's files at the paths it has not remembered. An exclave
+    moved away with none in its place has no files for it, `ENOENT`.
+
+    A working directory or a descriptor in the tree that was moved
+    aside is then in a host directory like any other. Relative names
+    there are the host's, and a write goes where the caller's
+    permission lets it. Shells inside an exclave are best closed before
+    it is replaced.
+    Check: `run_keeps_its_world`, `replaced_exclave_starts_a_run`.
 
 65. **The home directory and the environment are the user's.** A
     program in an exclave reads the host's home directory, a host path
@@ -7642,7 +7659,8 @@ each opening with its name in bold:
      - a run's world gathered by its first launcher alone, kept while
        the host and the exclave change, and gathered by each launcher
        where it is too long to tell (`world_gathered_once`,
-       `run_keeps_its_world`, `world_is_one_exclaves`,
+       `run_keeps_its_world`, `replaced_exclave_starts_a_run`,
+       `world_is_one_exclaves`,
        `world_too_long_to_tell`);
      - a path into a top-level directory with no descriptor to be had
        (`top_level_known_without_descriptor`);

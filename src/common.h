@@ -76,6 +76,7 @@ struct exclave {
     long rootlen;
     const char *launcher; /* dir/.exclave/launcher */
     unsigned long launcher_dev, launcher_ino;
+    unsigned long launcher_changed[2]; /* its change time, seconds and nanoseconds (world.c) */
     long launcher_size;
     const char *program; /* virtual path of the program this process runs */
     const char *exe; /* what /proc/self/exe answers: the program, or a wrapped script's interpreter */

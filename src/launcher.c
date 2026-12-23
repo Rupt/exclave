@@ -356,6 +356,8 @@ static long find_exclave(struct scratch *S, const char *exe)
     if (sys_stat(C.launcher, &st) < 0) die("exclave has no launcher", C.launcher, 0);
     C.launcher_dev = st.st_dev;
     C.launcher_ino = st.st_ino;
+    C.launcher_changed[0] = (unsigned long)st.st_ctime;
+    C.launcher_changed[1] = st.st_ctime_nsec;
     C.launcher_size = st.st_size;
     if (sys_stat(C.root, &st) < 0 || (st.st_mode & S_IFMT) != S_IFDIR) die("exclave has no tree/", C.root, 0);
     C.root_dev = st.st_dev;

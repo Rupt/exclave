@@ -735,6 +735,69 @@ def run_keeps_its_world(ctx: Ctx) -> str | None:
 
 
 @test
+def replaced_exclave_starts_a_run(ctx: Ctx) -> None:
+    """8.1.7, 13 item 64: an exclave put in another's place is not taken for it.
+
+    A shell waits while its exclave changes under it, and starts a program after each change. The
+    program is of the exclave that is there, and starts a run of it, with the top-level directory
+    that one adds. The shell keeps its own view.
+
+    - The first change is what a filesystem that gives inodes again leaves: the tree's root and the
+      launcher have the numbers they had, and the launcher's change time is another. The program
+      once took the shell's world for its own.
+    - The second moves the exclave aside and another into its place.
+    """
+    ex2, _own, _empty = reach_exclave(ctx, "replace.exclave", 0, 0)
+    other, _own, _empty = reach_exclave(ctx, "replace-other.exclave", 0, 0)
+    launcher = os.path.join(ex2, ".exclave", "launcher")
+    names = ["/reach-again/marker", "/reach-other/marker"]
+    sh = ctx.vbin("sh")
+    test = f"for p in {' '.join(names)}; do [ -e $p ] && echo $p; done; echo asked"
+    ask = f"{test}; {sh} -c {shlex.quote(test)}"
+
+    def add(ex: str, name: str) -> None:
+        p = os.path.join(ex, "tree", name[1:])
+        os.makedirs(os.path.dirname(p))
+        with open(p, "w", encoding="utf-8"):
+            pass
+
+    add(other, names[1])
+    with subprocess.Popen(
+        [launcher, sh, "-c", f"{ask}; read line; {ask}; read line; {ask}"],
+        cwd="/",
+        env=ctx.env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as p:
+        assert p.stdin is not None
+        assert p.stdout is not None
+        stdout = p.stdout
+
+        def answers() -> list[str]:
+            """What the shell and then its program said, each up to its last word."""
+            said: list[str] = []
+            while said.count("asked") < 2 and (line := stdout.readline()):
+                said.append(line.strip())
+            return said
+
+        got = answers()
+        add(ex2, names[0])
+        was = os.stat(launcher)
+        while os.stat(launcher).st_ctime_ns == was.st_ctime_ns:  # by the kernel's coarse clock
+            os.chmod(launcher, was.st_mode)
+        p.stdin.write("go\n")
+        p.stdin.flush()
+        got += answers()
+        os.rename(ex2, ex2 + ".old")
+        os.rename(other, ex2)
+        out, _ = p.communicate("go\n", timeout=20)
+    got += out.split()
+    want = ["asked"] * 2 + ["asked", names[0], "asked"] + ["asked", names[1], "asked"]
+    expect(got == want, f"the shell, then its program, as the exclave changes: {got!r}")
+
+
+@test
 def world_is_one_exclaves(ctx: Ctx) -> None:
     """7.4.5: an exclave started inside another that shares its tree/ starts a run of its own.
 
