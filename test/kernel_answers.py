@@ -2378,6 +2378,7 @@ CLIMB_SHUT = (
     *(f"openat2 {how}: EACCES" for how in ("by descriptor", "from cwd", "by link", "in root")),
     "utimes of tree/: EACCES",
     "a host name: ok",
+    "a host name from a deleted cwd: EACCES",
 )
 
 

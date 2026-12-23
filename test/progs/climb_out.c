@@ -125,6 +125,10 @@ static void shut(const char *tree)
     *strstr(p, "/usr") = 0;
     printf("utimes of tree/: %s\n", name(utimensat(live, p, 0, AT_SYMLINK_NOFOLLOW)));
     printf("a host name: %s\n", opened(openat(live, "../live/new", O_WRONLY | O_CREAT, 0644)));
+    if (mkdirat(live, "gone", 0755) == 0 && fchdir(openat(live, "gone", O_RDONLY | O_DIRECTORY)) == 0) {
+        unlinkat(live, "gone", AT_REMOVEDIR);
+        printf("a host name from a deleted cwd: %s\n", opened(open("../new", O_RDONLY)));
+    }
     fchmod(above, 0755);
 }
 

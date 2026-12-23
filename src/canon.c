@@ -491,7 +491,8 @@ static int dots_led(struct scratch *S, struct walk *w, const char *path, int dfd
  * - 1 with that name in S->rest and *path what follows the dots;
  * - 0 for dots alone that reach a directory without a name, the deleted one or one above it deleted too. The kernel
  *   answers for it, through the magic link;
- * - -errno: the kernel's own at the dots, or ENOENT for a name in such a directory. */
+ * - -errno: the kernel's own at the dots, EACCES where the caller may not search the way to the name (13 item 14), or
+ *   ENOENT for a name in a directory without one. */
 __attribute__((noinline)) static int climb_deleted(struct scratch *S, const char **path, int dfd)
 {
     int ups, more;
@@ -500,7 +501,7 @@ __attribute__((noinline)) static int climb_deleted(struct scratch *S, const char
     const char *after = *path + n;
     while (*after == '/') after++;
     if (ups) {
-        struct kstat st;
+        struct kstat st, named;
         xmemcpy(S->tmp, *path, n);
         S->tmp[n] = 0;
         long r = through_magic(S, S->tmp, dfd, S->cur);
@@ -513,7 +514,9 @@ __attribute__((noinline)) static int climb_deleted(struct scratch *S, const char
             if (s) *s = 0;
         }
         if (!name[0]) scpy(name, "/", PATH_MAX);
-        if (name[0] == '/' && names_object(name, &st)) {
+        r = name[0] == '/' ? sys_lstat(name, &named) : -ENOENT;
+        if (r == -EACCES) return -EACCES;
+        if (r == 0 && named.st_dev == st.st_dev && named.st_ino == st.st_ino) {
             *path = after;
             return 1;
         }
@@ -605,7 +608,7 @@ static long name_reached(int dfd, const char *path, int flags, unsigned resolve,
  * asked for its own names (7.4.3). follow is canon's rule for the last component. Answers 1:
  * - where what the path leads to, or the path's directory, lies in the tree;
  * - where the call follows the last name, a link that leads nowhere, since a create makes a file there;
- * - where the kernel cannot say, for want of a descriptor.
+ * - where the kernel does not say, for want of a descriptor or for a rename that raced it.
  * Otherwise 0. A lookup's own error is then the call's too. */
 int kernel_enters_tree(struct scratch *S, const char *path, int dfd, int follow)
 {
@@ -620,8 +623,8 @@ int kernel_enters_tree(struct scratch *S, const char *path, int dfd, int follow)
     scpy(dir, l ? path : ".", PATH_MAX);
     if (l) dir[l] = 0;
     fd = name_reached(dfd, dir, O_DIRECTORY, S->resolve, name, &n);
-    if (fd == -EMFILE || fd == -ENFILE || fd == -ENOMEM) return 1;
-    return fd >= 0 && (n < 0 || in_tree(name));
+    if (fd == -ENOENT || fd == -ENOTDIR || fd == -EACCES || fd == -ELOOP || fd == -EXDEV) return 0;
+    return fd < 0 || n < 0 || in_tree(name);
 }
 
 /* The search permission on the directory S->cur, which the kernel wants before a . or a .. there as before any name

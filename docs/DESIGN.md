@@ -1767,12 +1767,12 @@ process of several threads is the exception. It makes the name, and
 another thread could move the working directory into the tree before the
 kernel looks (13 item 14).
 
-That one, and any other host path, reached through an exclave symlink
-or a magic link, is re-issued as its real path in a rebuilt structure. A real
-path past `sun_path`'s 107 bytes goes as `/proc/self/fd/N/NAME`,
-through an `O_PATH` descriptor of its directory, which the kernel walks
-as it walks the path. A datagram destination in `sendto` or `sendmsg`
-is not read (13 item 31).
+That one is re-issued as its real path in a rebuilt structure, and so
+is any other host path, reached through an exclave symlink or a magic
+link. A real path past `sun_path`'s 107 bytes goes as
+`/proc/self/fd/N/NAME`, through an `O_PATH` descriptor of its
+directory, which the kernel walks as it walks the path. A datagram
+destination in `sendto` or `sendmsg` is not read (13 item 31).
 
 Every other path syscall follows the same rule for a path relative to
 a descriptor. If the path's walk never touched the exclave, it is
@@ -2104,13 +2104,13 @@ of its launcher's file, then that file's change time, in decimal with
 dots between them. Two exclaves whose `tree/` is one directory, mounted
 in both, have different marks, and so has an exclave relinked since the
 run began. So has one unpacked where another was removed, whose files
-may have the inodes of the other's, since no program sets a change time.
-Records follow, each a letter, the length of a path in decimal, a colon and the path.
-The working directory given to the host comes first, where there is
-one. Then come the owned paths, the `data` records, the host paths, the
-identity files the host lacks, and the place in the tree of each name
-of the exclave's inside an identity directory (8.4). A full stop ends a
-whole world.
+may have the inodes of the other's, since no program sets a change
+time. Records follow, each a letter, the length of a path in decimal, a
+colon and the path. The working directory given to the host comes
+first, where there is one. Then come the owned paths, the `data`
+records, the host paths, the identity files the host lacks, and the
+place in the tree of each name of the exclave's inside an identity
+directory (8.4). A full stop ends a whole world.
 
 The handler adds the variable to every exec it makes. The positional
 entry passes it on inside, to the launcher it re-execs and to a wrapper
@@ -5285,8 +5285,10 @@ found. By what they concern:
     (7.4.3), as it does on btrfs. That one is `EACCES` too
     (`test/progs/dots_search.c`).
 
-    A path relative to a descriptor has none of these problems: one whose walk
-    never touched the exclave is re-issued as given (7.4.3). `..` above
+    A path relative to a descriptor has none of these problems where it
+    stays the host's: one whose walk never touched the exclave is
+    re-issued as given (7.4.3). One that leads into the exclave's `tree/`
+    from below such a directory is `EACCES`. `..` above
     a working directory that was handed to the host stays in the
     exclave.
 
