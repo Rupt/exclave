@@ -7,7 +7,12 @@
  * since the kernel resolves it against whichever directory is current by then.
  *
  * The creates stop once both answers have been seen COUNT times, or after SECONDS, so that an emulated machine
- * finishes in time. usage: cwd_race HOSTDIR. Prints FAIL lines and then `C created, R refused, O other`; exit 1 on any
+ * finishes in time.
+ *
+ * With the word bind, each create is a bind of a socket to a name of its own, "cwdrace-N". The name is then removed
+ * from HOSTDIR, where it must be. A bind given to the kernel as the program gave it puts sockets in the tree.
+ *
+ * usage: cwd_race HOSTDIR [bind]. Prints FAIL lines and then `C created, R refused, O other`; exit 1 on any
  * FAIL. */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -16,7 +21,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -25,6 +32,8 @@
 #define SECONDS 10
 
 static const char *host;
+static int binds; /* sockets are bound, rather than files opened */
+static long names, astray; /* the names bound so far, and those that were not in HOSTDIR */
 static int stop, started; /* the compiler's atomic builtins: no header, which a pruned fixture may lack */
 static long created, refused, other, first_errno;
 static double end;
@@ -49,12 +58,30 @@ static void *changer(void *arg)
     return 0;
 }
 
+static int create(void)
+{
+    if (!binds) return open("cwdrace-x", O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+    struct sockaddr_un a = {.sun_family = AF_UNIX};
+    snprintf(a.sun_path, sizeof a.sun_path, "cwdrace-%ld", __atomic_fetch_add(&names, 1, __ATOMIC_SEQ_CST));
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0) {
+        int e = errno;
+        close(fd);
+        errno = e;
+        return -1;
+    }
+    char made[4096 + sizeof a.sun_path];
+    snprintf(made, sizeof made, "%s/%s", host, a.sun_path);
+    if (unlink(made)) __atomic_fetch_add(&astray, 1, __ATOMIC_SEQ_CST);
+    return fd;
+}
+
 static void *worker(void *arg)
 {
     (void)arg;
     while (!__atomic_load_n(&started, __ATOMIC_SEQ_CST)) {}
     for (long i = 0; !__atomic_load_n(&stop, __ATOMIC_SEQ_CST); i++) {
-        int fd = open("cwdrace-x", O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+        int fd = create();
         if (fd >= 0) {
             close(fd);
             __atomic_fetch_add(&created, 1, __ATOMIC_SEQ_CST);
@@ -73,8 +100,9 @@ static void *worker(void *arg)
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) {
-        printf("FAIL usage: cwd_race HOSTDIR\n");
+    binds = argc == 3 && strcmp(argv[2], "bind") == 0;
+    if (argc != 2 + binds) {
+        printf("FAIL usage: cwd_race HOSTDIR [bind]\n");
         return 1;
     }
     host = argv[1];
@@ -91,6 +119,7 @@ int main(int argc, char **argv)
                         strerror((int)first_errno));
     if (created < COUNT || refused < COUNT)
         fails++, printf("FAIL in %d s, fewer than %d of each answer: the race was not run\n", SECONDS, COUNT);
+    if (astray) fails++, printf("FAIL %ld sockets were bound outside HOSTDIR\n", astray);
     struct stat st;
     int r = stat("/usr/share/cwdrace-x", &st), e = errno;
     if (r == 0) fails++, printf("FAIL /usr/share/cwdrace-x was created in the tree\n");

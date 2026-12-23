@@ -1279,9 +1279,10 @@ static long do_sockaddr(struct scratch *S, int nr, long *a)
     if ((r = resolve_given(S, AT_FDCWD, nr == NR_connect ? WALK_FOLLOW : WALK_PARENT)) < 0) return r;
     if (!S->t.ours) {
         if (nr == NR_bind) hosts_alone(&S->t, nr);
-        /* a relative walk that stayed in the host's domain is the kernel's own, as given. It then works from a working
-         * directory of any depth, and getsockname answers the program's own name. */
-        if (!S->touched_exclave) return RE5(nr, a[0], S->extra, len, 0, 0);
+        /* A relative walk that stayed in the host's domain is the kernel's own, as given. It then works from a working
+         * directory of any depth, and getsockname answers the program's own name. A bind makes the name, so it is
+         * given so only where no other thread can move the working directory into the tree meanwhile (13 item 14). */
+        if (!S->touched_exclave && (nr == NR_connect || one_thread())) return RE5(nr, a[0], S->extra, len, 0, 0);
         /* otherwise the kernel gets the resolved real path, as for every other syscall. An exclave symlink or a
          * rewritten magic link may have led here (oracle 17 item 7). */
         size_t rl = xstrlen(S->real), gl = xstrlen(S->given);

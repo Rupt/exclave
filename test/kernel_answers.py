@@ -2329,7 +2329,7 @@ CLIMB_OUT_CALLS = ("stat", "open", "creat", "mkdir")
 _DIRECTORY = ("directory", "ok", "EISDIR", "EEXIST")
 _FILE = ("file", "ok", "ok", "EEXIST")
 _FREE = ("ENOENT", "ENOENT", "ok", "ok")
-CLIMB_OUT: dict[str, tuple[str, str, str, str]] = {
+CLIMB_OUT: dict[str, tuple[str, ...]] = {
     **dict.fromkeys((".", "./", "..", "../", "../..", "../../"), _DIRECTORY),
     **dict.fromkeys(("../../live", "../../live/", "../../link", "..//..//live/"), _DIRECTORY),
     **dict.fromkeys(("x", "x/y", "../x", "./../x/.."), ("ENOENT",) * 4),

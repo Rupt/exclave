@@ -495,6 +495,7 @@ long tramp_slot_of(unsigned long h);
  * signals_on (7.5.7). A signal that has none now stays open: a Ctrl-C ends a program stuck on a dead mount. */
 extern unsigned long exclave_handled;
 unsigned long signals_off(void);
+int one_thread(void); /* 1 where the caller is its process's only thread */
 void signals_on(unsigned long was);
 
 /* ---------- the unit tests' hooks (-DHOST_TEST): what a source adds for test/ and the fuzz target ---------- */

@@ -1385,12 +1385,12 @@ def climbs_below_a_shut_directory(ctx: Ctx) -> None:
 def climb_in(ctx: Ctx, d: str, share: str, args: list[str]) -> tuple[int, str, str, str]:
     """Run climb_out with args in an exclave it is to reach by .., in a fresh directory d.
 
-    The exclave's directory share, relative to d, holds a file victim. Returns the status, the output, and what the run
-    changed there, or nothing.
+    The exclave's directory share, relative to d, holds a file victim. Returns the status, the
+    output, the errors, and what the run changed there, or nothing.
     """
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d)
-    ex2 = os.path.join(d, share.split("/tree/")[0])
+    ex2 = os.path.join(d, share.partition("/tree/")[0])
     os.makedirs(os.path.dirname(ex2), exist_ok=True)
     copy_exclave(ctx.exclave, ex2)
     victim = os.path.join(d, share, "victim")

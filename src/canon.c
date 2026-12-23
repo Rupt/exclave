@@ -82,16 +82,22 @@ static long exe_link_pid(const char *p, pid_t mypid)
 }
 int is_self_exe(const char *p, pid_t mypid) { return exe_link_pid(p, mypid) == mypid; }
 
+/* Whether the caller is its process's only thread. The link count of /proc/self/task is two more than the threads, and
+ * stays so while the only one is here. */
+int one_thread(void)
+{
+    struct kstat st;
+    return sys_lstat("/proc/self/task", &st) == 0 && st.st_nlink == 3;
+}
+
 unsigned long exclave_handled;
 /* Only a process of one thread blocks them. With another, the kernel would hand that one a signal sent to the process,
- * and a handler that jumps would land on a stack not its own. The link count of /proc/self/task is two more than the
- * threads, and stays so while the only one is here. SIGKILL is in no mask, so its bit in the answer says that there is
- * a mask to set again. */
+ * and a handler that jumps would land on a stack not its own. SIGKILL is in no mask, so its bit in the answer says that
+ * there is a mask to set again. */
 unsigned long signals_off(void)
 {
     unsigned long set = __atomic_load_n(&exclave_handled, __ATOMIC_SEQ_CST), was = 0;
-    struct kstat st;
-    if (!set || sys_lstat("/proc/self/task", &st) < 0 || st.st_nlink != 3) return 0;
+    if (!set || !one_thread()) return 0;
     sys_rt_sigprocmask(SIG_BLOCK, &set, &was, KSIGSET_SIZE);
     /* One that has none now is let in again. A vfork child shares the word with its parent, so it is never cleared.
      * They are asked once all are blocked, so that no handler installs another meanwhile. */
@@ -581,8 +587,8 @@ static int scoped_walk(const struct walk *w)
            ((w->rf & RESOLVE_IN_ROOT) && w->base[0]);
 }
 
-/* The kernel's name for what path, relative to dfd, reaches by an open with flags and openat2's resolve flags, into out,
- * with fd_real_path's answer in *n, or -1. Answers what the open answered. Its descriptor is closed. */
+/* The kernel's name for what path, relative to dfd, reaches by an open with flags and openat2's resolve flags. It goes
+ * into out, with fd_real_path's answer in *n, or -1. Answers what the open answered. Its descriptor is closed. */
 static long name_reached(int dfd, const char *path, int flags, unsigned resolve, char *out, long *n)
 {
     unsigned long how[3] = {(unsigned long)(O_PATH | O_CLOEXEC | flags), 0, resolve & ~(unsigned)RESOLVE_CACHED};
@@ -595,11 +601,12 @@ static long name_reached(int dfd, const char *path, int flags, unsigned resolve,
 }
 
 /* Whether the kernel may end in the tree on path relative to dfd, a path the walk could not follow, with openat2's
- * resolve flags where there are any. The handler could not name a directory on the way and the kernel need not, so it is
+ * resolve flags where there are any. The handler could not name a directory on the way. The kernel need not, so it is
  * asked for its own names (7.4.3). follow is canon's rule for the last component. Answers 1:
  * - where what the path leads to, or the path's directory, lies in the tree;
  * - where the call follows the last name, a link that leads nowhere, since a create makes a file there;
- * - where the kernel cannot say, for want of a descriptor. A lookup's own error is the call's too, and answers 0. */
+ * - where the kernel cannot say, for want of a descriptor.
+ * Otherwise 0. A lookup's own error is then the call's too. */
 int kernel_enters_tree(struct scratch *S, const char *path, int dfd, int follow)
 {
     char *dir = S->cur, *name = S->tmp;

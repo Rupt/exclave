@@ -407,14 +407,21 @@ def working_directory_races(ctx: Ctx) -> str:
     against one or the other. The tree is never written. It would be if a relative path were
     re-issued as given and resolved against the directory current by then. The program stops once
     it has seen each answer a thousand times.
+
+    The creates are opens, and then binds of sockets, whose relative names the kernel is given as
+    the program gave them where it has one thread (13 item 31).
     """
     d = os.path.join(ctx.work, f"hostdir-cwd-race-{os.getpid()}")
     os.makedirs(d, exist_ok=True)
-    written = os.path.join(ctx.root, "usr", "share", "cwdrace-x")
-    rc, out, err = inside(ctx, os.path.join(ctx.progs, "cwd_race"), [d], timeout=60)
-    in_tree = os.path.lexists(written)
-    if in_tree:
-        os.remove(written)
-    expect(not in_tree, f"a relative create wrote {written}: {out}{err}")
-    expect(rc == 0 and "FAIL" not in out and out.endswith(" 0 other\n"), out + err)
-    return out.strip().splitlines()[-1]
+    share = os.path.join(ctx.root, "usr", "share")
+    said = []
+    for how in ("open", "bind"):
+        args = [d] if how == "open" else [d, how]
+        rc, out, err = inside(ctx, os.path.join(ctx.progs, "cwd_race"), args, timeout=60)
+        in_tree = [n for n in os.listdir(share) if n.startswith("cwdrace-")]
+        for n in in_tree:
+            os.remove(os.path.join(share, n))
+        expect(not in_tree, f"relative {how}s wrote {len(in_tree)} names in {share}: {out}{err}")
+        expect(rc == 0 and "FAIL" not in out and out.endswith(" 0 other\n"), f"{how}: {out}{err}")
+        said.append(f"{how}: {out.strip().splitlines()[-1]}")
+    return "; ".join(said)

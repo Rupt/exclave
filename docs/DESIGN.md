@@ -1762,10 +1762,13 @@ nothing can bind there.
 
 A host path whose walk never touched the exclave is re-issued as
 given, including a path relative to a host working directory of any
-depth, so `getsockname` answers the program's own name.
+depth, so `getsockname` answers the program's own name. A `bind` in a
+process of several threads is the exception. It makes the name, and
+another thread could move the working directory into the tree before the
+kernel looks (13 item 14).
 
-Any other host path, reached through an exclave symlink or a magic
-link, is re-issued as its real path in a rebuilt structure. A real
+That one, and any other host path, reached through an exclave symlink
+or a magic link, is re-issued as its real path in a rebuilt structure. A real
 path past `sun_path`'s 107 bytes goes as `/proc/self/fd/N/NAME`,
 through an `O_PATH` descriptor of its directory, which the kernel walks
 as it walks the path. A datagram destination in `sendto` or `sendmsg`
@@ -5263,7 +5266,8 @@ found. By what they concern:
     Another thread may switch the working directory back and forth
     between a host directory and an exclave one. A create relative to
     it then answers as one or the other, success or `EROFS`, and never
-    writes the tree (`test/progs/cwd_race.c`).
+    writes the tree, a `bind` of a socket included
+    (`test/progs/cwd_race.c`).
 
     Suppose a thread renames the working directory's parent back and
     forth without pause. Under the launcher, a share of four threads'
@@ -5528,7 +5532,7 @@ found. By what they concern:
     with the rest of the mount API.
 
     `bind` and `connect` translate their `sockaddr_un` (7.4.3), with
-    three visible differences:
+    four visible differences:
     - `getsockname` on a host socket whose real path passes
       `sun_path`'s 107 bytes answers `/proc/self/fd/N/NAME`.
     - `getsockname` on one bound by a name whose walk touched the
@@ -5536,6 +5540,8 @@ found. By what they concern:
       given, since that is what the handler bound. Such a name is a
       relative name from a working directory in the tree, or a path
       through a host symlink or through a magic link.
+    - `getsockname` on a host socket bound by a relative name in a
+      process of several threads answers the real path too.
     - A socket file in the tree bound by a listener outside the exclave
       answers `ECONNREFUSED`.
 
