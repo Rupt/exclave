@@ -188,6 +188,10 @@ static long setxattr_args(struct scratch *S, const char *name, size_t size, int 
 }
 
 /* ---------- what a path names, and the call re-issued on it (7.4.3) ---------- */
+/* The error of a walk that answered r, where the kernel's own may go on from it: the walk's, or its last lookup's where
+ * that is more than a name's absence. 0 for none. */
+static long walk_lost(const struct scratch *S, long r)
+{ return r == -ENAMETOOLONG ? 0 : r < 0 ? r : S->missing == -ENOENT ? 0 : S->missing; }
 /* Makes S->t the target of the path in S->given, relative to dfd. follow is canon's rule for the last component:
  * WALK_FOLLOW, WALK_PARENT, or 0 for a lookup that stops at a link. Returns 0 or the walk's -errno. */
 static long resolve_given(struct scratch *S, int dfd, int follow)
@@ -201,9 +205,13 @@ static long resolve_given(struct scratch *S, int dfd, int follow)
     /* A walk from a host directory that failed at a host component. The handler walked from its own reading of the
      * directory's name. A rename of an ancestor meanwhile makes that stale, where the kernel, walking from the
      * directory itself, sees nothing. The failed walk is the kernel's own to make too. The path is therefore spelt
-     * through the descriptor's magic link and re-issued as given (7.4.3), the length errors excepted. */
-    if (r < 0 && r != -ENAMETOOLONG && !S->touched_exclave && dfd != AT_FDCWD)
-        r = through_magic(S, S->given, dfd, S->v);
+     * through the descriptor's magic link and re-issued as given (7.4.3), the length errors excepted. One the kernel
+     * would end in the tree on keeps the walk's answer. */
+    long lost = walk_lost(S, r);
+    if (lost && !S->touched_exclave && dfd != AT_FDCWD) {
+        if (kernel_enters_tree(S, S->given, dfd, follow)) r = lost;
+        else if (r < 0) r = through_magic(S, S->given, dfd, S->v);
+    }
     if (r < 0) {
         scpy(S->v, S->given, PATH_MAX); /* the log names what was asked for, as given */
         return r;
@@ -483,8 +491,9 @@ static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
     if (creat) follow |= WALK_PARENT;
     r = resolve(S, a, 1, 0, follow, 0);
     /* a walk that never touched the exclave is the kernel's own to make, with every resolve flag, on the host's own
-     * mounts (13 item 22). RESOLVE_CACHED is dropped. */
-    if (nr == NR_openat2 && r <= 0 && r != -EFAULT && r != -ENAMETOOLONG && !S->touched_exclave) {
+     * mounts (13 item 22). RESOLVE_CACHED is dropped. A walk that failed says nothing of where the kernel's ends. */
+    if (nr == NR_openat2 && r <= 0 && r != -EFAULT && r != -ENAMETOOLONG && !S->touched_exclave &&
+        !(walk_lost(S, r) && S->given[0] && kernel_enters_tree(S, S->given, (int)a[0], follow))) {
         S->how0[2] &= ~(unsigned long)RESOLVE_CACHED;
         target_as_is(S, (int)a[0]);
         return reissue(S, nr, at(a, 0, 0, (long)S->how0, 24, 0));

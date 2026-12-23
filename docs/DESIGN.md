@@ -1779,10 +1779,21 @@ ancestors meanwhile changes nothing, as natively.
 
 A walk from such a descriptor may fail at a host component, with any
 error but a length's. The handler then re-issues it the same way,
-spelt through the descriptor's magic link, as for a walk from a deleted
-directory. The launcher walked from its own reading of the directory's
-name, which the rename can have made stale. The kernel's answer from
-the directory itself is the one the program would get natively.
+spelt through the descriptor's magic link. The launcher walked from its
+own reading of the directory's name, which the rename can have made
+stale. The kernel's answer from the directory itself is the one the
+program would get natively.
+
+The kernel may then go where the walk did not. The directories above a
+descriptor's may have no search permission, and `..`, a link or the
+exclave's own directory beside it still leads the kernel into `tree/`.
+The handler therefore asks the kernel first, by an `O_PATH` open, for
+its names for what the path leads to and for the path's directory. A
+path with either in the tree keeps the walk's own error, and so does
+one that a create would follow through a link to a missing name. The
+same is asked where the walk's last lookup failed with more than the
+name's absence, and of an `openat2` that would be re-issued as given
+after a walk that failed (`climbs_below_a_shut_directory`).
 
 A path relative to the working directory is re-issued as its real
 path, since the working directory can change under the walk (13 item
@@ -3168,7 +3179,9 @@ finds a breach.
   change a file answers for an exclave path itself, by the rules of
   8.2. A call on a path is re-issued in one place, `reissue` in
   `src/handler.c` (7.4.3). It ends the process where such a call would
-  carry a path of the tree. `test/ro_test.c` enumerates the answers.
+  carry a path of the tree. A path the kernel is to walk itself is
+  given to it only where it ends outside the tree (7.4.3). `test/ro_test.c`
+  enumerates the answers.
   The syscall probe compares them with a read-only bind mount's (17
   item 7).
 - **A name has one owner, and a walk decides it in virtual space.**
@@ -7532,7 +7545,9 @@ each opening with its name in bold:
      - a create, a delete and a rename whose last name is a dot or ends
        in a slash, where the walk to it fails (`last_dots`);
      - a path that climbs out of a deleted directory, to the host's
-       names, to the root and into an exclave's `tree/` (`climb_out`);
+       names, to the root and into an exclave's `tree/`, and one from a
+       descriptor below a directory without search permission
+       (`climb_out`);
      - the scratch pool under contention (`test/scratch_test.c`);
      - the path walk and the visibility rule on a few hundred small
        filesystems made in memory, each a host and a tree full of

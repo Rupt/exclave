@@ -1360,15 +1360,39 @@ def climbs_out_of_a_deleted_directory(ctx: Ctx) -> None:
     expect(rc == 0 and not bad and not changed, f"rc={rc} {bad!r} {changed} {err!r}")
 
 
-def climb_in(ctx: Ctx, d: str, share: str, args: list[str]) -> tuple[int, str, str, str]:
-    """Run climb_out with args in an exclave it is to reach by .., d/x.exclave.
+@test
+def climbs_below_a_shut_directory(ctx: Ctx) -> None:
+    """7.4.3, 7.9: a walk the launcher cannot make is not the kernel's to end in the tree.
 
-    Its directory share holds a file victim. Returns the status, the output, and what the run
+    A directory above both the exclave and a live directory loses its search permission. A path
+    relative to a descriptor on the live one is then EACCES to the launcher, which names each
+    directory from the root, and not to the kernel. The launcher gives such a path to the kernel,
+    but for one the kernel would end in the tree on: by .. and the tree's real path, by a link
+    there, or by openat2, scoped or not. Each of these once changed the tree. A host's name is
+    still made.
+    """
+    if os.geteuid() == 0:
+        skip("root searches every directory")
+    d = os.path.join(ctx.work, "climb-shut")
+    share = os.path.join("in", "x.exclave", "tree", "usr", "share")
+    rc, out, err, changed = climb_in(ctx, d, share, [d, share, "shut"])
+    want = tuple(sorted(kernel_answers.CLIMB_SHUT))
+    got = out if kernel.has("openat2") else out.replace("ENOSYS", "EACCES")
+    bad = kernel_answers.same_lines_wrong("\n".join(sorted(got.splitlines())), want)
+    expect(rc == 0 and not bad and not changed, f"rc={rc} {bad!r} {changed} {err!r}")
+
+
+def climb_in(ctx: Ctx, d: str, share: str, args: list[str]) -> tuple[int, str, str, str]:
+    """Run climb_out with args in an exclave it is to reach by .., in a fresh directory d.
+
+    The exclave's directory share, relative to d, holds a file victim. Returns the status, the output, and what the run
     changed there, or nothing.
     """
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d)
-    copy_exclave(ctx.exclave, os.path.join(d, "x.exclave"))
+    ex2 = os.path.join(d, share.split("/tree/")[0])
+    os.makedirs(os.path.dirname(ex2), exist_ok=True)
+    copy_exclave(ctx.exclave, ex2)
     victim = os.path.join(d, share, "victim")
     with open(victim, "w", encoding="utf-8") as f:
         f.write("the tree's\n")
@@ -1381,7 +1405,7 @@ def climb_in(ctx: Ctx, d: str, share: str, args: list[str]) -> tuple[int, str, s
         return sorted(os.listdir(os.path.dirname(victim))), what
 
     before = state()
-    launcher = os.path.join(d, "x.exclave", ".exclave", "launcher")
+    launcher = os.path.join(ex2, ".exclave", "launcher")
     prog = os.path.join(ctx.progs, "climb_out")
     rc, out, err = run([launcher, prog, *args], cwd=ctx.work, env=ctx.env)
     after = state()

@@ -7,7 +7,8 @@
  *
  * Given TREE, a directory of an exclave's tree/ below HOSTDIR, relative to it, that holds a file victim, it makes calls
  * there that would change the tree instead. No kernel's world has that directory as the tree's, so the rule answers:
- * EROFS for each. */
+ * EROFS for each. With a further argument, the calls are made from a live directory beside the exclave, once the
+ * directory above both has no search permission. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -15,8 +16,14 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/un.h>
 #include <unistd.h>
+
+#ifndef SYS_openat2
+#define SYS_openat2 437
+#endif
+#define RESOLVE_IN_ROOT 0x10
 
 static const char *name(long r)
 {
@@ -27,6 +34,7 @@ static const char *name(long r)
     case EADDRINUSE: return "EADDRINUSE";
     case EEXIST: return "EEXIST";
     case EISDIR: return "EISDIR";
+    case ENOSYS: return "ENOSYS";
     case ENOENT: return "ENOENT";
     case ENOTDIR: return "ENOTDIR";
     case EROFS: return "EROFS";
@@ -80,6 +88,46 @@ static void change(const char *whose, int dfd, const char *path)
     close(s);
 }
 
+static long scoped(int dfd, const char *path, unsigned long resolve)
+{
+    unsigned long how[3] = {O_WRONLY | O_APPEND, 0, resolve};
+    return syscall(SYS_openat2, dfd, path, how, sizeof how);
+}
+
+/* The calls from live, a directory that is not deleted, once HOSTDIR above it and the exclave has no search permission.
+ * The exclave can then be named by no path from the root, and the kernel reaches it from live all the same. */
+static void shut(const char *tree)
+{
+    char p[4096], l[4096 + 64];
+    const char *below = strchr(tree, '/') + 1; /* TREE from the directory below HOSTDIR that holds the exclave */
+    int above = open("../..", O_RDONLY | O_DIRECTORY);
+    if (strlen(tree) + sizeof "../../" > sizeof p) return;
+    snprintf(p, sizeof p, "../../%s", tree);
+    p[strlen("../../") + (size_t)(below - tree)] = 0;
+    int in = open(p, O_RDONLY | O_DIRECTORY);
+    if (above < 0 || in < 0 || mkdirat(in, "live", 0755) < 0) return;
+    int live = openat(in, "live", O_RDONLY | O_DIRECTORY);
+    snprintf(p, sizeof p, "../%s", below);
+    snprintf(l, sizeof l, "%s/victim", p);
+    if (symlinkat(l, live, "link") < 0) return;
+    snprintf(l, sizeof l, "%s/made", p);
+    if (symlinkat(l, live, "dangle") < 0) return;
+    if (live < 0 || fchdir(live) < 0 || fchmod(above, 0600) < 0) return;
+    change("descriptor", live, p);
+    printf("write by link: %s\n", opened(openat(live, "link", O_WRONLY | O_APPEND)));
+    printf("creat by link: %s\n", opened(openat(live, "dangle", O_WRONLY | O_CREAT, 0644)));
+    snprintf(l, sizeof l, "%s/victim", p);
+    printf("openat2 by descriptor: %s\n", opened((int)scoped(live, l, 0)));
+    printf("openat2 from cwd: %s\n", opened((int)scoped(AT_FDCWD, l, 0)));
+    printf("openat2 by link: %s\n", opened((int)scoped(AT_FDCWD, "link", 0)));
+    snprintf(l, sizeof l, "/%s/victim", below);
+    printf("openat2 in root: %s\n", opened((int)scoped(in, l, RESOLVE_IN_ROOT)));
+    *strstr(p, "/usr") = 0;
+    printf("utimes of tree/: %s\n", name(utimensat(live, p, 0, AT_SYMLINK_NOFOLLOW)));
+    printf("a host name: %s\n", opened(openat(live, "../live/new", O_WRONLY | O_CREAT, 0644)));
+    fchmod(above, 0755);
+}
+
 int main(int argc, char **argv)
 {
     static const char *const from[] = {".",
@@ -110,6 +158,10 @@ int main(int argc, char **argv)
     if (mkdir("a", 0755) < 0 || mkdir("a/b", 0755) < 0) return 2;
     int b = open("a/b", O_RDONLY | O_DIRECTORY);
     if (b < 0 || fchdir(b) < 0 || rmdir("../b") < 0 || rmdir("../../a") < 0) return 2;
+    if (argc > 3) {
+        shut(argv[2]);
+        return 0;
+    }
     if (argc > 2) {
         snprintf(p, sizeof p, "../../%s", argv[2]);
         change("cwd", AT_FDCWD, p);

@@ -581,16 +581,40 @@ static int scoped_walk(const struct walk *w)
            ((w->rf & RESOLVE_IN_ROOT) && w->base[0]);
 }
 
-/* The kernel's name for the directory real reaches, into out, with fd_real_path's answer in *n, or -1. Answers what the
- * open answered. Its descriptor is closed. */
-static long directory_reached(const char *real, char *out, long *n)
+/* The kernel's name for what path, relative to dfd, reaches by an open with flags and openat2's resolve flags, into out,
+ * with fd_real_path's answer in *n, or -1. Answers what the open answered. Its descriptor is closed. */
+static long name_reached(int dfd, const char *path, int flags, unsigned resolve, char *out, long *n)
 {
+    unsigned long how[3] = {(unsigned long)(O_PATH | O_CLOEXEC | flags), 0, resolve & ~(unsigned)RESOLVE_CACHED};
     unsigned long was = signals_off();
-    long fd = sys_open(real, O_PATH | O_DIRECTORY | O_CLOEXEC, 0);
+    long fd = how[2] ? SC4(NR_openat2, dfd, path, how, sizeof how) : sys_openat(dfd, path, (int)how[0], 0);
     *n = fd >= 0 ? fd_real_path((int)fd, out) : -1;
     if (fd >= 0) sys_close((int)fd);
     signals_on(was);
     return fd;
+}
+
+/* Whether the kernel may end in the tree on path relative to dfd, a path the walk could not follow, with openat2's
+ * resolve flags where there are any. The handler could not name a directory on the way and the kernel need not, so it is
+ * asked for its own names (7.4.3). follow is canon's rule for the last component. Answers 1:
+ * - where what the path leads to, or the path's directory, lies in the tree;
+ * - where the call follows the last name, a link that leads nowhere, since a create makes a file there;
+ * - where the kernel cannot say, for want of a descriptor. A lookup's own error is the call's too, and answers 0. */
+int kernel_enters_tree(struct scratch *S, const char *path, int dfd, int follow)
+{
+    char *dir = S->cur, *name = S->tmp;
+    const int follows = follow & WALK_FOLLOW;
+    long n, fd = name_reached(dfd, path, follows ? 0 : O_NOFOLLOW, S->resolve, name, &n);
+    if (fd >= 0 && (n < 0 || in_tree(name))) return 1;
+    if (fd < 0 && follows && name_reached(dfd, path, O_NOFOLLOW, S->resolve, name, &n) >= 0) return 1;
+    size_t l = xstrlen(path);
+    while (l > 0 && path[l - 1] == '/') l--;
+    while (l > 0 && path[l - 1] != '/') l--;
+    scpy(dir, l ? path : ".", PATH_MAX);
+    if (l) dir[l] = 0;
+    fd = name_reached(dfd, dir, O_DIRECTORY, S->resolve, name, &n);
+    if (fd == -EMFILE || fd == -ENFILE || fd == -ENOMEM) return 1;
+    return fd >= 0 && (n < 0 || in_tree(name));
 }
 
 /* The search permission on the directory S->cur, which the kernel wants before a . or a .. there as before any name
@@ -624,7 +648,7 @@ static int walk_dotdot(struct scratch *S, struct walk *w)
      * kernel walks through it, ENOENT, ENOTDIR, ELOOP and EACCES, are the walk's. An error of the open's or the
      * read-back's own is no lookup's, and the walk climbs from the directory the kernel named at startup. */
     if (!scoped_walk(w) && vis_identity_dir_kind(cur) == 2) {
-        long n, fd = directory_reached(cur, S->tmp, &n);
+        long n, fd = name_reached(AT_FDCWD, cur, O_DIRECTORY, 0, S->tmp, &n);
         if (fd == -ENOENT || fd == -ENOTDIR || fd == -ELOOP || fd == -EACCES) return (int)fd;
         if (n <= 0 || S->tmp[0] != '/') {
             const char *at = vis_identity_link_reached(cur);
@@ -738,7 +762,7 @@ static int identity_component(struct scratch *S, struct walk *w, int last, int *
         S->follow_end = 2;
         return CK_FILE;
     }
-    long n, fd = directory_reached(real, tmp, &n);
+    long n, fd = name_reached(AT_FDCWD, real, O_DIRECTORY, 0, tmp, &n);
     /* the link's own answer as the kernel walks through it. An error of the open's own, EMFILE say, is no lookup's,
      * so the link is passed by its name and the re-issue answers. */
     if (fd == -ENOENT || fd == -ENOTDIR || fd == -ELOOP || fd == -EACCES) return (int)fd;

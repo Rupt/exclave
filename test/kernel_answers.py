@@ -2370,6 +2370,15 @@ CLIMB_IN = (
     *(f"{whose} {call}: EROFS" for whose in ("cwd", "descriptor") for call in CLIMB_IN_CALLS),
     *(f"cwd {call}: EROFS" for call in ("truncate", "bind")),
 )
+# climb_out HOSTDIR TREE shut: the exclave is named by no path of the caller's, for whom HOSTDIR has
+# no search permission, so the walk's EACCES stands
+CLIMB_SHUT = (
+    *(f"descriptor {call}: EACCES" for call in CLIMB_IN_CALLS),
+    *(f"{call} by link: EACCES" for call in ("write", "creat")),
+    *(f"openat2 {how}: EACCES" for how in ("by descriptor", "from cwd", "by link", "in root")),
+    "utimes of tree/: EACCES",
+    "a host name: ok",
+)
 
 
 # seccomp_filter HOSTDIR (test/progs/seccomp_filter.c), measured under bwrap on 7.0. A program's

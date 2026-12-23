@@ -357,6 +357,7 @@ int cache_classify(const char *v, const char *real, char *tmp);
 _Static_assert(WALK_FOLLOW == 1, "a caller passes a truth value for it: follow, or do not");
 void walk_forget(struct scratch *S);
 int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *out); /* 0 or -errno */
+int kernel_enters_tree(struct scratch *S, const char *path, int dfd, int follow);
 int through_magic(struct scratch *S, const char *path, int dfd, char *out);
 void target_from_walk(struct scratch *S, int parent);
 
