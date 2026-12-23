@@ -1,5 +1,5 @@
-/* climb_out.c HOSTDIR [TREE] — relative paths from a directory that has been deleted (DESIGN.md 7.4.3). The kernel
- * still walks from it. A name in it is ENOENT, and .. leads to the directory that held it, deleted or not.
+/* climb_out.c HOSTDIR [TREE [shut]] — relative paths from a directory that has been deleted (DESIGN.md 7.4.3). The
+ * kernel still walks from it. A name in it is ENOENT, and .. leads to the directory that held it, deleted or not.
  *
  * HOSTDIR/a/b is made and entered, and then b and a are deleted. HOSTDIR holds a directory live with a file f, and a
  * link to it. The paths are relative to the working directory and to a descriptor on b. Some climb to the root and go
@@ -7,7 +7,7 @@
  *
  * Given TREE, a directory of an exclave's tree/ below HOSTDIR, relative to it, that holds a file victim, it makes calls
  * there that would change the tree instead. No kernel's world has that directory as the tree's, so the rule answers:
- * EROFS for each. With a further argument, the calls are made from a live directory beside the exclave, once the
+ * EROFS for each. With the word shut, the calls are made from a live directory beside the exclave, once the
  * directory above both has no search permission. */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -162,7 +162,7 @@ int main(int argc, char **argv)
     if (mkdir("a", 0755) < 0 || mkdir("a/b", 0755) < 0) return 2;
     int b = open("a/b", O_RDONLY | O_DIRECTORY);
     if (b < 0 || fchdir(b) < 0 || rmdir("../b") < 0 || rmdir("../../a") < 0) return 2;
-    if (argc > 3) {
+    if (argc > 3 && strcmp(argv[3], "shut") == 0) {
         shut(argv[2]);
         return 0;
     }
