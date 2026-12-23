@@ -8,8 +8,12 @@
  * Given TREE, a directory of an exclave's tree/ below HOSTDIR, relative to it, that holds a file victim, it makes calls
  * there that would change the tree instead. No kernel's world has that directory as the tree's, so the rule answers:
  * EROFS for each. With the word shut, the calls are made from a live directory beside the exclave, once the
- * directory above both has no search permission. */
+ * directory above both has no search permission.
+ *
+ * climb_out moved: the same calls in /usr/share, by the working directory and by a descriptor, once a line on standard
+ * input says that the exclave has been moved. */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -132,6 +136,25 @@ static void shut(const char *tree)
     fchmod(above, 0755);
 }
 
+static int moved(void)
+{
+    char line[8], cwd[4096];
+    DIR *bin = opendir("/usr/bin");
+    int share = open("/usr/share", O_RDONLY | O_DIRECTORY), victim = open("/usr/share/victim", O_RDONLY);
+    if (!bin || share < 0 || victim < 0 || fchdir(share) < 0) return 2;
+    puts("ready");
+    fflush(stdout);
+    if (!fgets(line, sizeof line, stdin)) return 2;
+    change("cwd", AT_FDCWD, ".");
+    change("descriptor", share, ".");
+    int entries = 0, real = 0;
+    for (struct dirent *d; (d = readdir(bin)); entries++) real += strcmp(d->d_name, ".real") == 0;
+    printf("listing: %s, %d .real\n", entries > 2 ? "entries" : "empty", real);
+    printf("fchmod: %s\n", name(fchmod(victim, 0600)));
+    printf("getcwd: %s\n", getcwd(cwd, sizeof cwd) ? cwd : name(-1));
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     static const char *const from[] = {".",
@@ -156,6 +179,7 @@ int main(int argc, char **argv)
                                        "../../live/../live/f"};
     static const char *const down[] = {"", "usr/share", "usr/share/climb-made", "usr/share/exclave-test-marker"};
     char p[4096 + 64], up[4096] = "../..";
+    if (argc == 2 && strcmp(argv[1], "moved") == 0) return moved();
     if (argc < 2 || chdir(argv[1]) < 0) return 2;
     if (mkdir("live", 0755) < 0 || symlink("live", "link") < 0) return 2;
     close(open("live/f", O_WRONLY | O_CREAT, 0644));

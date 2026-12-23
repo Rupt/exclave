@@ -799,45 +799,59 @@ def replaced_exclave_starts_a_run(ctx: Ctx) -> None:
 
 @test
 def moved_tree_is_still_the_runs(ctx: Ctx) -> None:
-    """7.4.4, 13 item 64: a tree moved while a shell is in it stays read-only to that shell.
+    """7.4.4, 13 item 64: a tree moved while a program is in it stays read-only to that program.
 
-    The shell waits in /usr/share while its exclave is moved, to another depth, and another is put
-    in its place. Its working directory and a descriptor there are then in the tree by a real name
-    the launcher never had. They keep their names inside, and a create by either is EROFS, as is
-    one by the tree's new name. They were once a host directory's, and the shell wrote the tree.
+    The program waits in /usr/share while its exclave is moved, to another depth, and another is
+    put in its place. Its working directory and its descriptors are then in the tree by a real name
+    the launcher never had. They keep their names inside, and each call that would change the tree
+    by one is EROFS. They were once a host directory's, and the calls changed it. A shell's create
+    by the tree's new name is EROFS too.
     """
-    ex2 = os.path.join(ctx.work, "moving.exclave")
+    ex2, other = (os.path.join(ctx.work, n) for n in ("moving.exclave", "moving-other.exclave"))
     aside = os.path.join(ctx.work, "aside", "deeper", "moved.exclave")
-    other = os.path.join(ctx.work, "moving-other.exclave")
     for p in (ex2, other, os.path.join(ctx.work, "aside")):
         shutil.rmtree(p, ignore_errors=True)
     for p in (ex2, other):
         copy_exclave(ctx.exclave, p)
+        with open(os.path.join(p, "tree", "usr", "share", "victim"), "w", encoding="utf-8") as f:
+            f.write("the tree's\n")
     share = os.path.join(aside, "tree", "usr", "share")
+    victim = os.path.join(share, "victim")
+    launcher = os.path.join(ex2, ".exclave", "launcher")
+    script = f"echo ready; read line; (: > {share}/made) 2>/dev/null && echo wrote; echo done"
+    programs = [
+        subprocess.Popen(
+            [launcher, *argv],
+            cwd=ctx.work,
+            env=ctx.env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for argv in (
+            [os.path.join(ctx.progs, "climb_out"), "moved"],
+            [ctx.vbin("sh"), "-c", script],
+        )
+    ]
+    ready = [p.stdout.readline() for p in programs if p.stdout is not None]
     before = sorted(os.listdir(os.path.join(ex2, "tree", "usr", "share")))
-    made = ("made", "/proc/self/fd/5/made", f"{share}/made")
-    script = (
-        "cd /usr/share; exec 5<.; echo ready; read line; pwd -P; "
-        + "; ".join(f"(: > {p}) 2>/dev/null && echo wrote {p}" for p in made)
-        + "; echo done"
+    mode = os.stat(os.path.join(ex2, "tree", "usr", "share", "victim")).st_mode
+    os.makedirs(os.path.dirname(aside))
+    os.rename(ex2, aside)
+    os.rename(other, ex2)
+    out, shell = (p.communicate("go\n", timeout=20)[0] for p in programs)
+    expect(ready == ["ready\n"] * 2, f"before the move: {ready!r}")
+    want = (
+        *kernel_answers.CLIMB_IN,
+        "fchmod: EROFS",
+        "getcwd: /usr/share",
+        "listing: entries, 0 .real",
     )
-    with subprocess.Popen(
-        [os.path.join(ex2, ".exclave", "launcher"), ctx.vbin("sh"), "-c", script],
-        cwd=ctx.work,
-        env=ctx.env,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        text=True,
-    ) as p:
-        assert p.stdout is not None
-        first = p.stdout.readline()
-        os.makedirs(os.path.dirname(aside))
-        os.rename(ex2, aside)
-        os.rename(other, ex2)
-        out, _ = p.communicate("go\n", timeout=20)
-    expect(first == "ready\n", f"before the move: {first!r}")
-    expect(out == "/usr/share\ndone\n", f"the shell in the tree that was moved: {out!r}")
-    expect(sorted(os.listdir(share)) == before, "the tree that was moved was written")
+    bad = kernel_answers.same_lines_wrong("\n".join(sorted(out.splitlines())), tuple(sorted(want)))
+    expect(not bad, f"the program in the tree that was moved: {bad!r}")
+    expect(shell == "done\n", f"a create by the tree's new name: {shell!r}")
+    same = sorted(os.listdir(share)) == before and read_text(victim) == "the tree's\n"
+    expect(same and os.stat(victim).st_mode == mode, "the tree that was moved was changed")
 
 
 @test
