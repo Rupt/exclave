@@ -603,6 +603,9 @@ static long name_reached(int dfd, const char *path, int flags, unsigned resolve,
     return fd;
 }
 
+/* whether e is a lookup's own answer, which any call on the path gets, rather than a failure of the open that asked */
+static int lookup_failed(long e) { return e == -ENOENT || e == -ENOTDIR || e == -EACCES || e == -ELOOP || e == -EXDEV; }
+
 /* Whether the kernel may end in the tree on path relative to dfd, a path the walk could not follow, with openat2's
  * resolve flags where there are any. The handler could not name a directory on the way. The kernel need not, so it is
  * asked for its own names (7.4.3). follow is canon's rule for the last component. Answers 1:
@@ -614,17 +617,21 @@ int kernel_enters_tree(struct scratch *S, const char *path, int dfd, int follow)
 {
     char *dir = S->cur, *name = S->tmp;
     const int follows = follow & WALK_FOLLOW;
-    long n, fd = name_reached(dfd, path, follows ? 0 : O_NOFOLLOW, S->resolve, name, &n);
-    if (fd >= 0 && (n < 0 || in_tree(name))) return 1;
-    if (fd < 0 && follows && name_reached(dfd, path, O_NOFOLLOW, S->resolve, name, &n) >= 0) return 1;
+    long n, fd;
     size_t l = xstrlen(path);
     while (l > 0 && path[l - 1] == '/') l--;
     while (l > 0 && path[l - 1] != '/') l--;
-    scpy(dir, l ? path : ".", PATH_MAX);
-    if (l) dir[l] = 0;
-    fd = name_reached(dfd, dir, O_DIRECTORY, S->resolve, name, &n);
-    if (fd == -ENOENT || fd == -ENOTDIR || fd == -EACCES || fd == -ELOOP || fd == -EXDEV) return 0;
-    return fd < 0 || n < 0 || in_tree(name);
+    /* the directory first, since most such paths lack it. A path of one name is in dfd's own, which is the host's. */
+    if (l) {
+        xmemcpy(dir, path, l);
+        dir[l] = 0;
+        fd = name_reached(dfd, dir, O_DIRECTORY, S->resolve, name, &n);
+        if (lookup_failed(fd)) return 0;
+        if (fd < 0 || n < 0 || in_tree(name)) return 1;
+    }
+    fd = name_reached(dfd, path, follows ? 0 : O_NOFOLLOW, S->resolve, name, &n);
+    if (!lookup_failed(fd)) return fd < 0 || n < 0 || in_tree(name);
+    return follows && name_reached(dfd, path, O_NOFOLLOW, S->resolve, name, &n) >= 0;
 }
 
 /* The search permission on the directory S->cur, which the kernel wants before a . or a .. there as before any name
