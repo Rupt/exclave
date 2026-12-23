@@ -134,8 +134,11 @@ def prune_and_check_with_logs(ctx: Ctx) -> str:
         "/lib/apk/db/installed",
     ]
     for v in planted:
-        os.makedirs(os.path.dirname(os.path.join(ex2, "tree", v.lstrip("/"))), exist_ok=True)
-        with open(os.path.join(ex2, "tree", v.lstrip("/")), "w", encoding="utf-8") as f:
+        p = os.path.join(ex2, "tree", v.lstrip("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        if os.path.lexists(p):  # Alpine's own, a hard link to the shared exclave's
+            os.remove(p)
+        with open(p, "w", encoding="utf-8") as f:
             f.write("a licence no workload reads\n")
     # a shortcut to a program the workload ran, and one to a file it never touched
     unused = os.path.join(ex2, "tree", "usr", "share", "exclave-unused")
