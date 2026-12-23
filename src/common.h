@@ -277,6 +277,8 @@ struct scratch {
      * identity file's host link or a link at or below an identity directory, followed on the host (8.4) */
     int follow_end;
     int missing; /* the walk's lookup error of a host name at its end (canon), or 0 */
+    int hops; /* the links the walk followed */
+    int unseen; /* the walk passed a host name without asking whether it is a link, which the kernel then follows */
     const struct trap *trap; /* the trap's record */
     struct target t, old; /* what the call's path names, and the first path of a call with two (handler.c) */
     /* openat2's struct open_how as given, for a walk that never touched the exclave (7.4.3) */
@@ -358,6 +360,7 @@ int cache_classify(const char *v, const char *real, char *tmp);
 _Static_assert(WALK_FOLLOW == 1, "a caller passes a truth value for it: follow, or do not");
 void walk_forget(struct scratch *S);
 int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *out); /* 0 or -errno */
+int has_openat2(void);
 int kernel_enters_tree(struct scratch *S, const char *path, int dfd, int follow);
 int through_magic(struct scratch *S, const char *path, int dfd, char *out);
 void target_from_walk(struct scratch *S, int parent);

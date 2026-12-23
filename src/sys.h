@@ -170,6 +170,7 @@ enum {
 #define R_NATIVE_RELATIVE 8                 /* R_X86_64_RELATIVE */
 #define O_DIRECTORY 0200000
 #define O_NOFOLLOW 0400000
+#define O_LARGEFILE 0100000
 #elif defined(__aarch64__)
 /* svc #0 takes the number in x8 and the arguments in x0 to x5, and leaves the result in x0. A call through the page
  * is a branch with link to the page, whose svc executes with the program counter inside it. That is what the filter
@@ -288,6 +289,7 @@ enum {   /* asm-generic/unistd.h: the *at forms only, the legacy forms absent */
 #define R_NATIVE_RELATIVE 1027              /* R_AARCH64_RELATIVE */
 #define O_DIRECTORY 040000
 #define O_NOFOLLOW 0100000
+#define O_LARGEFILE 0400000
 #else
 #error "the launcher is built for x86-64 or aarch64"
 #endif

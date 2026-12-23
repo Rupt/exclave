@@ -480,6 +480,7 @@ PROGS = (
     "magic_links",
     "rename_race",
     "cwd_race",
+    "swap_race",
     "slash_links",
     "xattrat",
     "readlink_fault",

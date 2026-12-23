@@ -1685,6 +1685,18 @@ answer. It comes after the permission the kernel checks first:
 (`build_open_flags`). A write by another process is 13 item 29 on an
 exclave path (`EROFS`), and 13 item 40 on a host path (it succeeds).
 
+**An open that may change a host file is guarded.** The path the walk
+leaves holds no link, since the walk followed each. The handler
+re-issues such an open as `openat2` with `RESOLVE_NO_SYMLINKS`, for an
+`openat` with the flag and the mode bits `openat` sets itself
+(`O_LARGEFILE`, `do_sys_open`). A name that another thread or process
+has made a link since the walk is then `ELOOP`, and the handler walks
+the path again. It costs no call and no descriptor, but for one
+`openat2` in each process that asks whether the kernel has the call.
+The guard is left out where the walk passed a name without seeing
+whether it is a link, in an identity directory for instance (8.4), and
+where the kernel is to follow one (13 item 69).
+
 **`openat2`** is the same open as `openat`, after the kernel's checks
 on `struct open_how`. The handler makes those checks first, in the
 kernel's order:
@@ -1702,7 +1714,11 @@ host's domain, passes only host components, rewrites no magic link,
 restarts at no root and climbs to none by `..`. The handler re-issues
 it as given, descriptor, path and struct, with `RESOLVE_CACHED`
 dropped. The kernel then applies the flags itself on the host's real
-mounts (13 item 22).
+mounts (13 item 22). One from the working directory that may change a
+file goes by its real path instead in a process of several threads,
+since another could move the directory (13 item 14), unless
+`RESOLVE_NO_XDEV`, `RESOLVE_BENEATH` or `RESOLVE_IN_ROOT` ties it to the
+directory it starts in.
 
 The handler re-issues the same way a walk scoped by `RESOLVE_IN_ROOT`
 or `RESOLVE_BENEATH` to a descriptor whose file has no path: a removed
@@ -3180,8 +3196,8 @@ The launcher is correct when these hold. Each is stated where its
 mechanism is described. The list says what holds each one, and what
 finds a breach.
 
-- **No call changes the tree**, but for a host name changed under the
-  call (13 item 69). Each handler of a call that could change a file
+- **No call changes the tree**, but for a host name changed under some
+  calls (13 item 69). Each handler of a call that could change a file
   answers for an exclave path itself, by the rules of 8.2. A call on a
   path is re-issued in one place, `reissue` in `src/handler.c` (7.4.3).
   It ends the process where such a call would carry a path of the tree.
@@ -6313,23 +6329,30 @@ found. By what they concern:
     `EROFS` (8.2). An open of a file that exists is the kernel's, and
     `EMFILE` there.
 
-69. **A host name changed during a call can lead the kernel into the
+69. **A host name changed during a call can lead a change into the
     tree.** The handler walks a path and decides whose it is, and the
     kernel then walks the path it is given. A program may change a host
-    name between the two, from another thread or process:
-    - a file replaced by a link into `tree/` by its real path;
-    - a descriptor of a pipe, or of anything else without a path,
-      moved by `dup2` under a call on its `/proc/self/fd/N`;
-    - the working directory, when it is a deleted one, under a call on
-      its own dots (7.4.3).
+    name between the two, from another thread or process, to a link into
+    `tree/` by its real path. An open that may change a file is guarded:
+    the kernel refuses a link on its path, and the handler walks again
+    (7.4.3, `swapped_names`). What is left:
+    - any other call that changes something, under a directory on its
+      path replaced so, or a last name that `chmod`, `truncate` or
+      `setxattr` follows. No form of these refuses a link on the way.
+      The handler would hold a descriptor of the directory for each,
+      which it does for no call on the way to the program's (7.5.7);
+    - an open where the kernel has no `openat2`, before 5.6 or under a
+      filter that refuses it;
+    - an open by a path relative to a descriptor that a link led on;
+    - an open through the magic link of a pipe, or of anything else
+      without a path, whose descriptor `dup2` moves meanwhile;
+    - a call on the working directory's own dots, where it is a deleted
+      one that a thread changes (7.4.3), and an `openat2` scoped to a
+      working directory that a thread changes.
 
-    The kernel follows the new name, and a call that changes a file then
-    changes the tree's. A link to an exclave path by its name inside is
-    followed on the host. To close this, every call on a host path would
-    hold a descriptor of the name's directory, and would need a form
-    that follows no link, which several calls lack. No program is known
-    to do it by accident, since the name must lead to the tree by its
-    real path, and an exclave is no sandbox for one that means to (3).
+    No program is known to do it by accident, since the name must lead
+    to the tree by its real path, and an exclave is no sandbox for one
+    that means to (3).
 
 ### 13.1 Debugging and profiling recipe
 

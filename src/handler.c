@@ -478,25 +478,40 @@ static long open_flags_check(long *flags, int nr)
     return 0;
 }
 /* openat and openat2, and open and creat as openat, with the call's flags and mode. The read-only answers come first,
- * then the re-issue on the real path. Returns the descriptor or -errno. */
-static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
+ * then the re-issue on the real path. again is for a path already read, in S->given, relative to dfd. Returns the
+ * descriptor or -errno, or OPEN_AGAIN where a name on the path has become a link since the walk. */
+#define OPEN_AGAIN (-4096L) /* one past the last errno the kernel can answer */
+/* Whether the target's path holds no link the kernel would follow, as the walk left it: a real path that the walk saw
+ * each name of, or a path as given that it followed no link on. */
+static int link_free(const struct scratch *S, int as_given)
+{ return !S->follow_end && !S->unseen && !(as_given && S->hops); }
+static long open_once(struct scratch *S, int nr, long *a, int dfd, long flags, long mode, int again)
 {
-    long r = open_flags_check(&flags, nr);
-    if (r < 0) return r;
+    long r;
     /* build_open_flags: O_CREAT|O_EXCL is O_NOFOLLOW too, and O_PATH keeps no O_CREAT. A create looks the last name
      * up in its parent and then follows what it found. In lookup_fast_for_open a trailing slash is EISDIR before the
      * lookup, so before any link there, RESOLVE_NO_SYMLINKS or not. */
     int creat = (flags & O_CREAT) && !(flags & O_PATH);
     int follow = (flags & O_NOFOLLOW) || (creat && (flags & O_EXCL)) ? 0 : WALK_FOLLOW;
     if (creat) follow |= WALK_PARENT;
-    r = resolve(S, a, 1, 0, follow, 0);
+    a[0] = dfd;
+    r = again ? (walk_forget(S), resolve_given(S, dfd, follow)) : resolve(S, a, 1, 0, follow, 0);
     /* a walk that never touched the exclave is the kernel's own to make, with every resolve flag, on the host's own
-     * mounts (13 item 22). RESOLVE_CACHED is dropped. A walk that failed says nothing of where the kernel's ends. */
+     * mounts (13 item 22). RESOLVE_CACHED is dropped. A walk that failed says nothing of where the kernel's ends. One
+     * from the working directory that may change a file is re-issued by its real path where another thread could move
+     * the directory (13 item 14), unless its flags are of the directory it starts in. */
+    const int changes = open_changes(flags);
     if (nr == NR_openat2 && r <= 0 && r != -EFAULT && r != -ENAMETOOLONG && !S->touched_exclave &&
-        !(walk_lost(S, r) && S->given[0] && kernel_enters_tree(S, S->given, (int)a[0], follow))) {
-        S->how0[2] &= ~(unsigned long)RESOLVE_CACHED;
-        target_as_is(S, (int)a[0]);
-        return reissue(S, nr, at(a, 0, 0, (long)S->how0, 24, 0));
+        !(walk_lost(S, r) && S->given[0] && kernel_enters_tree(S, S->given, dfd, follow)) &&
+        !(r == 0 && changes && dfd == AT_FDCWD &&
+          !(S->resolve & (RESOLVE_NO_XDEV | RESOLVE_BENEATH | RESOLVE_IN_ROOT)) && !one_thread())) {
+        const unsigned long asked = S->how0[2] & ~(unsigned long)RESOLVE_CACHED;
+        const int guard = r == 0 && changes && link_free(S, 1) && !(asked & RESOLVE_NO_SYMLINKS);
+        S->how0[2] = asked | (guard ? RESOLVE_NO_SYMLINKS : 0);
+        target_as_is(S, dfd);
+        r = reissue(S, nr, at(a, 0, 0, (long)S->how0, 24, 0));
+        S->how0[2] = asked;
+        return guard && r == -ELOOP ? OPEN_AGAIN : r;
     }
     if (r < 0) return r;
     int acc = (int)(flags & O_ACCMODE);
@@ -533,15 +548,35 @@ static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
     if (t->ours) flags &= ~O_CREAT; /* O_CREAT on an existing file, opened read-only, succeeds */
     /* O_PATH|O_NOFOLLOW on an identity symlink opens the host's link itself */
     if (!follow && !t->as_given) flags |= O_NOFOLLOW;
-    if (nr == NR_openat) return reissue(S, nr, at(a, 0, 0, flags, mode, 0));
-    /* re-issued as itself, so a kernel without it answers ENOSYS as it would natively */
+    /* A host path as the walk left it holds no link. An open that may change a file says so, and a name that another
+     * thread or process has made a link meanwhile, into the tree perhaps, is walked again (13 item 69). openat2 alone
+     * can say it. */
+    const int guard = !t->ours && changes && link_free(S, t->as_given) && has_openat2();
+    if (nr == NR_openat && !guard) return reissue(S, nr, at(a, 0, 0, flags, mode, 0));
+    /* openat2 is re-issued as itself, so a kernel without it answers ENOSYS as it would natively */
     unsigned long *how = S->how;
     how[0] = (unsigned long)flags;
     /* the walk ended on a host link the kernel follows on the host (8.4). What it reaches may be a magic link. */
-    how[2] = t->follow_end == 2 ? S->how0[2] & (unsigned long)RESOLVE_NO_MAGICLINKS : 0;
+    how[2] = guard ? RESOLVE_NO_SYMLINKS : t->follow_end == 2 ? S->how0[2] & (unsigned long)RESOLVE_NO_MAGICLINKS : 0;
     /* build_open_flags: a mode only with a create */
     how[1] = (flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE ? (unsigned long)mode : 0;
-    return reissue(S, nr, at(a, 0, 0, (long)how, 24, 0));
+    if (nr == NR_openat) { /* what openat does with its own arguments (do_sys_open, build_open_how) */
+        how[0] |= O_LARGEFILE;
+        how[1] &= 07777;
+    }
+    r = reissue(S, NR_openat2, at(a, 0, 0, (long)how, 24, 0));
+    return guard && r == -ELOOP ? OPEN_AGAIN : r;
+}
+static long do_open(struct scratch *S, int nr, long *a, long flags, long mode)
+{
+    const int dfd = (int)a[0];
+    long r = open_flags_check(&flags, nr);
+    if (r < 0) return r;
+    r = open_once(S, nr, a, dfd, flags, mode, 0);
+    /* a last name that is a link is ELOOP itself to an open that follows none, and one more walk tells */
+    for (int n = flags & O_NOFOLLOW ? 1 : MAXSYMLINKS; r == OPEN_AGAIN && n; n--)
+        r = open_once(S, nr, a, dfd, flags, mode, 1);
+    return r == OPEN_AGAIN ? -ELOOP : r;
 }
 
 static long do_openat(struct scratch *S, long *a) { return do_open(S, NR_openat, a, a[2], a[3]); }

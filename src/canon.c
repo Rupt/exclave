@@ -330,6 +330,13 @@ static long probe_dirs(const char *p)
     if (r >= 0) die_invariant("the kernel opened a directory for writing", r);
     return r;
 }
+/* Whether the kernel takes an openat2, asked once. A filter above may refuse the call. */
+int has_openat2(void)
+{
+    static int known; /* 1 yes, -1 no */
+    if (!known) known = !no_openat2 && probe_dirs("/") == -EISDIR ? 1 : -1;
+    return known > 0;
+}
 /* Whether the path p, longer than from bytes, passes the tree's root under another spelling, as x.exclave/TREE does on
  * a filesystem that folds case. On one mount and without a link only the directory as deep as the root can be it. One
  * that cannot be asked is the walk's. */
@@ -418,6 +425,7 @@ static int start_resolved(struct scratch *S, const char *v, int owned, int tree)
 int through_magic(struct scratch *S, const char *path, int dfd, char *out)
 {
     char *n = S->comp;
+    S->unseen = 1;
     if (dfd != AT_FDCWD) ltoa_(dfd, n);
     scpy(out, dfd == AT_FDCWD ? "/proc/self/cwd" : "/proc/self/fd/", PATH_MAX);
     if (dfd != AT_FDCWD) scat(out, n, PATH_MAX);
@@ -433,6 +441,8 @@ void walk_forget(struct scratch *S)
     S->touched_exclave = 0; /* a walk that stays in the host's domain is the kernel's own to make (7.4.3) */
     S->follow_end = 0;
     S->missing = 0;
+    S->hops = 0;
+    S->unseen = 0;
 }
 /* a walk's state from one component to the next (canon) */
 struct walk {
@@ -730,7 +740,13 @@ static int host_component(struct scratch *S, struct walk *w, int last, int *err)
 {
     char *cur = S->cur, *real = S->real, *tmp = S->tmp;
     struct kstat st;
-    long r = sys_lstat(real, &st);
+    long r = -ENOENT, n = 0;
+    /* A link that is read to be none (EINVAL) has been replaced since the lstat, and is looked at again. */
+    for (int looks = 0; looks < MAXSYMLINKS; looks++) {
+        r = sys_lstat(real, &st);
+        if (r < 0 || (st.st_mode & S_IFMT) != S_IFLNK) break;
+        if ((n = sys_readlink(real, tmp, PATH_MAX - 1)) != -EINVAL) break;
+    }
     if (r < 0) {
         *err = (int)r;
         if (last) S->missing = (int)r;
@@ -746,7 +762,6 @@ static int host_component(struct scratch *S, struct walk *w, int last, int *err)
     if ((st.st_mode & S_IFMT) != S_IFLNK) return (st.st_mode & S_IFMT) == S_IFREG ? CK_FILE : CK_SPECIAL;
     /* a link the walk must follow and cannot read answers its own error, EACCES for another process's magic link
      * (get_link). The last component is followed here too. */
-    long n = sys_readlink(real, tmp, PATH_MAX - 1);
     if (n < 0) return (int)n;
     tmp[n] = 0;
     /* a link below /proc/<pid>/ is a magic link. One at /proc/ is not. */
@@ -836,8 +851,12 @@ static int walk_classify(struct scratch *S, struct walk *w, int last, int *err)
     /* 8.4: an identity directory and the names below it. In a scoped walk (scoped_walk) a host link at the directory's
      * name is read and followed like any, not passed as a directory. */
     int scoped = scoped_walk(w);
-    if (leads && !(idd == 2 && scoped)) return CK_DIR; /* on the way to an identity file or directory */
+    if (leads && !(idd == 2 && scoped)) {
+        S->unseen = 1;
+        return CK_DIR; /* on the way to an identity file or directory */
+    }
     if (idd && !scoped) {
+        S->unseen = 1;
         /* otherwise the directory is passed by name, and the kernel follows a host link there at each call. A ".."
          * after it climbs from where the link leads (walk_dotdot). */
         if (idd != 3 && !last) return CK_DIR;
@@ -1006,6 +1025,7 @@ int canon(struct scratch *S, const char *path, int dfd, int follow_last, char *o
     }
     scpy(out, cur, PATH_MAX);
     if (trailing && !(out[0] == '/' && out[1] == 0)) scat(out, "/", PATH_MAX);
+    S->hops = w.hops;
     return 0;
 }
 

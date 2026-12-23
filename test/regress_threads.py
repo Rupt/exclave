@@ -8,10 +8,11 @@ import platform
 import shutil
 import subprocess
 
+import kernel
 import kernel_answers
 import tree
 from harness import expect, run, skip, test
-from suite import REPO, Ctx, exerciser, exerciser_wrong, inside, wrapper
+from suite import REPO, Ctx, copy_exclave, exerciser, exerciser_wrong, inside, wrapper
 
 
 @test
@@ -425,3 +426,35 @@ def working_directory_races(ctx: Ctx) -> str:
         expect(rc == 0 and "FAIL" not in out and out.endswith(" 0 other\n"), f"{how}: {out}{err}")
         said.append(f"{how}: {out.strip().splitlines()[-1]}")
     return "; ".join(said)
+
+
+@test
+def swapped_names(ctx: Ctx) -> None:
+    """7.4.3, 13 item 69: opens for writing while a name on the path is made a link into the tree.
+
+    A thread exchanges a host file with a link to a file of the tree, by its real path, and a host
+    directory with a link to a directory there. Each open is the host's or EROFS, as openat and as
+    openat2, and the tree is never written. The kernel was once left to follow the link, and a walk
+    that read a link just replaced answered EINVAL.
+    """
+    if not kernel.has("openat2"):
+        skip("no openat2, which alone refuses a link on the way (13 item 69)")
+    d = os.path.join(ctx.work, "swap-race")
+    ex2 = os.path.join(ctx.work, "swap-race.exclave")
+    for p in (d, ex2):
+        shutil.rmtree(p, ignore_errors=True)
+    os.makedirs(d)
+    copy_exclave(ctx.exclave, ex2)
+    share = os.path.join(ex2, "tree", "usr", "share")
+    victim = os.path.join(share, "victim")
+    with open(victim, "w", encoding="utf-8") as f:
+        f.write("the tree's\n")
+    before = sorted(os.listdir(share))
+    launcher = os.path.join(ex2, ".exclave", "launcher")
+    prog = os.path.join(ctx.progs, "swap_race")
+    rc, out, err = run([launcher, prog, d, share], cwd=ctx.work, env=ctx.env, timeout=60)
+    with open(victim, encoding="utf-8") as f:
+        held = f.read()
+    expect(held == "the tree's\n", f"the tree's file was written, {len(held)} bytes: {out}")
+    expect(sorted(os.listdir(share)) == before, f"a file was made in the tree: {out}")
+    expect(rc == 0 and out.count(": ok\n") == 12, f"rc={rc} {out}{err}")
